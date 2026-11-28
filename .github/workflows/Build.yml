@@ -13,6 +13,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      # The runner already has the Android SDK; this accepts licenses and sets ANDROID_HOME.
+      # The default package list includes "tools", which Google no longer publishes, so name packages explicitly.
       - uses: android-actions/setup-android@v3
         with:
           packages: "platform-tools platforms;android-35 build-tools;35.0.0"
@@ -21,7 +23,9 @@ jobs:
           gradle-version: "8.11.1"
       - name: Build debug APK
         run: |
+          # If the project was uploaded as a zip, unpack it first.
           if [ ! -f app/build.gradle.kts ] && ls *.zip >/dev/null 2>&1; then unzip -oq "$(ls *.zip | head -1)"; fi
+          # Find the project even if it sits inside a subfolder.
           appfile=$(find . -path '*/app/build.gradle.kts' -not -path './.git/*' | head -1)
           dir=$(dirname "$(dirname "${appfile:-./app/x}")")
           echo "Project folder: $dir"
@@ -34,3 +38,64 @@ jobs:
         with:
           name: retrodesk-debug-apk
           path: out/*.apk
+
+      # ---------- Screenshots on an emulator ----------
+      # Failures here never hide the APK above.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Write screenshot script
+        run: |
+          cat > "$RUNNER_TEMP/shots.sh" <<'EOF'
+          set -x
+          OUT="$GITHUB_WORKSPACE/shots"; mkdir -p "$OUT"
+          PKG=dev.retrodesk.launcher
+          adb install -r "$(ls "$GITHUB_WORKSPACE"/out/*.apk | head -1)"
+          adb shell cmd package set-home-activity $PKG/.MainActivity || true
+          # Screen size and density, to turn dp into pixels for taps.
+          W=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f1)
+          H=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f2)
+          D=$(adb shell wm density | grep -o '[0-9]*' | tail -1)
+          dp() { echo $(( $1 * D / 160 )); }
+          START_X=$(dp 30); START_Y=$(( H - $(dp 24) ))
+          shot() { sleep 3; adb exec-out screencap -p > "$OUT/$1.png"; }
+          for SKIN in CLASSIC LUNA AERO; do
+            n=$(echo $SKIN | tr A-Z a-z)
+            adb shell am force-stop $PKG
+            # Fresh prefs with only the skin set; the launcher re-seeds its desktop on start.
+            printf "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map><string name=\"skin\">%s</string></map>\n" $SKIN > /tmp/p.xml
+            adb push /tmp/p.xml /data/local/tmp/p.xml
+            adb shell "run-as $PKG mkdir -p shared_prefs && run-as $PKG cp /data/local/tmp/p.xml shared_prefs/retrodesk.xml"
+            adb shell am start -W -n $PKG/.MainActivity
+            sleep 4
+            shot "$n-1-desktop"
+            adb shell input tap $START_X $START_Y; shot "$n-2-start"
+            adb shell input keyevent 4; sleep 1
+            # Notepad is the third desktop icon in the first row.
+            adb shell input tap $(( W * 5 / 8 )) $(dp 60); shot "$n-3-notepad"
+            adb shell input keyevent 4; sleep 1
+            # Calculator is the fourth.
+            adb shell input tap $(( W * 7 / 8 )) $(dp 60); shot "$n-4-calculator"
+            adb shell input keyevent 4
+          done
+          ls -la "$OUT"
+          EOF
+      - name: Take screenshots
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash "$RUNNER_TEMP/shots.sh"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: retrodesk-screenshots
+          path: shots/*.png
+          if-no-files-found: warn
