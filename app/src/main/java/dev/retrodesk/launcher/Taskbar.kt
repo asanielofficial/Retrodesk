@@ -84,7 +84,7 @@ fun Taskbar(s: LauncherState) {
             Modifier.weight(1f).fillMaxHeight().horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            s.windows.filter { !it.kind.dialog }.forEach { w -> key(w.kind) { TaskButton(s, w) } }
+            s.windows.filter { !it.kind.dialog }.forEach { w -> key(w.id) { TaskButton(s, w) } }
         }
         Tray(s)
     }
@@ -185,8 +185,8 @@ private fun TaskButton(s: LauncherState, w: Win) {
     val active = s.focused == w
     val (bounds, track) = rememberBounds()
     Pressable(
-        Modifier.onGloballyPositioned { s.taskRects[w.kind] = it.boundsInRoot() }.then(track),
-        onLongClick = { s.tipAbove(w.kind.label, bounds()) },
+        Modifier.onGloballyPositioned { s.taskRects[w.id] = it.boundsInRoot() }.then(track),
+        onLongClick = { s.tipAbove(s.title(w), bounds()) },
         onClick = { s.taskTap(w) },
     ) { p ->
         val down = p || active
@@ -201,7 +201,7 @@ private fun TaskButton(s: LauncherState, w: Win) {
                 ).border(1.dp, Color(0x99000000), sh)
             },
         )
-        Box(m, contentAlignment = Alignment.Center) { Image(Glyphs.forBuiltin(w.kind), w.kind.label, Modifier.size(24.dp)) }
+        Box(m, contentAlignment = Alignment.Center) { Image(Glyphs.forBuiltin(w.kind), s.title(w), Modifier.size(24.dp)) }
     }
 }
 

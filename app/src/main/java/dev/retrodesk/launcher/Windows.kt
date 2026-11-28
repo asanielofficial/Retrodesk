@@ -1,5 +1,6 @@
 package dev.retrodesk.launcher
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -81,7 +82,29 @@ fun WindowFrame(s: LauncherState, w: Win) {
             SkinKind.LUNA -> Modifier.background(Pal.lunaBody)
             SkinKind.AERO -> Modifier.border(1.dp, Color(0x80000000)).background(Pal.aeroBody)
         }
-        Box(body.weight(1f).fillMaxWidth()) { WindowContent(s, w) }
+        Box(body.weight(1f).fillMaxWidth()) {
+            WindowContent(s, w)
+            if (!w.max && !w.kind.dialog) SizeGrip(s, w, Modifier.align(Alignment.BottomEnd))
+        }
+    }
+}
+
+/** The diagonal ridged grip in a window's bottom-right corner; drag it to resize. */
+@Composable
+private fun SizeGrip(s: LauncherState, w: Win, modifier: Modifier) {
+    val dark = if (s.skin == SkinKind.CLASSIC) Pal.shadow else Color(0xFF9AA4B0)
+    val light = Color.White
+    Canvas(
+        modifier.size(26.dp).pointerInput(w) {
+            detectDragGestures { ch, amount -> ch.consume(); s.resizeBy(w, amount.x / density, amount.y / density) }
+        },
+    ) {
+        val u = 3.dp.toPx(); val e = size.width - 2.dp.toPx()
+        for (i in 1..3) {
+            val d = i * u + 2.dp.toPx()
+            drawLine(light, Offset(e - d, e), Offset(e, e - d), 1.dp.toPx())
+            drawLine(dark, Offset(e - d + 1.dp.toPx(), e), Offset(e, e - d + 1.dp.toPx()), 1.dp.toPx())
+        }
     }
 }
 
@@ -120,7 +143,7 @@ private fun TitleBar(s: LauncherState, w: Win, focused: Boolean) {
     ) {
         Image(Glyphs.forBuiltin(w.kind), null, Modifier.size(18.dp))
         T(
-            w.kind.label, Modifier.weight(1f), color = titleColor, bold = k != SkinKind.AERO,
+            s.title(w), Modifier.weight(1f), color = titleColor, bold = k != SkinKind.AERO,
             size = if (k == SkinKind.LUNA) 15.sp else 14.sp, maxLines = 1, shadow = shadow,
         )
         CaptionButtons(s, w)

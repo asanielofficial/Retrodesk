@@ -1,6 +1,18 @@
 package dev.retrodesk.launcher
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.Image
+import androidx.compose.runtime.remember
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -95,6 +107,39 @@ object Glyphs {
         P("M6 9h12v9H6z", 0xFFFFFFFF, 0xFF555555, 0.8f),
         P("M6 9h12v2H6z", 0xFF0A3F9E),
         P("M10 26h12M16 23v3", null, 0xFF4A4F57, 2f))
+    val explorer = vec("explorer",
+        P("M3 8a1.5 1.5 0 0 1 1.5-1.5h7l2.5 2.5h13.5A1.5 1.5 0 0 1 29 10.5v15a1.5 1.5 0 0 1-1.5 1.5h-23A1.5 1.5 0 0 1 3 25.5z", 0xFFF2C144, 0xFF9A7313),
+        P(circle(20f, 18f, 5f), 0xFFD8ECFF, 0xFF2A4A6E, 1.8f),
+        P("M23.6 21.6l4.4 4.4", null, 0xFF2A4A6E, 2.6f, true))
+    val gadget = vec("gadget",
+        P("M4 5h11v10H4zM17 5h11v10H17zM4 17h24v10H4z", 0xFFE8F1FB, 0xFF3A5E8C),
+        P("M6 12l3-4 3 3 2-2v4H6z", 0xFF4C9A2A),
+        P(circle(22.5f, 10f, 3f), null, 0xFFD93025, 1.6f),
+        P("M7 21h18M7 24h12", null, 0xFF6F8599, 1.4f))
+    val upFolder = vec("upfolder",
+        P("M3 8a1.5 1.5 0 0 1 1.5-1.5h7l2.5 2.5h13.5A1.5 1.5 0 0 1 29 10.5v15a1.5 1.5 0 0 1-1.5 1.5h-23A1.5 1.5 0 0 1 3 25.5z", 0xFFF2C144, 0xFF9A7313),
+        P("M16 24V13M11 17.5l5-5 5 5", null, 0xFF1E5A1E, 2.6f, true))
+    val back = vec("back",
+        P(circle(16f, 16f, 12f), 0xFF3C9A3C, 0xFF1E5A1E),
+        P("M21 16H11M15.5 11.5L11 16l4.5 4.5", null, 0xFFFFFFFF, 2.8f, true))
+    private const val PAGE = "M8 3h11l6 6v19a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"
+    private const val FOLD = "M19 3v6h6"
+    val file = vec("file", P(PAGE, 0xFFFFFFFF, 0xFF555555), P(FOLD, 0xFFDDDDDD, 0xFF555555))
+    val fileText = vec("filetext", P(PAGE, 0xFFFFFFFF, 0xFF555555), P(FOLD, 0xFFDDDDDD, 0xFF555555),
+        P("M10 14h12M10 17.5h12M10 21h12M10 24.5h8", null, 0xFF6F8599))
+    val fileImage = vec("fileimage", P(PAGE, 0xFFFFFFFF, 0xFF555555), P(FOLD, 0xFFDDDDDD, 0xFF555555),
+        P("M9.5 13h13v12h-13z", 0xFF8FC8F0), P("M9.5 25l4.5-6 3 3.5 2-2.5 3.5 5z", 0xFF4C9A2A), P(circle(19f, 16f, 1.6f), 0xFFF4D03F))
+    val fileAudio = vec("fileaudio", P(PAGE, 0xFFFFFFFF, 0xFF555555), P(FOLD, 0xFFDDDDDD, 0xFF555555),
+        P("M14 23V14l8-2v9", null, 0xFF2E5FA8, 1.6f), P(circle(12.5f, 23f, 2f), 0xFF2E5FA8), P(circle(20.5f, 21f, 2f), 0xFF2E5FA8))
+    val fileVideo = vec("filevideo", P(PAGE, 0xFFFFFFFF, 0xFF555555), P(FOLD, 0xFFDDDDDD, 0xFF555555),
+        P("M9.5 13h13v11h-13z", 0xFF333A44), P("M14 15.5v6l5-3z", 0xFFFFFFFF))
+    val fileApk = vec("fileapk", P(PAGE, 0xFFFFFFFF, 0xFF555555), P(FOLD, 0xFFDDDDDD, 0xFF555555),
+        P("M10.5 22a5.5 5.5 0 0 1 11 0z", 0xFF3DDC84), P("M12 15.5l1.5 2.5M20 15.5l-1.5 2.5", null, 0xFF3DDC84, 1.4f, true))
+    val fileZip = vec("filezip", P(PAGE, 0xFFF6E7A8, 0xFF8A6D10), P(FOLD, 0xFFE3CF7C, 0xFF8A6D10),
+        P("M15 5h2v2h-2zM17 7h2v2h-2zM15 9h2v2h-2zM17 11h2v2h-2zM15 13h2v2h-2z", 0xFF555555), P("M14.5 16h5v5h-5z", 0xFF888888, 0xFF444444))
+    val filePdf = vec("filepdf", P(PAGE, 0xFFFFFFFF, 0xFF555555), P(FOLD, 0xFFDDDDDD, 0xFF555555),
+        P("M9.5 16h13v7h-13z", 0xFFD93025))
+
     val user = vec("user",
         P(circle(16f, 12.5f, 6f), 0xFFFFFFFF, 0xFF1D3A6B),
         P("M4.5 32c1.5-7.5 6-10.5 11.5-10.5S26 24.5 27.5 32z", 0xFFFFFFFF, 0xFF1D3A6B))
@@ -117,22 +162,83 @@ object Glyphs {
         Builtin.CALENDAR -> calendar
         Builtin.NOTIFY -> bell
         Builtin.SEARCH -> search
+        Builtin.EXPLORER -> explorer
+        Builtin.FOLDER -> folder
+        Builtin.GADGETS -> gadget
+        Builtin.RENAME -> notes
         Builtin.SHUTDOWN -> power
+    }
+
+    /** Icon for a file by extension. */
+    fun forFile(name: String): ImageVector = when (name.substringAfterLast('.', "").lowercase()) {
+        "txt", "md", "log", "csv", "json", "xml", "html", "htm", "ini", "doc", "docx", "rtf", "odt" -> fileText
+        "jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "svg" -> fileImage
+        "mp3", "m4a", "aac", "ogg", "opus", "flac", "wav", "mid", "midi" -> fileAudio
+        "mp4", "mkv", "webm", "mov", "avi", "3gp", "m4v" -> fileVideo
+        "apk", "apks", "xapk" -> fileApk
+        "zip", "rar", "7z", "tar", "gz", "xz", "bz2" -> fileZip
+        "pdf" -> filePdf
+        else -> file
     }
 }
 
-/** Icon for any desktop/menu entry: a built-in glyph or the real app icon. */
+/** Icon for any desktop/menu entry: a built-in glyph, a folder, or the real app icon. */
 @Composable
 fun EntryIcon(s: LauncherState, key: String, size: Dp, modifier: Modifier = Modifier, tint: Color? = null) {
     val b = Builtin.of(key)
-    val app = if (b == null) s.repo.find(key) else null
+    val isFolder = key.startsWith("f:")
+    val app = if (b == null && !isFolder) s.repo.find(key) else null
     val filter = tint?.let { ColorFilter.tint(it, BlendMode.SrcAtop) }
+    val vector = when {
+        b == Builtin.BIN && s.bin.isNotEmpty() -> Glyphs.binFull
+        b != null -> Glyphs.forBuiltin(b)
+        isFolder -> Glyphs.folder
+        else -> null
+    }
     when {
-        b != null -> Image(
-            if (b == Builtin.BIN && s.bin.isNotEmpty()) Glyphs.binFull else Glyphs.forBuiltin(b),
-            contentDescription = null, modifier = modifier.size(size), colorFilter = filter,
-        )
+        vector != null && s.pixelIcons -> PixelImage(rasterize(vector), size, modifier, filter)
+        vector != null -> Image(vector, contentDescription = null, modifier = modifier.size(size), colorFilter = filter)
+        app != null && s.pixelIcons -> PixelImage(remember(app.icon) { pixelate(app.icon.asAndroidBitmap()) }, size, modifier, filter)
         app != null -> Image(app.icon, contentDescription = null, modifier = modifier.size(size), colorFilter = filter)
         else -> Box(modifier.size(size))
     }
+}
+
+@Composable
+private fun PixelImage(bmp: ImageBitmap, size: Dp, modifier: Modifier, filter: ColorFilter?) {
+    // Nearest-neighbour scaling keeps every pixel square, like a 32x32 icon on a CRT.
+    Image(bmp, contentDescription = null, modifier = modifier.size(size), colorFilter = filter, filterQuality = FilterQuality.None)
+}
+
+/** Draws a vector glyph into a 32x32 bitmap, then applies the same pixel treatment as app icons. */
+@Composable
+private fun rasterize(v: ImageVector): ImageBitmap {
+    val painter = rememberVectorPainter(v)
+    return remember(v) {
+        val img = ImageBitmap(ICON_PX, ICON_PX)
+        CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(img), Size(ICON_PX.toFloat(), ICON_PX.toFloat())) {
+            with(painter) { draw(size) }
+        }
+        pixelate(img.asAndroidBitmap())
+    }
+}
+
+private const val ICON_PX = 32
+
+/** 32x32, hard-edged transparency and a 15-bit colour palette. */
+private fun pixelate(src: Bitmap): ImageBitmap {
+    val small = Bitmap.createScaledBitmap(src.copy(Bitmap.Config.ARGB_8888, false), ICON_PX, ICON_PX, true)
+    val px = IntArray(ICON_PX * ICON_PX)
+    small.getPixels(px, 0, ICON_PX, 0, 0, ICON_PX, ICON_PX)
+    for (i in px.indices) {
+        val c = px[i]
+        val a = c ushr 24
+        px[i] = if (a < 110) 0 else {
+            // getPixels returns unpremultiplied colour, so just drop the low bits of each channel.
+            (0xFF shl 24) or (c and 0xF8F8F8)
+        }
+    }
+    val out = Bitmap.createBitmap(ICON_PX, ICON_PX, Bitmap.Config.ARGB_8888)
+    out.setPixels(px, 0, ICON_PX, 0, 0, ICON_PX, ICON_PX)
+    return out.asImageBitmap()
 }

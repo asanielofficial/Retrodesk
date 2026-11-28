@@ -28,6 +28,10 @@ enum class Builtin(val id: String, val label: String, val w: Float, val h: Float
     CALENDAR("calendar", "Date and Time", 320f, 420f),
     NOTIFY("notify", "Notifications", 350f, 440f),
     SEARCH("search", "Search", 330f, 440f),
+    EXPLORER("explorer", "File Explorer", 360f, 500f),
+    FOLDER("folder", "Folder", 330f, 360f),
+    GADGETS("gadgets", "Add Widget", 340f, 480f),
+    RENAME("rename", "Rename", 300f, 190f, dialog = true),
     SHUTDOWN("shutdown", "Shut Down", 280f, 220f, dialog = true);
 
     val key get() = "b:$id"
@@ -37,7 +41,17 @@ enum class Builtin(val id: String, val label: String, val w: Float, val h: Float
     }
 }
 
-class Win(val kind: Builtin, x: Float, y: Float) {
+/** A launcher window. [arg] picks which folder (or rename target) a multi-instance window shows. */
+class Win(val kind: Builtin, x: Float, y: Float, val arg: String? = null) {
+    val id = kind.key + (arg?.let { "#$it" } ?: "")
+    /** Size chosen by resizing, in dp; 0 means the kind's default. */
+    var width by mutableFloatStateOf(0f)
+    var height by mutableFloatStateOf(0f)
+    /** File Explorer: current folder (null = the drive list), and view options. */
+    var path by mutableStateOf<String?>(null)
+    val history = mutableStateListOf<String?>()
+    var hidden by mutableStateOf(false)
+    var sort by mutableIntStateOf(0)
     var x by mutableFloatStateOf(x)
     var y by mutableFloatStateOf(y)
     var z by mutableIntStateOf(0)
@@ -92,12 +106,24 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     var notifAccess by mutableStateOf(false)
     var zoom by mutableStateOf<ZoomSpec?>(null)
     var tip by mutableStateOf<Tip?>(null)
+    var pixelIcons by mutableStateOf(prefs.pixelIcons)
+
+    val folders = mutableStateListOf<Folder>().apply { addAll(prefs.folders) }
+    val widgets = mutableStateListOf<WidgetItem>().apply { addAll(prefs.widgets) }
+    /** Set by MainActivity; null until the widget host exists. */
+    var widgetCtl: WidgetController? = null
+
+    /** File Explorer: whether all-files access is granted, a counter bumped after every file change, and the cut/copy clipboard. */
+    var filesAccess by mutableStateOf(false)
+    var fsTick by mutableIntStateOf(0)
+        private set
+    var fileClip by mutableStateOf<FileClip?>(null)
 
     /** Root-pixel geometry, reported by layout, used for the zoom animation. */
     var deskOrigin = Offset.Zero
     var density = 1f
     var startRect: Rect? = null
-    val taskRects = HashMap<Builtin, Rect>()
+    val taskRects = HashMap<String, Rect>()
 
     /** Desktop area in dp, set from layout. */
     var deskW by mutableFloatStateOf(0f)
@@ -114,26 +140,36 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     // ---------- settings ----------
     fun saveSettings() {
         prefs.skin = skin; prefs.wall = wall; prefs.iconLarge = iconLarge
-        prefs.tapDouble = tapDouble; prefs.seconds = seconds; prefs.trayIcons = trayIcons
+        prefs.tapDouble = tapDouble; prefs.seconds = seconds; prefs.trayIcons = trayIcons; prefs.pixelIcons = pixelIcons
     }
     fun saveNotes(v: String) { notes = v; prefs.notes = v }
     private fun saveDesk() {
         prefs.desk = desk.toList(); prefs.bin = bin.toList(); prefs.pinned = pinned.toList(); prefs.quick = quick.toList()
+        prefs.folders = folders.toList()
     }
 
     // ---------- entries ----------
-    fun label(key: String): String = Builtin.of(key)?.label ?: repo.find(key)?.label ?: "Missing app"
-    fun exists(key: String) = Builtin.of(key) != null || repo.find(key) != null
+    fun label(key: String): String = Builtin.of(key)?.label ?: folder(key)?.name ?: repo.find(key)?.label ?: "Missing app"
+    fun exists(key: String) = Builtin.of(key) != null || folder(key) != null || repo.find(key) != null
+    fun folder(key: String): Folder? = if (key.startsWith("f:")) folders.firstOrNull { it.key == key } else null
+
+    /** Title-bar and taskbar text for a window. */
+    fun title(w: Win): String = when (w.kind) {
+        Builtin.FOLDER -> folders.firstOrNull { it.id == w.arg }?.name ?: "Folder"
+        Builtin.EXPLORER -> w.path?.let { explorerName(it) } ?: "My Phone"
+        Builtin.RENAME -> if (w.arg?.startsWith("n:") == true) "New Folder" else "Rename"
+        else -> w.kind.label
+    }
 
     /** Everything that can be launched, for All Programs and Search. */
     fun allEntries(): List<String> {
-        val b = listOf(Builtin.MY_PHONE, Builtin.NOTEPAD, Builtin.CALC, Builtin.DISPLAY, Builtin.CALENDAR).map { it.key }
+        val b = listOf(Builtin.MY_PHONE, Builtin.EXPLORER, Builtin.NOTEPAD, Builtin.CALC, Builtin.DISPLAY, Builtin.CALENDAR).map { it.key }
         return (b + repo.apps.map { it.key }).sortedBy { label(it).lowercase() }
     }
 
     fun seedDefaults() {
         val apps = repo.defaultPackages().mapNotNull { repo.byPackage(it)?.key }
-        val keys = listOf(Builtin.MY_PHONE.key, Builtin.BIN.key, Builtin.NOTEPAD.key, Builtin.CALC.key) + apps
+        val keys = listOf(Builtin.MY_PHONE.key, Builtin.BIN.key, Builtin.EXPLORER.key, Builtin.NOTEPAD.key, Builtin.CALC.key) + apps
         desk.clear()
         keys.forEachIndexed { i, k -> desk.add(DeskItem(k, i % 4, i / 4)) }
         pinned.clear(); pinned.addAll(apps)
@@ -167,8 +203,23 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
         val i = desk.indexOfFirst { it.key == key }; if (i < 0) return
         val me = desk[i]
         val j = desk.indexOfFirst { it.key != key && it.c == cc && it.r == rr }
-        if (j >= 0) desk[j] = desk[j].copy(c = me.c, r = me.r)
-        desk[i] = me.copy(c = cc, r = rr)
+        val target = if (j >= 0) desk[j].key else null
+        when {
+            target == null -> desk[i] = me.copy(c = cc, r = rr)
+            // Dropping on the Recycle Bin deletes the shortcut, as on Windows.
+            target == Builtin.BIN.key -> { if (key != Builtin.BIN.key) { removeFromDesktop(key); return } }
+            // Dropping on a folder files the icon inside it.
+            folder(target) != null && folder(key) == null && key != Builtin.BIN.key -> { addToFolder(target, key); desk.removeAt(i) }
+            // Dropping one icon on another makes a new folder holding both.
+            folder(key) == null && key != Builtin.BIN.key -> {
+                val f = Folder(newFolderId(), "New Folder", listOf(target, key))
+                folders.add(f)
+                val at = desk[j]
+                desk.removeAll { it.key == key || it.key == target }
+                desk.add(DeskItem(f.key, at.c, at.r))
+            }
+            else -> { desk[j] = desk[j].copy(c = me.c, r = me.r); desk[i] = me.copy(c = cc, r = rr) }
+        }
         saveDesk()
     }
 
@@ -186,7 +237,86 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     }
 
     fun restoreFromBin(key: String) = addToDesktop(key)
-    fun emptyBin() { bin.clear(); saveDesk() }
+    fun emptyBin() {
+        // Folders in the bin are gone for good; their contents were only shortcuts.
+        folders.removeAll { f -> f.key in bin && desk.none { it.key == f.key } }
+        bin.clear(); saveDesk()
+    }
+
+    // ---------- folders ----------
+    private fun newFolderId() = java.lang.Long.toString(System.currentTimeMillis(), 36)
+
+    /** Desktop menu's New Folder: an empty folder in the first free cell, then the rename box. */
+    fun newFolder() {
+        val f = Folder(newFolderId(), "New Folder", emptyList())
+        folders.add(f)
+        val cell = freeCell(desk.map { it.c to it.r }.toSet())
+        desk.add(DeskItem(f.key, cell.first, cell.second))
+        saveDesk()
+        open(Builtin.RENAME, arg = f.key)
+    }
+
+    private fun updateFolder(key: String, change: (Folder) -> Folder) {
+        val i = folders.indexOfFirst { it.key == key }; if (i < 0) return
+        folders[i] = change(folders[i]); saveDesk()
+    }
+
+    fun addToFolder(folderKey: String, key: String) =
+        updateFolder(folderKey) { f -> if (key in f.items) f else f.copy(items = f.items + key) }
+
+    fun renameFolder(folderKey: String, name: String) =
+        updateFolder(folderKey) { it.copy(name = name.replace(Regex("[~|]"), "").trim().ifEmpty { "New Folder" }) }
+
+    fun moveOutOfFolder(folderKey: String, key: String) {
+        updateFolder(folderKey) { it.copy(items = it.items - key) }
+        addToDesktop(key)
+    }
+
+    // ---------- widgets ----------
+    fun placeWidget(id: Int, wDp: Float, hDp: Float) {
+        val w = wDp.coerceIn(120f, max(120f, deskW - 16f)); val h = hDp.coerceIn(60f, max(60f, deskH - 16f))
+        val n = widgets.size % 4
+        widgets.add(WidgetItem(id, max(4f, (deskW - w) / 2 + n * 10f), 16f + n * 16f, w, h))
+        prefs.widgets = widgets.toList()
+    }
+
+    fun updateWidget(id: Int, change: (WidgetItem) -> WidgetItem) {
+        val i = widgets.indexOfFirst { it.id == id }; if (i < 0) return
+        val c = change(widgets[i])
+        widgets[i] = c.copy(
+            x = c.x.coerceIn(-c.w + 60f, max(0f, deskW - 60f)), y = c.y.coerceIn(0f, max(0f, deskH - 30f)),
+            w = c.w.coerceIn(100f, max(100f, deskW)), h = c.h.coerceIn(50f, max(50f, deskH)),
+        )
+    }
+
+    fun saveWidgets() { prefs.widgets = widgets.toList() }
+
+    fun removeWidget(id: Int) {
+        widgets.removeAll { it.id == id }; saveWidgets()
+        widgetCtl?.delete(id)
+    }
+
+    // ---------- files ----------
+    fun filesChanged() { fsTick++ }
+
+    fun openExplorer(path: String?) {
+        open(Builtin.EXPLORER)
+        windows.firstOrNull { it.kind == Builtin.EXPLORER }?.let { w ->
+            if (w.path != path) { w.history.add(w.path); w.path = path }
+        }
+    }
+
+    fun requestFilesAccess() {
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            val uri = android.net.Uri.parse("package:" + ctx.packageName)
+            runCatching { ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                .onFailure { openIntent(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+        } else (ctx as? android.app.Activity)?.let {
+            androidx.core.app.ActivityCompat.requestPermissions(
+                it, arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE, android.Manifest.permission.WRITE_EXTERNAL_STORAGE), 7,
+            )
+        }
+    }
 
     fun arrange() {
         val first = listOf(Builtin.MY_PHONE.key, Builtin.BIN.key)
@@ -210,7 +340,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     fun frequent(n: Int = 5): List<String> {
         usageTick // read so callers recompose after a launch
         return usage.entries.asSequence()
-            .filter { it.key !in pinned && exists(it.key) && Builtin.of(it.key)?.dialog != true }
+            .filter { it.key !in pinned && !it.key.startsWith("f:") && exists(it.key) && Builtin.of(it.key)?.dialog != true }
             .sortedByDescending { it.value }.take(n).map { it.key }.toList()
     }
 
@@ -225,7 +355,12 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
         startOpen = false; menu = null
         recordLaunch(key)
         val b = Builtin.of(key)
-        if (b != null) open(b) else repo.find(key)?.let { repo.launch(it) }
+        val f = folder(key)
+        when {
+            b != null -> open(b)
+            f != null -> open(Builtin.FOLDER, arg = f.id)
+            else -> repo.find(key)?.let { repo.launch(it) }
+        }
     }
 
     // ---------- phone services ----------
@@ -269,9 +404,9 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     fun openNotifAccess() = openIntent(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
 
     // ---------- windows ----------
-    fun open(kind: Builtin, tab: Int? = null) {
+    fun open(kind: Builtin, tab: Int? = null, arg: String? = null) {
         startOpen = false; menu = null
-        windows.firstOrNull { it.kind == kind }?.let { w ->
+        windows.firstOrNull { it.kind == kind && it.arg == arg }?.let { w ->
             if (tab != null) w.tab = tab
             w.min = false; focus(w); return
         }
@@ -279,7 +414,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
         val n = windows.size % 4
         val x = if (kind.dialog) (deskW - ww) / 2 else max(4f, (deskW - ww) / 2 + n * 12f - 18f)
         val y = if (kind.dialog) max(4f, (deskH - hh) / 2) else max(4f, min(deskH - hh - 4f, 14f + n * 20f))
-        val w = Win(kind, x, y)
+        val w = Win(kind, x, y, arg)
         if (tab != null) w.tab = tab
         windows.add(w); focus(w)
         zoomIn(w, startRect)
@@ -299,20 +434,29 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
         zoom = ZoomSpec(from, winRect(w)) { w.appearing = false }
     }
 
-    fun winSize(w: Win) = min(w.kind.w, deskW - 12f) to min(w.kind.h, deskH - 12f)
+    fun winSize(w: Win) =
+        min(if (w.width > 0f) w.width else w.kind.w, deskW - 8f) to min(if (w.height > 0f) w.height else w.kind.h, deskH - 8f)
+
+    /** Bottom-right size grip. */
+    fun resizeBy(w: Win, dx: Float, dy: Float) {
+        if (w.max || w.kind.dialog) return
+        val (ww, hh) = winSize(w)
+        w.width = (ww + dx).coerceIn(min(200f, deskW), max(200f, deskW - w.x - 4f))
+        w.height = (hh + dy).coerceIn(min(150f, deskH), max(150f, deskH - w.y - 4f))
+    }
 
     fun focus(w: Win) { w.z = ++zTop }
     fun minimize(w: Win) {
-        val to = taskRects[w.kind]
+        val to = taskRects[w.id]
         if (to != null && !w.min) zoom = ZoomSpec(winRect(w), to)
         w.min = true
     }
     fun restore(w: Win) {
         val wasMin = w.min
         w.min = false; focus(w)
-        if (wasMin) zoomIn(w, taskRects[w.kind])
+        if (wasMin) zoomIn(w, taskRects[w.id])
     }
-    fun close(w: Win) { windows.remove(w); taskRects.remove(w.kind) }
+    fun close(w: Win) { windows.remove(w); taskRects.remove(w.id) }
     fun toggleMax(w: Win) { if (!w.kind.dialog) w.max = !w.max }
 
     fun moveBy(w: Win, dx: Float, dy: Float) {
@@ -349,5 +493,18 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     fun restartLauncher() {
         windows.clear(); startOpen = false; menu = null; balloon = null
         repo.reload()
+    }
+}
+
+/** Files cut or copied in File Explorer, waiting to be pasted. */
+class FileClip(val files: List<java.io.File>, val cut: Boolean)
+
+/** Explorer's DOS-style name for a path: the storage root is C:, a removable card D:. */
+fun explorerName(path: String): String {
+    val f = java.io.File(path)
+    return when {
+        path == android.os.Environment.getExternalStorageDirectory().path -> "Internal storage (C:)"
+        f.parentFile?.path == "/storage" -> "SD card (D:)"
+        else -> f.name
     }
 }

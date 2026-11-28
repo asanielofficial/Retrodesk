@@ -71,7 +71,9 @@ fun DesktopBackground(s: LauncherState) {
                         s.menu = MenuSpec(p.x, p.y, listOf(
                             MenuItem("Arrange icons by name") { s.arrange() },
                             MenuItem("-"),
+                            MenuItem("New Folder") { s.newFolder() },
                             MenuItem("Add a shortcut…") { s.allPrograms = true; s.startOpen = true },
+                            MenuItem("Add a widget…") { s.open(Builtin.GADGETS) },
                             MenuItem("Wallpaper…") { s.open(Builtin.DISPLAY, tab = 1) },
                             MenuItem("-"),
                             MenuItem("Properties") { s.open(Builtin.DISPLAY, tab = 0) },
@@ -194,6 +196,12 @@ private fun DeskIcon(s: LauncherState, item: DeskItem, cellW: Float, cellH: Floa
 
 fun iconMenu(s: LauncherState, key: String): List<MenuItem> = buildList {
     add(MenuItem("Open", bold = true) { s.launch(key) })
+    if (s.folder(key) != null) {
+        add(MenuItem("Rename…") { s.open(Builtin.RENAME, arg = key) })
+        add(MenuItem("-"))
+        add(MenuItem("Delete") { s.removeFromDesktop(key) })
+        return@buildList
+    }
     add(MenuItem("-"))
     add(MenuItem("Remove from desktop", enabled = key != Builtin.BIN.key) { s.removeFromDesktop(key) })
     if (Builtin.of(key) == null) {

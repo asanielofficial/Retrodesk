@@ -1,6 +1,11 @@
 package dev.retrodesk.launcher
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Environment
+import androidx.core.content.ContextCompat
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -25,6 +30,7 @@ class MainActivity : ComponentActivity() {
         prefs = Prefs(this)
         repo = AppRepo(this, lifecycleScope)
         state = LauncherState(this, repo, prefs)
+        state.widgetCtl = WidgetController(this, state)
         repo.start()
 
         // A launcher never exits on Back; it closes the topmost menu or window instead.
@@ -41,9 +47,36 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        state.widgetCtl?.start()
+    }
+
+    override fun onStop() {
+        state.widgetCtl?.stop()
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         state.notifAccess = NotifHub.hasAccess(this)
+        state.filesAccess = hasFilesAccess()
+        state.filesChanged()
+    }
+
+    private fun hasFilesAccess(): Boolean =
+        if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
+        else ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+
+    @Deprecated("Widget bind/configure screens still report back through this callback")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (state.widgetCtl?.onResult(requestCode, resultCode, data) != true) super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        state.filesAccess = hasFilesAccess()
     }
 
     /** Home pressed while the launcher is already showing. */

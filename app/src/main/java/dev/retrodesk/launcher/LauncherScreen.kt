@@ -89,7 +89,8 @@ fun LauncherScreen(s: LauncherState) {
             ) {
                 DesktopBackground(s)
                 Box(Modifier.fillMaxSize().zIndex(0.5f)) { DesktopIcons(s) }
-                s.windows.toList().forEach { w -> key(w.kind) { WindowFrame(s, w) } }
+                Box(Modifier.fillMaxSize().zIndex(0.7f)) { WidgetLayer(s) }
+                s.windows.toList().forEach { w -> key(w.id) { WindowFrame(s, w) } }
             }
             Taskbar(s)
         }

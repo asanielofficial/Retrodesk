@@ -60,7 +60,7 @@ import java.util.Date
 @Composable
 fun WindowContent(s: LauncherState, w: Win) {
     when (w.kind) {
-        Builtin.MY_PHONE -> MyPhone(s)
+        Builtin.MY_PHONE -> MyPhone(s, w)
         Builtin.BIN -> RecycleBin(s)
         Builtin.NOTEPAD -> Notepad(s)
         Builtin.CALC -> Calculator(s.skin)
@@ -68,6 +68,10 @@ fun WindowContent(s: LauncherState, w: Win) {
         Builtin.CALENDAR -> DateTime(s, w)
         Builtin.NOTIFY -> Notifications(s)
         Builtin.SEARCH -> Search(s, w)
+        Builtin.EXPLORER -> Explorer(s, w)
+        Builtin.FOLDER -> FolderView(s, w)
+        Builtin.GADGETS -> GadgetPicker(s, w)
+        Builtin.RENAME -> RenameDialog(s, w)
         Builtin.SHUTDOWN -> ShutDown(s, w)
     }
 }
@@ -91,30 +95,72 @@ private fun Section(k: SkinKind, title: String) {
 private fun gb(bytes: Long) = "%.1f GB".format(bytes / 1_000_000_000.0)
 
 // ---------- My Phone ----------
+/** System Properties: General, Hardware and Storage tabs. */
 @Composable
-private fun MyPhone(s: LauncherState) {
-    val ctx = LocalContext.current
+private fun MyPhone(s: LauncherState, w: Win) {
     val k = s.skin
-    val internal = remember { runCatching { StatFs(Environment.getDataDirectory().path) }.getOrNull() }
-    val sd = remember {
-        ctx.getExternalFilesDirs(null).drop(1).firstOrNull { it != null }?.let { runCatching { StatFs(it.path) }.getOrNull() }
-    }
-    val batt = remember {
-        ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let {
-            val lvl = it.getIntExtra(BatteryManager.EXTRA_LEVEL, -1); val sc = it.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
-            val st = it.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-            val charging = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL
-            "${lvl * 100 / sc}%" + if (charging) ", charging" else ""
-        } ?: "Unknown"
-    }
+    val ctx = LocalContext.current
+    // Refresh live numbers (RAM, battery, uptime) every few seconds while the window is open.
+    var tick by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(Unit) { while (true) { delay(3000); tick++ } }
+    val info = remember(tick) { PhoneInfo.read(ctx, s) }
     Pad {
-        Section(k, "Storage")
-        internal?.let { Drive(s, Glyphs.drive, "Internal storage (C:)", it) { s.openIntent(Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)) } }
-        sd?.let { Drive(s, Glyphs.sd, "SD card (D:)", it) { s.openIntent(Intent(Settings.ACTION_MEMORY_CARD_SETTINGS)) } }
-        Section(k, "Device")
-        KV("Model", Build.MODEL)
-        KV("Android", Build.VERSION.RELEASE)
-        KV("Battery", batt)
+        Tabs(k, listOf("General", "Hardware", "Storage"), w.tab) { w.tab = it }
+        Column(Modifier.fillMaxWidth().panel(k).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            when (w.tab) {
+                0 -> {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Image(Glyphs.myPhone, null, Modifier.size(56.dp))
+                        Column {
+                            T(info.device, bold = true, maxLines = 2)
+                            T(info.manufacturer, color = Pal.muted(k), size = 13.sp)
+                        }
+                    }
+                    Section(k, "System")
+                    KV("Android", info.android)
+                    KV("Security patch", info.patch)
+                    KV("Build", info.build)
+                    KV("Kernel", info.kernel)
+                    KV("Up time", info.uptime)
+                    Section(k, "Software")
+                    KV("Apps", "${s.repo.apps.size} installed")
+                    KV("Launcher", "RetroDesk ${info.launcher}")
+                }
+                1 -> {
+                    Section(k, "Processor")
+                    KV("Chip", info.chip)
+                    KV("Cores", info.cores)
+                    KV("Architecture", info.abi)
+                    Section(k, "Memory")
+                    UsageBar(k, info.ramUsed)
+                    KV("RAM", info.ram)
+                    Section(k, "Display")
+                    KV("Resolution", info.resolution)
+                    KV("Density", info.density)
+                    KV("Refresh rate", info.refresh)
+                    Section(k, "Battery")
+                    KV("Charge", info.battery)
+                    KV("Health", info.health)
+                    KV("Temperature", info.temp)
+                    KV("Voltage", info.voltage)
+                    KV("Type", info.tech)
+                    Section(k, "Network")
+                    KV("Connection", info.network)
+                    KV("IP address", info.ip)
+                }
+                else -> {
+                    val internal = remember { runCatching { StatFs(Environment.getExternalStorageDirectory().path) }.getOrNull() }
+                    val sdDir = remember { ctx.getExternalFilesDirs(null).drop(1).firstOrNull { it != null }?.path?.substringBefore("/Android/") }
+                    val sd = remember(sdDir) { sdDir?.let { runCatching { StatFs(it) }.getOrNull() } }
+                    internal?.let { Drive(s, Glyphs.drive, "Internal storage (C:)", it) { s.openExplorer(Environment.getExternalStorageDirectory().path) } }
+                    sd?.let { Drive(s, Glyphs.sd, "SD card (D:)", it) { s.openExplorer(sdDir) } }
+                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                        SkinButton(k, "Open Explorer") { s.openExplorer(null) }
+                        SkinButton(k, "Storage settings") { s.openIntent(Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)) }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -207,7 +253,7 @@ private fun Notepad(s: LauncherState) {
 
 /** A window menu-bar label (File, Edit…) that drops its menu just below itself. */
 @Composable
-private fun MenuBarItem(s: LauncherState, label: String, items: () -> List<MenuItem>) {
+fun MenuBarItem(s: LauncherState, label: String, items: () -> List<MenuItem>) {
     var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     Pressable(
         Modifier.onGloballyPositioned { coords = it },
@@ -335,6 +381,9 @@ private fun DisplayProps(s: LauncherState, w: Win) {
                     Group(k, "Taskbar") {
                         Choice(k, "Show seconds", s.seconds, radio = false) { s.seconds = !s.seconds; s.saveSettings() }
                         Choice(k, "Notification icons", s.trayIcons, radio = false) { s.trayIcons = !s.trayIcons; s.saveSettings() }
+                    }
+                    Group(k, "Icons") {
+                        Choice(k, "Pixel-crisp icons (32×32)", s.pixelIcons, radio = false) { s.pixelIcons = !s.pixelIcons; s.saveSettings() }
                     }
                     Group(k, "Android") {
                         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -506,6 +555,99 @@ private fun Search(s: LauncherState, w: Win) {
                     }
                 }
             }
+        }
+    }
+}
+
+// ---------- Desktop folder ----------
+@Composable
+private fun FolderView(s: LauncherState, w: Win) {
+    val k = s.skin
+    val f = s.folders.firstOrNull { it.id == w.arg }
+    if (f == null) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { T("Folder not found", color = Pal.muted(k)) }; return }
+    val items = f.items.filter { s.exists(it) }
+    Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxWidth().weight(1f).padding(4.dp).field(k).verticalScroll(rememberScrollState())) {
+            if (items.isEmpty()) T("This folder is empty. Drag desktop icons onto it.", Modifier.padding(12.dp), color = Pal.muted(k))
+            items.chunked(4).forEach { row ->
+                Row(Modifier.fillMaxWidth()) {
+                    row.forEach { key -> FolderIcon(s, f, key, Modifier.weight(1f)) }
+                    repeat(4 - row.size) { Box(Modifier.weight(1f)) }
+                }
+            }
+        }
+        // Status bar, as in Explorer.
+        T("${items.size} object(s)", Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp), size = 12.sp, color = Pal.muted(k))
+    }
+}
+
+@Composable
+private fun FolderIcon(s: LauncherState, f: Folder, key: String, modifier: Modifier) {
+    var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    Pressable(
+        modifier.onGloballyPositioned { coords = it },
+        onLongClick = {
+            val c = coords
+            val p = c?.localToRoot(Offset(c.size.width / 2f, c.size.height / 2f)) ?: Offset(100f, 100f)
+            s.menu = MenuSpec(p.x, p.y, buildList {
+                add(MenuItem("Open", bold = true) { s.launch(key) })
+                add(MenuItem("Move to desktop") { s.moveOutOfFolder(f.key, key) })
+                if (Builtin.of(key) == null) add(MenuItem("App info") { s.appInfo(key) })
+            })
+        },
+        onClick = { s.launch(key) },
+    ) { p ->
+        Column(
+            Modifier.padding(vertical = 8.dp, horizontal = 2.dp).then(if (p) Modifier.background(Pal.sel(s.skin).copy(alpha = 0.25f)) else Modifier),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            EntryIcon(s, key, 36.dp)
+            T(s.label(key), size = 12.sp, maxLines = 2, align = TextAlign.Center)
+        }
+    }
+}
+
+// ---------- Rename / New Folder ----------
+/** One text box with OK. [Win.arg] says what to name: f:<folder>, p:<file path>, or n:<parent dir> for a new folder. */
+@Composable
+private fun RenameDialog(s: LauncherState, w: Win) {
+    val k = s.skin
+    val arg = w.arg ?: ""
+    val initial = remember(arg) {
+        when {
+            arg.startsWith("f:") -> s.folder(arg)?.name ?: ""
+            arg.startsWith("p:") -> java.io.File(arg.removePrefix("p:")).name
+            else -> "New Folder"
+        }
+    }
+    var tv by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.substringBeforeLast('.').ifEmpty { initial }.length))) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    fun ok() {
+        val name = tv.text.trim()
+        if (name.isEmpty() || name.contains('/')) { error = "Not a valid name"; return }
+        error = when {
+            arg.startsWith("f:") -> { s.renameFolder(arg, name); null }
+            arg.startsWith("p:") -> Files.rename(java.io.File(arg.removePrefix("p:")), name)
+            arg.startsWith("n:") -> Files.mkdir(java.io.File(arg.removePrefix("n:")), name)
+            else -> null
+        }
+        if (error == null) { s.filesChanged(); s.close(w) }
+    }
+    Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        T(if (arg.startsWith("n:")) "Folder name:" else "New name:")
+        BasicTextField(
+            value = tv, onValueChange = { tv = it; error = null }, singleLine = true,
+            modifier = Modifier.fillMaxWidth().height(36.dp).field(k).padding(horizontal = 6.dp, vertical = 8.dp).focusRequester(focus),
+            textStyle = TextStyle(fontSize = 15.sp, color = Color.Black),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { ok() }),
+        )
+        error?.let { T(it, color = Color(0xFFC0392B), size = 12.sp) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+            SkinButton(k, "OK") { ok() }
+            SkinButton(k, "Cancel") { s.close(w) }
         }
     }
 }

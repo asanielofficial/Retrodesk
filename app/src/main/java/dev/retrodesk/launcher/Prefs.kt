@@ -7,6 +7,10 @@ enum class SkinKind { CLASSIC, LUNA, AERO }
 
 data class DeskItem(val key: String, val c: Int, val r: Int)
 
+data class Folder(val id: String, val name: String, val items: List<String>) { val key get() = "f:$id" }
+
+data class WidgetItem(val id: Int, val x: Float, val y: Float, val w: Float, val h: Float)
+
 /** Small settings store. Lists are kept as delimited strings; keys never contain '|' or '@'. */
 class Prefs(ctx: Context) {
     private val p = ctx.getSharedPreferences("retrodesk", Context.MODE_PRIVATE)
@@ -65,6 +69,28 @@ class Prefs(ctx: Context) {
             val i = e.lastIndexOf('='); if (i <= 0) null else e.substring(i + 1).toIntOrNull()?.let { e.substring(0, i) to it }
         }.toMap()
         set(v) = p.edit { putString("usage", v.entries.joinToString("|") { "${it.key}=${it.value}" }) }
+
+    var pixelIcons: Boolean
+        get() = p.getBoolean("pixelIcons", false)
+        set(v) = p.edit { putBoolean("pixelIcons", v) }
+
+    /** Desktop folders as id~name~key,key. Keys never contain '~' or ','. */
+    var folders: List<Folder>
+        get() = (p.getString("folders", "") ?: "").split('|').mapNotNull { e ->
+            val parts = e.split('~'); if (parts.size < 2 || parts[0].isBlank()) null
+            else Folder(parts[0], parts[1], parts.getOrNull(2)?.split(',')?.filter { it.isNotBlank() } ?: emptyList())
+        }
+        set(v) = p.edit { putString("folders", v.joinToString("|") { "${it.id}~${it.name.replace(Regex("[~|]"), "")}~${it.items.joinToString(",")}" }) }
+
+    /** Android widgets on the desktop as appWidgetId@x,y,w,h (dp). */
+    var widgets: List<WidgetItem>
+        get() = (p.getString("widgets", "") ?: "").split('|').mapNotNull { e ->
+            runCatching {
+                val (id, rest) = e.split('@'); val n = rest.split(',').map { it.toFloat() }
+                WidgetItem(id.toInt(), n[0], n[1], n[2], n[3])
+            }.getOrNull()
+        }
+        set(v) = p.edit { putString("widgets", v.joinToString("|") { "${it.id}@${it.x},${it.y},${it.w},${it.h}" }) }
 
     var pinned: List<String>
         get() = (p.getString("pinned", "") ?: "").split('|').filter { it.isNotBlank() }
