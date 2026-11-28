@@ -1,0 +1,205 @@
+package dev.retrodesk.launcher
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import kotlin.math.roundToInt
+
+/** Wallpaper plus the long-press menu for empty desktop space. */
+@Composable
+fun DesktopBackground(s: LauncherState) {
+    var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    Wallpaper(
+        s.skin, s.wall,
+        Modifier.fillMaxSize()
+            .onGloballyPositioned { coords = it }
+            .pointerInput(Unit) {
+                // Swipe down on empty desktop for the notification shade, up for Start.
+                var dy = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { dy = 0f },
+                    onDragEnd = {
+                        val t = 64.dp.toPx()
+                        if (dy > t) s.expandShade()
+                        else if (dy < -t) { s.allPrograms = false; s.startOpen = true }
+                    },
+                    onVerticalDrag = { ch, d -> dy += d; ch.consume() },
+                )
+            }
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = { s.selected = null },
+                    onLongPress = { off ->
+                        val p = coords?.localToRoot(off) ?: off
+                        s.menu = MenuSpec(p.x, p.y, listOf(
+                            MenuItem("Arrange icons by name") { s.arrange() },
+                            MenuItem("-"),
+                            MenuItem("Add a shortcut…") { s.allPrograms = true; s.startOpen = true },
+                            MenuItem("Wallpaper…") { s.open(Builtin.DISPLAY, tab = 1) },
+                            MenuItem("-"),
+                            MenuItem("Properties") { s.open(Builtin.DISPLAY, tab = 0) },
+                        ))
+                    },
+                )
+            },
+    )
+}
+
+@Composable
+fun DesktopIcons(s: LauncherState) {
+    val density = LocalDensity.current
+    val cellW = s.deskW / s.cols
+    Box(Modifier.fillMaxSize()) {
+        s.desk.forEach { item ->
+            key(item.key) {
+                DeskIcon(s, item, cellW, s.cellH, density.density)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeskIcon(s: LauncherState, item: DeskItem, cellW: Float, cellH: Float, dens: Float) {
+    var drag by remember { mutableStateOf(Offset.Zero) }
+    var dragging by remember { mutableStateOf(false) }
+    var lastTap by remember { mutableLongStateOf(0L) }
+    var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val sel = s.selected == item.key
+    val k = s.skin
+
+    Column(
+        Modifier
+            .offset { IntOffset(((item.c * cellW) * dens + drag.x).roundToInt(), ((item.r * cellH) * dens + drag.y).roundToInt()) }
+            .width(cellW.dp)
+            .zIndex(if (dragging) 1f else 0f)
+            .alpha(if (dragging) 0.8f else 1f)
+            .onGloballyPositioned { coords = it }
+            .pointerInput(item, s.tapDouble, cellW, cellH) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    s.selected = item.key
+                    val slop = viewConfiguration.touchSlop
+                    var total = Offset.Zero
+
+                    // Phase 1: tap, drag, or hold long enough for the menu.
+                    val first: String? = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                        var r: String? = null
+                        while (r == null) {
+                            val ch = awaitPointerEvent().changes.first()
+                            if (!ch.pressed) r = "up"
+                            else { total += ch.positionChange(); if (total.getDistance() > slop) r = "move" }
+                        }
+                        r
+                    }
+
+                    var moving = first == "move"
+                    if (first == "up") {
+                        val now = System.currentTimeMillis()
+                        if (!s.tapDouble || now - lastTap < 450) { lastTap = 0; s.launch(item.key) } else lastTap = now
+                        return@awaitEachGesture
+                    }
+                    if (first == null) {
+                        val p = coords?.localToRoot(down.position) ?: down.position
+                        s.menu = MenuSpec(p.x, p.y, iconMenu(s, item.key))
+                        total = Offset.Zero
+                    } else {
+                        dragging = true; drag = total
+                    }
+
+                    // Phase 2: follow the finger until release.
+                    while (true) {
+                        val ch = awaitPointerEvent().changes.first()
+                        if (!ch.pressed) break
+                        val d = ch.positionChange()
+                        if (!moving) {
+                            total += d
+                            if (total.getDistance() > slop * 2) { moving = true; dragging = true; s.menu = null; drag = total }
+                        } else { drag += d; ch.consume() }
+                    }
+                    if (moving) {
+                        val px = item.c * cellW * dens + drag.x
+                        val py = item.r * cellH * dens + drag.y
+                        s.drop(item.key, (px / (cellW * dens)).roundToInt(), (py / (cellH * dens)).roundToInt())
+                    }
+                    drag = Offset.Zero; dragging = false
+                }
+            }
+            .padding(top = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        val iconSize = if (s.iconLarge) 48.dp else 38.dp
+        val iconBox = if (sel && k == SkinKind.AERO)
+            Modifier.background(Color(0x47A0D2FF), RoundedCornerShape(4.dp)).border(1.dp, Color(0x99C8E6FF), RoundedCornerShape(4.dp)).padding(3.dp)
+        else Modifier.padding(3.dp)
+        // Classic and Luna shade a selected icon with the highlight colour, as Explorer did.
+        val tint = if (sel && k != SkinKind.AERO) Color(0x80000080) else null
+        Box(iconBox) { EntryIcon(s, item.key, iconSize, tint = tint) }
+        val labelBg = when {
+            !sel -> Modifier
+            k == SkinKind.CLASSIC -> Modifier.background(Pal.navy).drawBehind {
+                // Dotted focus rectangle.
+                drawRect(
+                    Color(0xFFFFFF80), style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(1.dp.toPx(), 1.dp.toPx()))),
+                )
+            }
+            k == SkinKind.LUNA -> Modifier.background(Pal.lunaSel, RoundedCornerShape(2.dp))
+            else -> Modifier
+        }
+        T(
+            s.label(item.key),
+            labelBg.padding(horizontal = 4.dp, vertical = 1.dp),
+            color = Color.White, size = 12.sp, maxLines = 2, align = TextAlign.Center,
+            shadow = if ((k == SkinKind.CLASSIC && (sel || s.wall != SYSTEM_WALL)) || (sel && k == SkinKind.LUNA)) null else Shadow(Color.Black, Offset(2f, 2f), 4f),
+        )
+    }
+}
+
+fun iconMenu(s: LauncherState, key: String): List<MenuItem> = buildList {
+    add(MenuItem("Open", bold = true) { s.launch(key) })
+    add(MenuItem("-"))
+    add(MenuItem("Remove from desktop", enabled = key != Builtin.BIN.key) { s.removeFromDesktop(key) })
+    if (Builtin.of(key) == null) {
+        add(MenuItem(if (key in s.pinned) "Unpin from Start" else "Pin to Start") { s.togglePin(key) })
+        add(MenuItem(if (key in s.quick) "Remove from Quick Launch" else "Add to Quick Launch") { s.toggleQuick(key) })
+        add(MenuItem("-"))
+        add(MenuItem("App info") { s.appInfo(key) })
+    }
+}

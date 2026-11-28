@@ -1,0 +1,353 @@
+package dev.retrodesk.launcher
+
+import android.app.SearchManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.media.AudioManager
+import android.provider.Settings
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlin.math.max
+import kotlin.math.min
+
+/** Windows the launcher draws itself. Sizes are in dp. */
+enum class Builtin(val id: String, val label: String, val w: Float, val h: Float, val dialog: Boolean = false) {
+    MY_PHONE("myphone", "My Phone", 350f, 420f),
+    BIN("bin", "Recycle Bin", 330f, 340f),
+    NOTEPAD("notes", "Notepad", 340f, 400f),
+    CALC("calc", "Calculator", 270f, 380f),
+    DISPLAY("display", "Control Panel", 356f, 520f),
+    CALENDAR("calendar", "Date and Time", 320f, 420f),
+    NOTIFY("notify", "Notifications", 350f, 440f),
+    SEARCH("search", "Search", 330f, 440f),
+    SHUTDOWN("shutdown", "Shut Down", 280f, 220f, dialog = true);
+
+    val key get() = "b:$id"
+
+    companion object {
+        fun of(key: String): Builtin? = entries.firstOrNull { it.key == key }
+    }
+}
+
+class Win(val kind: Builtin, x: Float, y: Float) {
+    var x by mutableFloatStateOf(x)
+    var y by mutableFloatStateOf(y)
+    var z by mutableIntStateOf(0)
+    var min by mutableStateOf(false)
+    var max by mutableStateOf(false)
+    var tab by mutableIntStateOf(0)
+    var month by mutableIntStateOf(0)
+    /** Hidden while the opening zoom plays. */
+    var appearing by mutableStateOf(false)
+    var wrap by mutableStateOf(true)
+}
+
+/** Outline that zooms between two root-pixel rectangles, like the classic window animation. */
+class ZoomSpec(val from: Rect, val to: Rect, val onDone: () -> Unit = {}) { val id = System.nanoTime() }
+
+/** Small yellow tooltip at a root-pixel point. */
+class Tip(val text: String, val x: Float, val y: Float) { val id = System.nanoTime() }
+
+/** A menu row; label "-" draws a separator. x/y are root pixels. */
+class MenuItem(val label: String, val bold: Boolean = false, val enabled: Boolean = true, val action: () -> Unit = {})
+class MenuSpec(val x: Float, val y: Float, val items: List<MenuItem>)
+
+/** "system" shows the phone's own Android wallpaper (including live wallpapers) behind the desktop. */
+const val SYSTEM_WALL = "system"
+
+val WALLS = listOf("default" to "Theme default", SYSTEM_WALL to "Phone wallpaper", "teal" to "Teal", "navy" to "Navy", "plum" to "Plum", "slate" to "Slate", "forest" to "Forest")
+
+class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Prefs) {
+    var skin by mutableStateOf(prefs.skin)
+    var wall by mutableStateOf(prefs.wall)
+    var iconLarge by mutableStateOf(prefs.iconLarge)
+    var tapDouble by mutableStateOf(prefs.tapDouble)
+    var seconds by mutableStateOf(prefs.seconds)
+    var trayIcons by mutableStateOf(prefs.trayIcons)
+    var notes by mutableStateOf(prefs.notes)
+
+    val desk = mutableStateListOf<DeskItem>().apply { addAll(prefs.desk) }
+    val bin = mutableStateListOf<String>().apply { addAll(prefs.bin) }
+    val pinned = mutableStateListOf<String>().apply { addAll(prefs.pinned) }
+    val quick = mutableStateListOf<String>().apply { addAll(prefs.quick) }
+    private val usage = HashMap(prefs.usage)
+    var usageTick by mutableIntStateOf(0)
+        private set
+    val windows = mutableStateListOf<Win>()
+
+    var startOpen by mutableStateOf(false)
+    var allPrograms by mutableStateOf(false)
+    var menu by mutableStateOf<MenuSpec?>(null)
+    var balloon by mutableStateOf<TrayNotif?>(null)
+    var standby by mutableStateOf(false)
+    var selected by mutableStateOf<String?>(null)
+    var notifAccess by mutableStateOf(false)
+    var zoom by mutableStateOf<ZoomSpec?>(null)
+    var tip by mutableStateOf<Tip?>(null)
+
+    /** Root-pixel geometry, reported by layout, used for the zoom animation. */
+    var deskOrigin = Offset.Zero
+    var density = 1f
+    var startRect: Rect? = null
+    val taskRects = HashMap<Builtin, Rect>()
+
+    /** Desktop area in dp, set from layout. */
+    var deskW by mutableFloatStateOf(0f)
+    var deskH by mutableFloatStateOf(0f)
+
+    private var zTop = 0
+
+    val cols get() = if (iconLarge) 4 else 5
+    val cellH get() = if (iconLarge) 100f else 86f
+    val rows get() = max(1, (deskH / cellH).toInt())
+
+    val focused: Win? get() = windows.filter { !it.min }.maxByOrNull { it.z }
+
+    // ---------- settings ----------
+    fun saveSettings() {
+        prefs.skin = skin; prefs.wall = wall; prefs.iconLarge = iconLarge
+        prefs.tapDouble = tapDouble; prefs.seconds = seconds; prefs.trayIcons = trayIcons
+    }
+    fun saveNotes(v: String) { notes = v; prefs.notes = v }
+    private fun saveDesk() {
+        prefs.desk = desk.toList(); prefs.bin = bin.toList(); prefs.pinned = pinned.toList(); prefs.quick = quick.toList()
+    }
+
+    // ---------- entries ----------
+    fun label(key: String): String = Builtin.of(key)?.label ?: repo.find(key)?.label ?: "Missing app"
+    fun exists(key: String) = Builtin.of(key) != null || repo.find(key) != null
+
+    /** Everything that can be launched, for All Programs and Search. */
+    fun allEntries(): List<String> {
+        val b = listOf(Builtin.MY_PHONE, Builtin.NOTEPAD, Builtin.CALC, Builtin.DISPLAY, Builtin.CALENDAR).map { it.key }
+        return (b + repo.apps.map { it.key }).sortedBy { label(it).lowercase() }
+    }
+
+    fun seedDefaults() {
+        val apps = repo.defaultPackages().mapNotNull { repo.byPackage(it)?.key }
+        val keys = listOf(Builtin.MY_PHONE.key, Builtin.BIN.key, Builtin.NOTEPAD.key, Builtin.CALC.key) + apps
+        desk.clear()
+        keys.forEachIndexed { i, k -> desk.add(DeskItem(k, i % 4, i / 4)) }
+        pinned.clear(); pinned.addAll(apps)
+        quick.clear(); quick.addAll(apps.take(2))
+        saveDesk()
+    }
+
+    // ---------- desktop ----------
+    /** Moves icons that fall outside the grid (after rotation or an icon-size change) into free cells. */
+    fun normalize() {
+        if (deskH <= 0f) return
+        desk.removeAll { !exists(it.key) && repo.apps.isNotEmpty() }
+        val taken = HashSet<Pair<Int, Int>>()
+        val fixed = desk.map { it ->
+            val cell = it.c to it.r
+            if (it.c < cols && it.r < rows && taken.add(cell)) it else null
+        }
+        val out = desk.mapIndexed { i, it ->
+            fixed[i] ?: freeCell(taken).let { cell -> taken.add(cell); it.copy(c = cell.first, r = cell.second) }
+        }
+        if (out != desk.toList()) { desk.clear(); desk.addAll(out); saveDesk() }
+    }
+
+    private fun freeCell(taken: Set<Pair<Int, Int>>): Pair<Int, Int> {
+        for (r in 0 until rows) for (c in 0 until cols) if ((c to r) !in taken) return c to r
+        return 0 to 0
+    }
+
+    fun drop(key: String, c: Int, r: Int) {
+        val cc = c.coerceIn(0, cols - 1); val rr = r.coerceIn(0, rows - 1)
+        val i = desk.indexOfFirst { it.key == key }; if (i < 0) return
+        val me = desk[i]
+        val j = desk.indexOfFirst { it.key != key && it.c == cc && it.r == rr }
+        if (j >= 0) desk[j] = desk[j].copy(c = me.c, r = me.r)
+        desk[i] = me.copy(c = cc, r = rr)
+        saveDesk()
+    }
+
+    fun addToDesktop(key: String) {
+        if (desk.any { it.key == key }) return
+        val cell = freeCell(desk.map { it.c to it.r }.toSet())
+        desk.add(DeskItem(key, cell.first, cell.second))
+        bin.remove(key); saveDesk()
+    }
+
+    fun removeFromDesktop(key: String) {
+        desk.removeAll { it.key == key }
+        if (key !in bin) bin.add(key)
+        saveDesk()
+    }
+
+    fun restoreFromBin(key: String) = addToDesktop(key)
+    fun emptyBin() { bin.clear(); saveDesk() }
+
+    fun arrange() {
+        val first = listOf(Builtin.MY_PHONE.key, Builtin.BIN.key)
+        val sorted = desk.sortedWith(compareBy<DeskItem>({ first.indexOf(it.key).let { i -> if (i < 0) 9 else i } }, { label(it.key).lowercase() }))
+        desk.clear()
+        sorted.forEachIndexed { i, it -> desk.add(it.copy(c = i % cols, r = i / cols)) }
+        saveDesk()
+    }
+
+    fun togglePin(key: String) {
+        if (key in pinned) pinned.remove(key) else pinned.add(key)
+        saveDesk()
+    }
+
+    fun toggleQuick(key: String) {
+        if (key in quick) quick.remove(key) else quick.add(key)
+        saveDesk()
+    }
+
+    /** Most-launched entries that are not already pinned, for the Start menu. */
+    fun frequent(n: Int = 5): List<String> {
+        usageTick // read so callers recompose after a launch
+        return usage.entries.asSequence()
+            .filter { it.key !in pinned && exists(it.key) && Builtin.of(it.key)?.dialog != true }
+            .sortedByDescending { it.value }.take(n).map { it.key }.toList()
+    }
+
+    private fun recordLaunch(key: String) {
+        usage[key] = (usage[key] ?: 0) + 1
+        prefs.usage = usage
+        usageTick++
+    }
+
+    // ---------- launching ----------
+    fun launch(key: String) {
+        startOpen = false; menu = null
+        recordLaunch(key)
+        val b = Builtin.of(key)
+        if (b != null) open(b) else repo.find(key)?.let { repo.launch(it) }
+    }
+
+    // ---------- phone services ----------
+    fun webSearch(q: String) = openIntent(Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, q))
+
+    fun showVolume() {
+        val am = ctx.getSystemService(AudioManager::class.java)
+        runCatching { am?.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI) }
+    }
+
+    /** Pulls down Android's notification shade. Uses a hidden API that every launcher relies on. */
+    @Suppress("WrongConstant")
+    fun expandShade() {
+        runCatching {
+            val sb = ctx.getSystemService("statusbar")
+            Class.forName("android.app.StatusBarManager").getMethod("expandNotificationsPanel").invoke(sb)
+        }
+    }
+
+    fun copyText(text: String) {
+        ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Notepad", text))
+    }
+
+    fun pasteText(): String? =
+        ctx.getSystemService(ClipboardManager::class.java)?.primaryClip?.takeIf { it.itemCount > 0 }
+            ?.getItemAt(0)?.coerceToText(ctx)?.toString()
+
+    fun shareText(text: String) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+        openIntent(Intent.createChooser(send, "Share note"))
+    }
+
+    fun showTip(text: String, x: Float, y: Float) { tip = Tip(text, x, y) }
+
+    fun appInfo(key: String) { repo.find(key)?.let { repo.openAppInfo(it) } }
+
+    fun openIntent(intent: Intent) {
+        runCatching { ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
+    fun openNotifAccess() = openIntent(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+
+    // ---------- windows ----------
+    fun open(kind: Builtin, tab: Int? = null) {
+        startOpen = false; menu = null
+        windows.firstOrNull { it.kind == kind }?.let { w ->
+            if (tab != null) w.tab = tab
+            w.min = false; focus(w); return
+        }
+        val ww = min(kind.w, deskW - 12f); val hh = min(kind.h, deskH - 12f)
+        val n = windows.size % 4
+        val x = if (kind.dialog) (deskW - ww) / 2 else max(4f, (deskW - ww) / 2 + n * 12f - 18f)
+        val y = if (kind.dialog) max(4f, (deskH - hh) / 2) else max(4f, min(deskH - hh - 4f, 14f + n * 20f))
+        val w = Win(kind, x, y)
+        if (tab != null) w.tab = tab
+        windows.add(w); focus(w)
+        zoomIn(w, startRect)
+    }
+
+    /** Root-pixel rectangle a window occupies. */
+    fun winRect(w: Win): Rect {
+        if (w.max) return Rect(deskOrigin, androidx.compose.ui.geometry.Size(deskW * density, deskH * density))
+        val (ww, hh) = winSize(w)
+        val tl = deskOrigin + Offset(w.x * density, w.y * density)
+        return Rect(tl, androidx.compose.ui.geometry.Size(ww * density, hh * density))
+    }
+
+    private fun zoomIn(w: Win, from: Rect?) {
+        if (from == null || deskW <= 0f) return
+        w.appearing = true
+        zoom = ZoomSpec(from, winRect(w)) { w.appearing = false }
+    }
+
+    fun winSize(w: Win) = min(w.kind.w, deskW - 12f) to min(w.kind.h, deskH - 12f)
+
+    fun focus(w: Win) { w.z = ++zTop }
+    fun minimize(w: Win) {
+        val to = taskRects[w.kind]
+        if (to != null && !w.min) zoom = ZoomSpec(winRect(w), to)
+        w.min = true
+    }
+    fun restore(w: Win) {
+        val wasMin = w.min
+        w.min = false; focus(w)
+        if (wasMin) zoomIn(w, taskRects[w.kind])
+    }
+    fun close(w: Win) { windows.remove(w); taskRects.remove(w.kind) }
+    fun toggleMax(w: Win) { if (!w.kind.dialog) w.max = !w.max }
+
+    fun moveBy(w: Win, dx: Float, dy: Float) {
+        if (w.max) return
+        val (ww, _) = winSize(w)
+        w.x = (w.x + dx).coerceIn(80f - ww, max(80f - ww, deskW - 80f))
+        w.y = (w.y + dy).coerceIn(0f, max(0f, deskH - 34f))
+    }
+
+    fun taskTap(w: Win) { if (focused == w) minimize(w) else restore(w) }
+
+    // ---------- system buttons ----------
+    /** Back: close the topmost thing; a launcher never exits. */
+    fun back() {
+        when {
+            menu != null -> menu = null
+            startOpen -> startOpen = false
+            standby -> standby = false
+            focused != null -> close(focused!!)
+        }
+    }
+
+    /** Home pressed while already home: show the desktop. */
+    fun home() {
+        menu = null; startOpen = false; balloon = null
+        windows.forEach { it.min = true }
+    }
+
+    /** Quick Launch's Show Desktop: minimize everything, or bring it all back if already clear. */
+    fun showDesktop() {
+        if (windows.any { !it.min }) home() else windows.forEach { it.min = false }
+    }
+
+    fun restartLauncher() {
+        windows.clear(); startOpen = false; menu = null; balloon = null
+        repo.reload()
+    }
+}

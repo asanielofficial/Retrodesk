@@ -1,0 +1,138 @@
+package dev.retrodesk.launcher
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/** Original 32x32 glyphs for the launcher's own windows. */
+private class P(val d: String, val fill: Long? = null, val stroke: Long? = null, val sw: Float = 1f, val round: Boolean = false)
+
+private fun vec(name: String, vararg ps: P): ImageVector =
+    ImageVector.Builder(name, 32.dp, 32.dp, 32f, 32f).apply {
+        ps.forEach { p ->
+            addPath(
+                pathData = PathParser().parsePathString(p.d).toNodes(),
+                fill = p.fill?.let { SolidColor(Color(it)) },
+                stroke = p.stroke?.let { SolidColor(Color(it)) },
+                strokeLineWidth = p.sw,
+                strokeLineCap = if (p.round) StrokeCap.Round else StrokeCap.Butt,
+            )
+        }
+    }.build()
+
+private fun circle(cx: Float, cy: Float, r: Float) = "M${cx - r} ${cy}a$r $r 0 1 1 ${2 * r} 0a$r $r 0 1 1 ${-2 * r} 0z"
+
+object Glyphs {
+    val myPhone = vec("myphone",
+        P("M11.5 2.5h9a2.5 2.5 0 0 1 2.5 2.5v22a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 9 27V5a2.5 2.5 0 0 1 2.5-2.5z", 0xFF4A4F57, 0xFF1D2024),
+        P("M10.8 5.5h10.4v18.5H10.8z", 0xFF3D86E0),
+        P("M10.8 5.5h10.4L10.8 16z", 0x8C8FBDF3),
+        P(circle(16f, 26.7f, 1.2f), 0xFFC9CED6))
+    val bin = vec("bin",
+        P("M8 9h16l-1.6 18a1.5 1.5 0 0 1-1.5 1.4H11.1a1.5 1.5 0 0 1-1.5-1.4z", 0xFFB9C8D6, 0xFF3F5366),
+        P("M7.5 6h17a1 1 0 0 1 1 1v1a1 1 0 0 1-1 1h-17a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z", 0xFFD6E0E9, 0xFF3F5366),
+        P("M12.5 12v13M16 12v13M19.5 12v13", null, 0xFF6F8599))
+    val notes = vec("notes",
+        P("M6 4h20v25H6z", 0xFFFFFFFF, 0xFF555555),
+        P("M6 4h20v4H6z", 0xFF4A7FD0),
+        P("M9 12h14M9 15.5h14M9 19h14M9 22.5h10", null, 0xFF8FB0E0))
+    val calc = vec("calc",
+        P("M8 3h16a2 2 0 0 1 2 2v22a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z", 0xFFC9CCD1, 0xFF4A4F57),
+        P("M8.5 5.5h15v6h-15z", 0xFFA9C9A4, 0xFF4A4F57, 0.8f),
+        P("M8.5 14h4v3h-4zM14 14h4v3h-4zM8.5 18.5h4v3h-4zM14 18.5h4v3h-4zM8.5 23h4v3h-4zM14 23h4v3h-4z", 0xFF5A5F68),
+        P("M19.5 14h4v3h-4zM19.5 18.5h4v3h-4zM19.5 23h4v3h-4z", 0xFFC0392B))
+    val gear = vec("gear",
+        P("M14 2h4v5h-4zM14 25h4v5h-4zM2 14h5v4H2zM25 14h5v4h-5z", 0xFF5F6D7C),
+        P(circle(16f, 16f, 11f), 0xFF5F6D7C),
+        P(circle(16f, 16f, 8.5f), 0xFF8C9AA8, 0xFF3D4650),
+        P(circle(16f, 16f, 3.2f), 0xFFE6EAEE, 0xFF3D4650))
+    val calendar = vec("calendar",
+        P("M6 5h20a2 2 0 0 1 2 2v19a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z", 0xFFFFFFFF, 0xFF555555),
+        P("M6 5h20a2 2 0 0 1 2 2v5H4V7a2 2 0 0 1 2-2z", 0xFFD93025),
+        P("M8 15h3v3H8zM14.5 15h3v3h-3zM21 15h3v3h-3zM8 21h3v3H8zM14.5 21h3v3h-3z", 0xFF888888))
+    val bell = vec("bell",
+        P("M16 4a2 2 0 0 1 2 2v1a7 7 0 0 1 5 6.7V20l3 3v1H6v-1l3-3v-6.3A7 7 0 0 1 14 7V6a2 2 0 0 1 2-2z", 0xFFF4B400, 0xFF8A6500),
+        P("M13 26a3 3 0 0 0 6 0", 0xFFF4B400, 0xFF8A6500))
+    val search = vec("search",
+        P(circle(13f, 13f, 7.5f), 0xFFD8ECFF, 0xFF2A4A6E, 2.2f),
+        P("M18.5 18.5l8 8", null, 0xFF2A4A6E, 3.5f, true))
+    val folder = vec("folder",
+        P("M3 8a1.5 1.5 0 0 1 1.5-1.5h7l2.5 2.5h13.5A1.5 1.5 0 0 1 29 10.5v15a1.5 1.5 0 0 1-1.5 1.5h-23A1.5 1.5 0 0 1 3 25.5z", 0xFFF2C144, 0xFF9A7313))
+    val drive = vec("drive",
+        P("M5 11h22a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z", 0xFFC9CED6, 0xFF4A4F57),
+        P("M6 15h10v2.5H6z", 0xFF7A818C),
+        P(circle(24.5f, 16.5f, 1.4f), 0xFF2ECC40))
+    val sd = vec("sd",
+        P("M9 4h10l5 5v18a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 8 27V5.5A1.5 1.5 0 0 1 9 4z", 0xFF3B4250, 0xFF151A22),
+        P("M12 5v5M15 5v5M18 5v5", null, 0xFFF2C94C, 1.6f))
+    val lock = vec("lock",
+        P("M7 3h18a4 4 0 0 1 4 4v18a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4z", 0xFFE8A33A, 0xFF8A5A10),
+        P("M11.5 15h9a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5h-9a1.5 1.5 0 0 1-1.5-1.5v-6a1.5 1.5 0 0 1 1.5-1.5z", 0xFFFFFFFF),
+        P("M12 15v-3a4 4 0 0 1 8 0v3", null, 0xFFFFFFFF, 2.2f))
+    val power = vec("power",
+        P("M7 3h18a4 4 0 0 1 4 4v18a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4z", 0xFFD9472B, 0xFF7D1D0C),
+        P("M11.5 11a7 7 0 1 0 9 0", null, 0xFFFFFFFF, 2.4f, true),
+        P("M16 8v8", null, 0xFFFFFFFF, 2.4f, true))
+    val binFull = vec("binfull",
+        P("M10 4.5l5 1.5-1.5 4-5-1.5z", 0xFFFFFFFF, 0xFF666666, 0.6f),
+        P("M16.5 3l5.5 0.8-0.8 4.4-5.5-0.8z", 0xFFFFF4C2, 0xFF666666, 0.6f),
+        P("M8 9h16l-1.6 18a1.5 1.5 0 0 1-1.5 1.4H11.1a1.5 1.5 0 0 1-1.5-1.4z", 0xFFB9C8D6, 0xFF3F5366),
+        P("M7.5 7h17a1 1 0 0 1 1 1v1a1 1 0 0 1-1 1h-17a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z", 0xFFD6E0E9, 0xFF3F5366),
+        P("M12.5 13v12M16 13v12M19.5 13v12", null, 0xFF6F8599))
+    val showDesktop = vec("showdesk",
+        P("M3 6h26v17H3z", 0xFF2E86DE, 0xFF0E3D73),
+        P("M6 9h12v9H6z", 0xFFFFFFFF, 0xFF555555, 0.8f),
+        P("M6 9h12v2H6z", 0xFF0A3F9E),
+        P("M10 26h12M16 23v3", null, 0xFF4A4F57, 2f))
+    val user = vec("user",
+        P(circle(16f, 12.5f, 6f), 0xFFFFFFFF, 0xFF1D3A6B),
+        P("M4.5 32c1.5-7.5 6-10.5 11.5-10.5S26 24.5 27.5 32z", 0xFFFFFFFF, 0xFF1D3A6B))
+
+    fun star(color: Color) = ImageVector.Builder("star", 32.dp, 32.dp, 32f, 32f).apply {
+        addPath(
+            pathData = PathParser().parsePathString("M16 2.5l3.4 10.1L29.5 16l-10.1 3.4L16 29.5l-3.4-10.1L2.5 16l10.1-3.4z").toNodes(),
+            fill = SolidColor(color),
+            stroke = SolidColor(Color(0x73000000)),
+            strokeLineWidth = 1f,
+        )
+    }.build()
+
+    fun forBuiltin(b: Builtin): ImageVector = when (b) {
+        Builtin.MY_PHONE -> myPhone
+        Builtin.BIN -> bin
+        Builtin.NOTEPAD -> notes
+        Builtin.CALC -> calc
+        Builtin.DISPLAY -> gear
+        Builtin.CALENDAR -> calendar
+        Builtin.NOTIFY -> bell
+        Builtin.SEARCH -> search
+        Builtin.SHUTDOWN -> power
+    }
+}
+
+/** Icon for any desktop/menu entry: a built-in glyph or the real app icon. */
+@Composable
+fun EntryIcon(s: LauncherState, key: String, size: Dp, modifier: Modifier = Modifier, tint: Color? = null) {
+    val b = Builtin.of(key)
+    val app = if (b == null) s.repo.find(key) else null
+    val filter = tint?.let { ColorFilter.tint(it, BlendMode.SrcAtop) }
+    when {
+        b != null -> Image(
+            if (b == Builtin.BIN && s.bin.isNotEmpty()) Glyphs.binFull else Glyphs.forBuiltin(b),
+            contentDescription = null, modifier = modifier.size(size), colorFilter = filter,
+        )
+        app != null -> Image(app.icon, contentDescription = null, modifier = modifier.size(size), colorFilter = filter)
+        else -> Box(modifier.size(size))
+    }
+}
