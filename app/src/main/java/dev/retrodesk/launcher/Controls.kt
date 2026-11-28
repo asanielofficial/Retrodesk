@@ -1,5 +1,7 @@
 package dev.retrodesk.launcher
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -176,7 +178,11 @@ fun Group(k: SkinKind, legend: String, content: @Composable ColumnScope.() -> Un
 
 @Composable
 fun Tabs(k: SkinKind, labels: List<String>, current: Int, onPick: (Int) -> Unit) {
-    Row(Modifier.padding(start = 4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.Bottom) {
+    // Scrolls sideways if the tabs are wider than a narrow window.
+    Row(
+        Modifier.padding(start = 4.dp).horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.Bottom,
+    ) {
         labels.forEachIndexed { i, l ->
             val on = i == current
             val sh = RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)

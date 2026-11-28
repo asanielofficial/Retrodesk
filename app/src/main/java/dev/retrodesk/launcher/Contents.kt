@@ -25,6 +25,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -212,42 +217,94 @@ private fun RecycleBin(s: LauncherState) {
 // ---------- Notepad ----------
 @Composable
 private fun Notepad(s: LauncherState) {
-    var tv by remember { mutableStateOf(TextFieldValue(s.notes, TextRange(s.notes.length))) }
-    fun set(v: TextFieldValue) { tv = v; if (v.text != s.notes) s.saveNotes(v.text) }
+    val k = s.skin
+    var tv by remember(s.noteRev) { mutableStateOf(TextFieldValue(s.notes, TextRange(0))) }
+    var find by remember { mutableStateOf<String?>(null) }
+    var status by remember { mutableStateOf<String?>(null) }
+    fun set(v: TextFieldValue) { tv = v; s.saveNotes(v.text) }
     /** Replace the selection (or insert at the cursor), as Notepad's Paste and F5 did. */
     fun insert(text: String) {
-        val a = minOf(tv.selection.start, tv.selection.end); val b = maxOf(tv.selection.start, tv.selection.end)
-        val t = tv.text.substring(0, a) + text + tv.text.substring(b)
-        set(TextFieldValue(t, TextRange(a + text.length)))
+        val a = tv.selection.min; val b = tv.selection.max
+        set(TextFieldValue(tv.text.substring(0, a) + text + tv.text.substring(b), TextRange(a + text.length)))
     }
+    fun findNext(q: String) {
+        if (q.isEmpty()) return
+        var i = tv.text.indexOf(q, tv.selection.max, ignoreCase = true)
+        if (i < 0) i = tv.text.indexOf(q, 0, ignoreCase = true)
+        if (i < 0) status = "Cannot find \u201C$q\u201D" else { tv = tv.copy(selection = TextRange(i, i + q.length)); status = null }
+    }
+    fun save() { if (s.noteUri == null || !s.noteSave()) s.noteSaveAs() }
+
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
             MenuBarItem(s, "File") {
                 listOf(
-                    MenuItem("New") { set(TextFieldValue("")) },
-                    MenuItem("Share…", enabled = tv.text.isNotBlank()) { s.shareText(tv.text) },
+                    MenuItem("New") { s.noteNew() },
+                    MenuItem("Open…") { s.noteOpenPicker() },
+                    MenuItem("Save", bold = true) { save() },
+                    MenuItem("Save As…") { s.noteSaveAs() },
+                    MenuItem("-"),
+                    MenuItem("Send to…", enabled = tv.text.isNotBlank()) { s.shareText(tv.text) },
                 )
             }
             MenuBarItem(s, "Edit") {
                 val hasSel = !tv.selection.collapsed
                 listOf(
+                    MenuItem("Cut", enabled = hasSel) { s.copyText(tv.text.substring(tv.selection.min, tv.selection.max)); insert("") },
                     MenuItem("Copy", enabled = hasSel) { s.copyText(tv.text.substring(tv.selection.min, tv.selection.max)) },
-                    MenuItem("Copy all", enabled = tv.text.isNotEmpty()) { s.copyText(tv.text) },
                     MenuItem("Paste") { s.pasteText()?.let { insert(it) } },
+                    MenuItem("Delete", enabled = hasSel) { insert("") },
                     MenuItem("-"),
+                    MenuItem("Find…") { find = find ?: "" },
                     MenuItem("Select All") { tv = tv.copy(selection = TextRange(0, tv.text.length)) },
-                    MenuItem("Time/Date") {
-                        insert(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date()))
-                    },
+                    MenuItem("Time/Date") { insert(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date())) },
+                )
+            }
+            MenuBarItem(s, "Format") {
+                listOf(
+                    MenuItem((if (s.noteWrap) "✓ " else "   ") + "Word Wrap") { s.noteWrap = !s.noteWrap },
+                    MenuItem("   Larger text", enabled = s.noteFont < 28f) { s.noteFont += 2f },
+                    MenuItem("   Smaller text", enabled = s.noteFont > 9f) { s.noteFont -= 2f },
                 )
             }
         }
-        BasicTextField(
-            value = tv,
-            onValueChange = { set(it) },
-            modifier = Modifier.fillMaxWidth().weight(1f).padding(2.dp).field(s.skin).padding(8.dp),
-            textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 15.sp, color = Color.Black),
-        )
+        // Find bar.
+        find?.let { q ->
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                BasicTextField(
+                    value = q, onValueChange = { find = it; status = null }, singleLine = true,
+                    modifier = Modifier.weight(1f).height(32.dp).field(k).padding(horizontal = 6.dp, vertical = 7.dp),
+                    textStyle = TextStyle(fontSize = 14.sp, color = Color.Black),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { findNext(q) }),
+                )
+                SkinButton(k, "Find next") { findNext(q) }
+                Pressable(onClick = { find = null; status = null }) { Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { T("✕") } }
+            }
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).padding(2.dp).field(k)) {
+            val hs = rememberScrollState()
+            BasicTextField(
+                value = tv,
+                onValueChange = { set(it) },
+                modifier = Modifier.fillMaxSize()
+                    .then(if (s.noteWrap) Modifier else Modifier.horizontalScroll(hs).widthIn(min = maxWidth))
+                    .padding(8.dp),
+                textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = s.noteFont.sp, color = Color.Black),
+            )
+        }
+        // Status bar: line and column, like Notepad's.
+        val pos = tv.selection.start
+        val before = tv.text.substring(0, pos.coerceIn(0, tv.text.length))
+        val ln = before.count { it == '\n' } + 1
+        val col = pos - (before.lastIndexOf('\n') + 1) + 1
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp)) {
+            T(status ?: "${tv.text.length} chars", Modifier.weight(1f), size = 12.sp, color = Pal.muted(k), maxLines = 1)
+            T("Ln $ln, Col $col", size = 12.sp, color = Pal.muted(k))
+        }
     }
 }
 
@@ -328,7 +385,7 @@ private fun DisplayProps(s: LauncherState, w: Win) {
     val k = s.skin
     val ctx = LocalContext.current
     Pad {
-        Tabs(k, listOf("Theme", "Desktop", "Behavior"), w.tab) { w.tab = it }
+        Tabs(k, listOf("Theme", "Desktop", "Behavior", "System"), w.tab) { w.tab = it }
         Column(Modifier.fillMaxWidth().panel(k).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             when (w.tab) {
                 0 -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -373,7 +430,7 @@ private fun DisplayProps(s: LauncherState, w: Win) {
                         Choice(k, "Small, 5 per row", !s.iconLarge, radio = true) { s.iconLarge = false; s.saveSettings(); s.normalize() }
                     }
                 }
-                else -> {
+                2 -> {
                     Group(k, "Open desktop icons with") {
                         Choice(k, "One tap", !s.tapDouble, radio = true) { s.tapDouble = false; s.saveSettings() }
                         Choice(k, "Double tap", s.tapDouble, radio = true) { s.tapDouble = true; s.saveSettings() }
@@ -385,14 +442,8 @@ private fun DisplayProps(s: LauncherState, w: Win) {
                     Group(k, "Icons") {
                         Choice(k, "Pixel-crisp icons (32×32)", s.pixelIcons, radio = false) { s.pixelIcons = !s.pixelIcons; s.saveSettings() }
                     }
-                    Group(k, "Android") {
-                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SkinButton(k, "Home app") { s.openIntent(Intent(Settings.ACTION_HOME_SETTINGS)) }
-                            SkinButton(k, "Settings") { s.openIntent(Intent(Settings.ACTION_SETTINGS)) }
-                        }
-                        if (!s.notifAccess) SkinButton(k, "Allow notification access", Modifier.padding(bottom = 4.dp)) { s.openNotifAccess() }
-                    }
                 }
+                else -> SystemTab(s, ctx)
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { SkinButton(k, "OK") { s.close(w) } }
@@ -400,9 +451,75 @@ private fun DisplayProps(s: LauncherState, w: Win) {
 }
 
 /** Mini preview of a skin: wallpaper, a window and a taskbar. */
+/** Control Panel → System: RetroDesk's own Android settings, permissions, shortcuts and backup. */
+@Composable
+private fun SystemTab(s: LauncherState, ctx: android.content.Context) {
+    val k = s.skin
+    var msg by remember { mutableStateOf<String?>(null) }
+    val pkg = android.net.Uri.parse("package:" + ctx.packageName)
+    Group(k, "RetroDesk") {
+        LinkRow(s, Glyphs.gear, "App settings", "Permissions, storage, notifications") {
+            s.openIntent(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg))
+        }
+        LinkRow(s, Glyphs.myPhone, "Default home app", "Choose which launcher Home opens") { s.openIntent(Intent(Settings.ACTION_HOME_SETTINGS)) }
+    }
+    Group(k, "Access") {
+        AccessRow(s, "Notifications in the tray", s.notifAccess) { s.openNotifAccess() }
+        AccessRow(s, "Files for File Explorer", s.filesAccess) { s.requestFilesAccess() }
+    }
+    Group(k, "Android shortcuts") {
+        LinkRow(s, Glyphs.gear, "All settings", null) { s.openIntent(Intent(Settings.ACTION_SETTINGS)) }
+        LinkRow(s, Glyphs.gear, "Wi-Fi", null) { s.openIntent(Intent(Settings.ACTION_WIFI_SETTINGS)) }
+        LinkRow(s, Glyphs.gear, "Bluetooth", null) { s.openIntent(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+        LinkRow(s, Glyphs.gear, "Display", null) { s.openIntent(Intent(Settings.ACTION_DISPLAY_SETTINGS)) }
+        LinkRow(s, Glyphs.gear, "Sound", null) { s.openIntent(Intent(Settings.ACTION_SOUND_SETTINGS)) }
+        LinkRow(s, Glyphs.gear, "Battery", null) { s.openIntent(Intent(Intent.ACTION_POWER_USAGE_SUMMARY)) }
+        LinkRow(s, Glyphs.gear, "Apps", null) { s.openIntent(Intent(Settings.ACTION_APPLICATION_SETTINGS)) }
+    }
+    Group(k, "Layout and backup") {
+        LinkRow(s, Glyphs.folder, "Arrange desktop icons", null) { s.arrange() }
+        LinkRow(s, Glyphs.drive, "Back up settings…", "Desktop, folders, Start menu and options to a file") { s.backupSettings() }
+        LinkRow(s, Glyphs.drive, "Restore settings…", "From a RetroDesk backup file") { s.restoreSettings { msg = "That file isn't a RetroDesk backup." } }
+        msg?.let { T(it, Modifier.padding(4.dp), color = Color(0xFFC0392B), size = 12.sp) }
+    }
+    val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "" }
+    T("RetroDesk $version", Modifier.fillMaxWidth().padding(top = 4.dp), color = Pal.muted(k), size = 12.sp, align = TextAlign.Center)
+}
+
+@Composable
+private fun LinkRow(s: LauncherState, icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, detail: String?, onClick: () -> Unit) {
+    val k = s.skin
+    Pressable(Modifier.fillMaxWidth(), onClick = onClick) { p ->
+        Row(
+            Modifier.fillMaxWidth().then(if (p) Modifier.background(Pal.sel(k)) else Modifier).defaultMinSize(minHeight = 40.dp).padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Image(icon, null, Modifier.size(22.dp))
+            Column(Modifier.weight(1f)) {
+                T(label, color = if (p) Color.White else Color.Black, maxLines = 1)
+                detail?.let { T(it, color = if (p) Color(0xDDFFFFFF) else Pal.muted(k), size = 11.sp, maxLines = 2) }
+            }
+            T("›", color = if (p) Color.White else Pal.muted(k), size = 18.sp)
+        }
+    }
+}
+
+@Composable
+private fun AccessRow(s: LauncherState, label: String, granted: Boolean, onAllow: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().defaultMinSize(minHeight = 40.dp).padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        T(if (granted) "✓" else "✕", color = if (granted) Color(0xFF2E8B2E) else Color(0xFFC0392B), bold = true)
+        T(label, Modifier.weight(1f), maxLines = 2)
+        if (!granted) SkinButton(s.skin, "Allow") { onAllow() }
+    }
+}
+
 @Composable
 private fun ThemeThumb(sk: SkinKind, modifier: Modifier) {
-    androidx.compose.foundation.Canvas(modifier.border(1.dp, Color.Black)) {
+    // clipToBounds: the Luna hills are drawn larger than the thumbnail and spilled onto its neighbours.
+    androidx.compose.foundation.Canvas(modifier.border(1.dp, Color.Black).clipToBounds()) {
         drawWallpaper(sk, "default")
         val w = size.width; val h = size.height
         val wx = w * 0.14f; val wy = h * 0.16f; val ww = w * 0.64f; val wh = h * 0.42f

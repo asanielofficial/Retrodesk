@@ -63,8 +63,61 @@ object Files {
 
     fun delete(f: File): Boolean = f.deleteRecursively()
 
+    /** Packs files and folders into [dest]. Returns an error or null. */
+    fun zip(sources: List<File>, dest: File): String? = runCatching {
+        java.util.zip.ZipOutputStream(dest.outputStream().buffered()).use { out ->
+            fun add(f: File, name: String) {
+                if (f == dest) return
+                if (f.isDirectory) {
+                    out.putNextEntry(java.util.zip.ZipEntry("$name/")); out.closeEntry()
+                    f.listFiles()?.forEach { add(it, "$name/${it.name}") }
+                } else {
+                    out.putNextEntry(java.util.zip.ZipEntry(name).apply { time = f.lastModified() })
+                    f.inputStream().buffered().use { it.copyTo(out) }
+                    out.closeEntry()
+                }
+            }
+            sources.forEach { add(it, it.name) }
+        }
+        null
+    }.getOrElse { dest.delete(); "Couldn't create the archive" }
+
+    /** Unpacks [zip] into [dir], refusing entries that would land outside it. Returns an error or null. */
+    fun unzip(zip: File, dir: File): String? = runCatching {
+        dir.mkdirs()
+        val root = dir.canonicalPath + File.separator
+        java.util.zip.ZipInputStream(zip.inputStream().buffered()).use { ins ->
+            while (true) {
+                val e = ins.nextEntry ?: break
+                val out = File(dir, e.name)
+                if (!out.canonicalPath.startsWith(root)) continue
+                if (e.isDirectory) out.mkdirs()
+                else {
+                    out.parentFile?.mkdirs()
+                    out.outputStream().buffered().use { ins.copyTo(it) }
+                    if (e.time > 0) out.setLastModified(e.time)
+                }
+            }
+        }
+        null
+    }.getOrElse { "Couldn't extract (not a ZIP, or it's damaged)" }
+
+    /** Total size and counts for Properties. */
+    fun measure(f: File): Triple<Long, Int, Int> {
+        var bytes = 0L; var files = 0; var dirs = 0
+        f.walkTopDown().forEach { if (it.isDirectory) { if (it != f) dirs++ } else { files++; bytes += it.length() } }
+        return Triple(bytes, files, dirs)
+    }
+
+    fun newTextFile(dir: File): File? = freeName(dir, "New Text Document.txt").takeIf { runCatching { it.createNewFile() }.getOrDefault(false) }
+
+    fun zipName(dir: File, sources: List<File>): File =
+        freeName(dir, (if (sources.size == 1) sources[0].nameWithoutExtension.ifEmpty { sources[0].name } else "Archive") + ".zip")
+
+    fun extractDir(zip: File): File = freeName(zip.parentFile!!, zip.nameWithoutExtension)
+
     /** A free name in [dir], adding " - Copy", " - Copy (2)"… as Windows does. */
-    private fun freeName(dir: File, name: String): File {
+    fun freeName(dir: File, name: String): File {
         var f = File(dir, name); if (!f.exists()) return f
         val base = name.substringBeforeLast('.'); val ext = if ('.' in name && !name.startsWith('.')) "." + name.substringAfterLast('.') else ""
         val stem = if (ext.isEmpty()) name else base
@@ -117,8 +170,9 @@ fun Explorer(s: LauncherState, w: Win) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf<String?>(null) }
 
-    fun go(path: String?) { if (path != w.path) { w.history.add(w.path); w.path = path } }
+    fun go(path: String?) { if (path != w.path) { w.history.add(w.path); w.path = path; w.selected.clear(); note = null } }
     fun back() { if (w.history.isNotEmpty()) w.path = w.history.removeAt(w.history.lastIndex) }
     fun up() {
         val p = w.path ?: return
@@ -141,13 +195,20 @@ fun Explorer(s: LauncherState, w: Win) {
     }
     fun paste() {
         val clip = s.fileClip ?: return; val dir = w.path?.let(::File) ?: return
-        busy = true
+        if (clip.cut) s.fileClip = null
+        job("Pasting…") { Files.paste(clip, dir).let { n -> if (n > 0) "$n item(s) couldn't be pasted" else null } }
+    }
+
+    /** Runs a file job off the main thread, shows its error (if any) in the status bar, then refreshes. */
+    fun job(label: String, work: () -> String?) {
+        busy = true; note = label
         scope.launch {
-            withContext(Dispatchers.IO) { Files.paste(clip, dir) }
-            if (clip.cut) s.fileClip = null
-            busy = false; s.filesChanged()
+            val err = withContext(Dispatchers.IO) { runCatching { work() }.getOrElse { "Something went wrong" } }
+            busy = false; note = err; w.selected.clear(); s.filesChanged()
         }
     }
+    fun isText(f: File) = Files.mime(f).startsWith("text/") || f.extension.lowercase() in setOf("txt", "md", "log", "csv", "json", "xml", "ini", "cfg", "conf", "yml", "yaml", "kt", "java", "py", "js", "sh")
+    fun editInNotepad(f: File) { s.noteOpen(android.net.Uri.fromFile(f))?.let { note = it } }
 
     val entries by produceState<List<Entry>?>(null, w.path, w.hidden, w.sort, s.fsTick, s.filesAccess) {
         val p = w.path
@@ -167,18 +228,87 @@ fun Explorer(s: LauncherState, w: Win) {
         }
     }
 
+    /** Long-press menu. With several items ticked, Cut/Copy/Delete/Compress act on all of them. */
+    fun itemMenu(e: Entry, x: Float, y: Float): List<MenuItem> {
+        val picked = e.file.path in w.selected
+        val targets = if (picked && w.selected.size > 1) w.selected.map(::File) else listOf(e.file)
+        val many = targets.size > 1
+        val dir = e.file.parentFile ?: File("/")
+        val zip = !e.dir && e.file.extension.equals("zip", true)
+        return buildList {
+            if (!many) {
+                add(MenuItem("Open", bold = true) { if (e.dir) go(e.file.path) else openFile(e.file) })
+                if (!e.dir && isText(e.file)) add(MenuItem("Edit in Notepad") { editInNotepad(e.file) })
+                if (!e.dir) add(MenuItem("Send to…") { share(e.file) })
+                add(MenuItem(if (picked) "Unselect" else "Select") { if (picked) w.selected.remove(e.file.path) else w.selected.add(e.file.path) })
+            } else add(MenuItem("${targets.size} items selected", enabled = false))
+            add(MenuItem("-"))
+            if (zip && !many) {
+                add(MenuItem("Extract here") { job("Extracting…") { Files.unzip(e.file, dir) } })
+                add(MenuItem("Extract to \u201C${e.file.nameWithoutExtension}\\\u201D") { job("Extracting…") { Files.unzip(e.file, Files.extractDir(e.file)) } })
+            }
+            add(MenuItem("Compress to ZIP") { job("Compressing…") { Files.zip(targets, Files.zipName(dir, targets)) } })
+            add(MenuItem("-"))
+            add(MenuItem("Cut") { s.fileClip = FileClip(targets, cut = true); w.selected.clear() })
+            add(MenuItem("Copy") { s.fileClip = FileClip(targets, cut = false); w.selected.clear() })
+            if (e.dir && !many && s.fileClip != null) add(MenuItem("Paste into folder") {
+                val clip = s.fileClip!!
+                if (clip.cut) s.fileClip = null
+                job("Pasting…") { Files.paste(clip, e.file).let { n -> if (n > 0) "$n item(s) couldn't be pasted" else null } }
+            })
+            add(MenuItem("-"))
+            if (!many) add(MenuItem("Rename…") { s.open(Builtin.RENAME, arg = "p:" + e.file.path) })
+            add(MenuItem("Delete…") {
+                // A second menu at the same spot is the confirmation.
+                s.menu = MenuSpec(x, y, listOf(
+                    MenuItem(if (many) "Delete ${targets.size} items?" else "Delete \u201C${e.file.name}\u201D?", enabled = false),
+                    MenuItem("Yes, delete", bold = true) { job("Deleting…") { val bad = targets.count { !Files.delete(it) }; if (bad > 0) "$bad item(s) couldn't be deleted" else null } },
+                    MenuItem("Cancel"),
+                ))
+            })
+            if (!many) add(MenuItem("Properties") {
+                scope.launch {
+                    val (bytes, files, dirs) = withContext(Dispatchers.IO) { Files.measure(e.file) }
+                    val df = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                    s.menu = MenuSpec(x, y, buildList {
+                        add(MenuItem(e.file.name, enabled = false))
+                        add(MenuItem("Type: " + if (e.dir) "File folder" else Files.mime(e.file), enabled = false))
+                        add(MenuItem("Location: " + dosPath(dir.path), enabled = false))
+                        add(MenuItem("Size: ${Files.size(bytes)} (%,d bytes)".format(bytes), enabled = false))
+                        if (e.dir) add(MenuItem("Contains: $files files, $dirs folders", enabled = false))
+                        add(MenuItem("Modified: " + df.format(Date(e.modified)), enabled = false))
+                        add(MenuItem("-"))
+                        add(MenuItem("Copy path") { s.copyText(e.file.path) })
+                        add(MenuItem("OK", bold = true))
+                    })
+                }
+            })
+        }
+    }
+
     Column(Modifier.fillMaxSize()) {
         // Menu bar.
         Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
             MenuBarItem(s, "File") {
+                val dir = w.path?.let(::File)
                 listOf(
-                    MenuItem("New Folder", enabled = w.path != null) { s.open(Builtin.RENAME, arg = "n:" + w.path) },
+                    MenuItem("New Folder", enabled = dir != null) { s.open(Builtin.RENAME, arg = "n:" + w.path) },
+                    MenuItem("New Text Document", enabled = dir != null) {
+                        dir?.let { d -> Files.newTextFile(d)?.let { s.filesChanged(); s.open(Builtin.RENAME, arg = "p:" + it.path) } }
+                    },
                     MenuItem("-"),
                     MenuItem("Close") { s.close(w) },
                 )
             }
             MenuBarItem(s, "Edit") {
-                listOf(MenuItem(if (s.fileClip?.cut == true) "Paste (move)" else "Paste", enabled = s.fileClip != null && w.path != null) { paste() })
+                val all = entries.orEmpty()
+                listOf(
+                    MenuItem(if (s.fileClip?.cut == true) "Paste (move)" else "Paste", enabled = s.fileClip != null && w.path != null) { paste() },
+                    MenuItem("-"),
+                    MenuItem("Select All", enabled = all.isNotEmpty()) { w.selected.clear(); w.selected.addAll(all.map { it.file.path }) },
+                    MenuItem("Clear selection", enabled = w.selected.isNotEmpty()) { w.selected.clear() },
+                    MenuItem("Copy path", enabled = w.path != null) { s.copyText(w.path ?: "") },
+                )
             }
             MenuBarItem(s, "View") {
                 listOf(
@@ -203,6 +333,13 @@ fun Explorer(s: LauncherState, w: Win) {
             }
         }
 
+        if (w.selected.isNotEmpty()) Row(
+            Modifier.fillMaxWidth().background(Pal.sel(k)).padding(horizontal = 8.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            T("${w.selected.size} selected · long-press for actions", Modifier.weight(1f), color = Color.White, size = 13.sp, maxLines = 1)
+            Pressable(onClick = { w.selected.clear() }) { Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) { T("✕", color = Color.White) } }
+        }
         Box(Modifier.fillMaxWidth().weight(1f).padding(4.dp).field(k)) {
             when {
                 !s.filesAccess -> Column(
@@ -220,35 +357,19 @@ fun Explorer(s: LauncherState, w: Win) {
                     else if (list.isEmpty()) T("This folder is empty.", Modifier.padding(10.dp), color = Pal.muted(k))
                     else LazyColumn(Modifier.fillMaxSize()) {
                         items(list, key = { it.file.path }) { e ->
-                            FileRow(s, e, onOpen = { if (e.dir) go(e.file.path) else openFile(e.file) }, menu = { x, y ->
-                                s.menu = MenuSpec(x, y, buildList {
-                                    add(MenuItem("Open", bold = true) { if (e.dir) go(e.file.path) else openFile(e.file) })
-                                    if (!e.dir) add(MenuItem("Send to…") { share(e.file) })
-                                    add(MenuItem("-"))
-                                    add(MenuItem("Cut") { s.fileClip = FileClip(listOf(e.file), cut = true) })
-                                    add(MenuItem("Copy") { s.fileClip = FileClip(listOf(e.file), cut = false) })
-                                    if (e.dir && s.fileClip != null) add(MenuItem("Paste into folder") {
-                                        val clip = s.fileClip!!
-                                        scope.launch {
-                                            withContext(Dispatchers.IO) { Files.paste(clip, e.file) }
-                                            if (clip.cut) s.fileClip = null
-                                            s.filesChanged()
-                                        }
-                                    })
-                                    add(MenuItem("-"))
-                                    add(MenuItem("Rename…") { s.open(Builtin.RENAME, arg = "p:" + e.file.path) })
-                                    add(MenuItem("Delete…") {
-                                        // Second menu as the confirmation, at the same spot.
-                                        s.menu = MenuSpec(x, y, listOf(
-                                            MenuItem("Delete \u201C${e.file.name}\u201D?", enabled = false),
-                                            MenuItem("Yes, delete" + if (e.dir) " folder and contents" else "", bold = true) {
-                                                scope.launch { withContext(Dispatchers.IO) { Files.delete(e.file) }; s.filesChanged() }
-                                            },
-                                            MenuItem("Cancel"),
-                                        ))
-                                    })
-                                })
-                            })
+                            val picked = e.file.path in w.selected
+                            FileRow(
+                                s, e, picked,
+                                onOpen = {
+                                    when {
+                                        // In selection mode a tap ticks or unticks.
+                                        w.selected.isNotEmpty() -> if (picked) w.selected.remove(e.file.path) else w.selected.add(e.file.path)
+                                        e.dir -> go(e.file.path)
+                                        else -> openFile(e.file)
+                                    }
+                                },
+                                menu = { x, y -> s.menu = MenuSpec(x, y, itemMenu(e, x, y)) },
+                            )
                         }
                     }
                 }
@@ -256,7 +377,8 @@ fun Explorer(s: LauncherState, w: Win) {
         }
         // Status bar.
         val status = when {
-            busy -> "Working…"
+            busy -> note ?: "Working…"
+            note != null -> note!!
             w.path == null -> ""
             else -> entries?.let { l ->
                 val bytes = l.sumOf { it.size }
@@ -312,7 +434,7 @@ private fun PlainRow(s: LauncherState, icon: ImageVector, name: String, detail: 
 }
 
 @Composable
-private fun FileRow(s: LauncherState, e: Entry, onOpen: () -> Unit, menu: (Float, Float) -> Unit) {
+private fun FileRow(s: LauncherState, e: Entry, picked: Boolean, onOpen: () -> Unit, menu: (Float, Float) -> Unit) {
     var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val k = s.skin
     val cut = s.fileClip?.let { c -> c.cut && e.file in c.files } == true
@@ -326,7 +448,7 @@ private fun FileRow(s: LauncherState, e: Entry, onOpen: () -> Unit, menu: (Float
         onClick = onOpen,
     ) { p ->
         Row(
-            Modifier.fillMaxWidth().then(if (p) Modifier.background(Pal.sel(k)) else Modifier).height(44.dp).padding(horizontal = 8.dp),
+            Modifier.fillMaxWidth().then(if (p || picked) Modifier.background(Pal.sel(k)) else Modifier).height(44.dp).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Image(
@@ -334,11 +456,11 @@ private fun FileRow(s: LauncherState, e: Entry, onOpen: () -> Unit, menu: (Float
                 Modifier.size(26.dp), alpha = if (cut) 0.45f else 1f,
             )
             Column(Modifier.weight(1f)) {
-                T(e.file.name, color = if (p) Color.White else Color.Black, maxLines = 1, size = 14.sp)
+                T(e.file.name, color = if (p || picked) Color.White else Color.Black, maxLines = 1, size = 14.sp)
                 T(
                     (if (e.dir) "File folder" else Files.size(e.size)) + "  ·  " +
                         DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(e.modified)),
-                    color = if (p) Color(0xDDFFFFFF) else Pal.muted(k), size = 11.sp, maxLines = 1,
+                    color = if (p || picked) Color(0xDDFFFFFF) else Pal.muted(k), size = 11.sp, maxLines = 1,
                 )
             }
         }

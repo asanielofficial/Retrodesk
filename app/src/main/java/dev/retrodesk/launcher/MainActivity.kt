@@ -71,7 +71,9 @@ class MainActivity : ComponentActivity() {
     @Deprecated("Widget bind/configure screens still report back through this callback")
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (state.widgetCtl?.onResult(requestCode, resultCode, data) != true) super.onActivityResult(requestCode, resultCode, data)
+        if (state.widgetCtl?.onResult(requestCode, resultCode, data) == true) return
+        if (state.onDocResult(requestCode, resultCode, data)) return
+        super.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {

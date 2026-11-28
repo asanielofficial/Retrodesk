@@ -17,6 +17,40 @@ class Prefs(ctx: Context) {
 
     val firstRun: Boolean get() = !p.contains("desk")
 
+    /** Every setting as JSON, for Control Panel's backup. */
+    fun export(): String {
+        val o = org.json.JSONObject()
+        p.all.forEach { (k, v) ->
+            when (v) {
+                is Boolean -> o.put(k, org.json.JSONObject().put("b", v))
+                is Int -> o.put(k, org.json.JSONObject().put("i", v))
+                is Long -> o.put(k, org.json.JSONObject().put("l", v))
+                is Float -> o.put(k, org.json.JSONObject().put("f", v.toDouble()))
+                is String -> o.put(k, org.json.JSONObject().put("s", v))
+            }
+        }
+        return org.json.JSONObject().put("retrodesk", 1).put("prefs", o).toString(2)
+    }
+
+    /** Replaces every setting from a backup. Returns false if the text isn't a RetroDesk backup. */
+    fun import(json: String): Boolean {
+        val o = runCatching { org.json.JSONObject(json).getJSONObject("prefs") }.getOrNull() ?: return false
+        p.edit(commit = true) {
+            clear()
+            o.keys().forEach { k ->
+                val e = o.getJSONObject(k)
+                when {
+                    e.has("b") -> putBoolean(k, e.getBoolean("b"))
+                    e.has("i") -> putInt(k, e.getInt("i"))
+                    e.has("l") -> putLong(k, e.getLong("l"))
+                    e.has("f") -> putFloat(k, e.getDouble("f").toFloat())
+                    e.has("s") -> putString(k, e.getString("s"))
+                }
+            }
+        }
+        return true
+    }
+
     var skin: SkinKind
         get() = runCatching { SkinKind.valueOf(p.getString("skin", null) ?: "CLASSIC") }.getOrDefault(SkinKind.CLASSIC)
         set(v) = p.edit { putString("skin", v.name) }

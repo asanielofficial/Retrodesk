@@ -1,5 +1,6 @@
 package dev.retrodesk.launcher
 
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,6 +13,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
@@ -74,7 +76,10 @@ fun Modifier.panel(k: SkinKind) = when (k) {
     SkinKind.AERO -> background(Color.White, RoundedCornerShape(3.dp)).border(1.dp, Pal.edge(k), RoundedCornerShape(3.dp))
 }
 
-fun DrawScope.drawWallpaper(k: SkinKind, wall: String) {
+/** Draws a wallpaper clipped to its own bounds (the hills and light streaks overshoot on purpose). */
+fun DrawScope.drawWallpaper(k: SkinKind, wall: String) = clipRect { drawWallpaperUnclipped(k, wall) }
+
+private fun DrawScope.drawWallpaperUnclipped(k: SkinKind, wall: String) {
     val w = size.width; val h = size.height
     Pal.wallColor(wall)?.let { drawRect(it); return }
     when (k) {
@@ -120,5 +125,5 @@ fun Wallpaper(k: SkinKind, wall: String, modifier: Modifier = Modifier, preview:
         } else androidx.compose.foundation.layout.Box(modifier.fillMaxSize())
         return
     }
-    Canvas(modifier.fillMaxSize()) { drawWallpaper(k, wall) }
+    Canvas(modifier.fillMaxSize().clipToBounds()) { drawWallpaper(k, wall) }
 }

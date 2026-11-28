@@ -51,6 +51,8 @@ class Win(val kind: Builtin, x: Float, y: Float, val arg: String? = null) {
     var path by mutableStateOf<String?>(null)
     val history = mutableStateListOf<String?>()
     var hidden by mutableStateOf(false)
+    /** File Explorer: paths ticked in selection mode. */
+    val selected = mutableStateListOf<String>()
     var sort by mutableIntStateOf(0)
     var x by mutableFloatStateOf(x)
     var y by mutableFloatStateOf(y)
@@ -87,6 +89,13 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     var seconds by mutableStateOf(prefs.seconds)
     var trayIcons by mutableStateOf(prefs.trayIcons)
     var notes by mutableStateOf(prefs.notes)
+    /** Notepad's open document (null = untitled scratch text kept in settings), unsaved flag, and a counter bumped when the text is replaced from outside. */
+    var noteUri by mutableStateOf<android.net.Uri?>(null)
+    var noteName by mutableStateOf<String?>(null)
+    var noteDirty by mutableStateOf(false)
+    var noteRev by mutableIntStateOf(0)
+    var noteFont by mutableFloatStateOf(15f)
+    var noteWrap by mutableStateOf(true)
 
     val desk = mutableStateListOf<DeskItem>().apply { addAll(prefs.desk) }
     val bin = mutableStateListOf<String>().apply { addAll(prefs.bin) }
@@ -142,7 +151,108 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
         prefs.skin = skin; prefs.wall = wall; prefs.iconLarge = iconLarge
         prefs.tapDouble = tapDouble; prefs.seconds = seconds; prefs.trayIcons = trayIcons; prefs.pixelIcons = pixelIcons
     }
-    fun saveNotes(v: String) { notes = v; prefs.notes = v }
+    fun saveNotes(v: String) {
+        if (v == notes) return
+        notes = v
+        if (noteUri == null) prefs.notes = v else noteDirty = true
+    }
+
+    // ---------- Notepad files ----------
+    fun noteNew() {
+        noteUri = null; noteName = null; noteDirty = false
+        notes = ""; prefs.notes = ""; noteRev++
+    }
+
+    /** Loads a text file (content:// from the picker, or file:// from File Explorer). Returns an error or null. */
+    fun noteOpen(uri: android.net.Uri): String? {
+        val text = runCatching {
+            ctx.contentResolver.openInputStream(uri)?.use { ins ->
+                val bytes = ins.readBytes()
+                if (bytes.size > 4_000_000) return "That file is too big for Notepad (4 MB max)"
+                String(bytes, Charsets.UTF_8)
+            }
+        }.getOrNull() ?: return "Couldn't open that file"
+        noteUri = uri; noteName = displayName(uri); noteDirty = false
+        notes = text; noteRev++
+        open(Builtin.NOTEPAD)
+        return null
+    }
+
+    /** Writes the text to the open document; returns false if there's no document or writing failed. */
+    fun noteSave(): Boolean {
+        val uri = noteUri ?: return false
+        val ok = runCatching {
+            ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(notes.toByteArray(Charsets.UTF_8)) }
+        }.isSuccess
+        if (ok) noteDirty = false
+        return ok
+    }
+
+    fun noteSaveAs() {
+        val pick = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain")
+            .putExtra(Intent.EXTRA_TITLE, noteName ?: "Untitled.txt")
+        requestDocument(pick) { uri ->
+            if (uri != null) {
+                val wasScratch = noteUri == null
+                noteUri = uri; noteName = displayName(uri)
+                if (noteSave() && wasScratch) prefs.notes = ""
+            }
+        }
+    }
+
+    fun noteOpenPicker() {
+        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/*")
+            .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("text/*", "application/json", "application/xml"))
+        requestDocument(pick) { uri -> if (uri != null) noteOpen(uri) }
+    }
+
+    fun displayName(uri: android.net.Uri): String =
+        if (uri.scheme == "file") uri.lastPathSegment ?: "Untitled.txt"
+        else runCatching {
+            ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull() ?: "Untitled.txt"
+
+    // ---------- system file pickers ----------
+    private var docCallback: ((android.net.Uri?) -> Unit)? = null
+
+    /** Starts a system document picker; [cb] gets the chosen file, or null if cancelled. */
+    fun requestDocument(intent: Intent, cb: (android.net.Uri?) -> Unit) {
+        val act = ctx as? android.app.Activity ?: return cb(null)
+        docCallback = cb
+        @Suppress("DEPRECATION")
+        runCatching { act.startActivityForResult(intent, REQ_DOC) }.onFailure { docCallback = null; cb(null) }
+    }
+
+    fun onDocResult(req: Int, res: Int, data: Intent?): Boolean {
+        if (req != REQ_DOC) return false
+        val cb = docCallback; docCallback = null
+        cb?.invoke(if (res == android.app.Activity.RESULT_OK) data?.data else null)
+        return true
+    }
+
+    // ---------- settings backup ----------
+    fun backupSettings() {
+        saveSettings(); saveDesk(); saveWidgets()
+        val pick = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
+            .putExtra(Intent.EXTRA_TITLE, "retrodesk-backup.json")
+        requestDocument(pick) { uri ->
+            if (uri != null) runCatching {
+                ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(prefs.export().toByteArray()) }
+            }
+        }
+    }
+
+    fun restoreSettings(onError: () -> Unit) {
+        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+        requestDocument(pick) { uri ->
+            if (uri == null) return@requestDocument
+            val text = runCatching { ctx.contentResolver.openInputStream(uri)!!.use { String(it.readBytes()) } }.getOrNull()
+            // Rebuild everything from the restored settings by restarting the activity.
+            if (text != null && prefs.import(text)) (ctx as? android.app.Activity)?.recreate() else onError()
+        }
+    }
     private fun saveDesk() {
         prefs.desk = desk.toList(); prefs.bin = bin.toList(); prefs.pinned = pinned.toList(); prefs.quick = quick.toList()
         prefs.folders = folders.toList()
@@ -158,6 +268,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
         Builtin.FOLDER -> folders.firstOrNull { it.id == w.arg }?.name ?: "Folder"
         Builtin.EXPLORER -> w.path?.let { explorerName(it) } ?: "My Phone"
         Builtin.RENAME -> if (w.arg?.startsWith("n:") == true) "New Folder" else "Rename"
+        Builtin.NOTEPAD -> (if (noteDirty) "*" else "") + (noteName ?: "Untitled") + " - Notepad"
         else -> w.kind.label
     }
 
@@ -495,6 +606,8 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
         repo.reload()
     }
 }
+
+private const val REQ_DOC = 4201
 
 /** Files cut or copied in File Explorer, waiting to be pasted. */
 class FileClip(val files: List<java.io.File>, val cut: Boolean)
