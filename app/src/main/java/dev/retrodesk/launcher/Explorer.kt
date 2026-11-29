@@ -172,6 +172,15 @@ fun Explorer(s: LauncherState, w: Win) {
     var busy by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
 
+    /** Runs a file job off the main thread, shows its error (if any) in the status bar, then refreshes. */
+    fun job(label: String, work: () -> String?) {
+        busy = true; note = label
+        scope.launch {
+            val err = withContext(Dispatchers.IO) { runCatching { work() }.getOrElse { "Something went wrong" } }
+            busy = false; note = err; w.selected.clear(); s.filesChanged()
+        }
+    }
+
     fun go(path: String?) { if (path != w.path) { w.history.add(w.path); w.path = path; w.selected.clear(); note = null } }
     fun back() { if (w.history.isNotEmpty()) w.path = w.history.removeAt(w.history.lastIndex) }
     fun up() {
@@ -199,14 +208,6 @@ fun Explorer(s: LauncherState, w: Win) {
         job("Pasting…") { Files.paste(clip, dir).let { n -> if (n > 0) "$n item(s) couldn't be pasted" else null } }
     }
 
-    /** Runs a file job off the main thread, shows its error (if any) in the status bar, then refreshes. */
-    fun job(label: String, work: () -> String?) {
-        busy = true; note = label
-        scope.launch {
-            val err = withContext(Dispatchers.IO) { runCatching { work() }.getOrElse { "Something went wrong" } }
-            busy = false; note = err; w.selected.clear(); s.filesChanged()
-        }
-    }
     fun isText(f: File) = Files.mime(f).startsWith("text/") || f.extension.lowercase() in setOf("txt", "md", "log", "csv", "json", "xml", "ini", "cfg", "conf", "yml", "yaml", "kt", "java", "py", "js", "sh")
     fun editInNotepad(f: File) { s.noteOpen(android.net.Uri.fromFile(f))?.let { note = it } }
 
