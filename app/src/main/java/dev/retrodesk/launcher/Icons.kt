@@ -173,7 +173,25 @@ object Glyphs {
         )
     }.build()
 
+    /** Media Player: a disc with a play badge. */
+    val media = vec("media",
+        P(circle(14f, 15f, 11f), 0xFFDCE3EA, 0xFF4D5B69),
+        P(circle(14f, 15f, 7.5f), 0xFF9FB4C8),
+        P("M6.5 9.5a9 9 0 0 1 7-4.5", null, 0xCCFFFFFF, 1.5f, round = true),
+        P(circle(14f, 15f, 2.5f), 0xFFFFFFFF, 0xFF4D5B69),
+        P(circle(23f, 24f, 6.5f), 0xFF2F9E44, 0xFF1C6B2C),
+        P("M21 20.6v6.8l5.4-3.4z", 0xFFFFFFFF))
+    /** Image Viewer: a framed landscape picture. */
+    val images = vec("images",
+        P("M3.5 6.5h25v20h-25z", 0xFFFFFFFF, 0xFF4A4F57),
+        P("M5.5 8.5h21v16h-21z", 0xFF8EC5F5),
+        P(circle(21.5f, 12.5f, 2.2f), 0xFFFFE066),
+        P("M5.5 24.5l7-9 5 6 3-3.5 6 6.5z", 0xFF3E9B4F),
+        P("M5.5 24.5l7-9 2.5 3-5 6z", 0xFF2E7D3D))
+
     fun forBuiltin(b: Builtin): ImageVector = when (b) {
+        Builtin.MEDIA -> media
+        Builtin.IMAGES -> images
         Builtin.MY_PHONE -> myPhone
         Builtin.BIN -> bin
         Builtin.NOTEPAD -> notes

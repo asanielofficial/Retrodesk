@@ -51,6 +51,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.layout.widthIn
+import android.os.Build
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -62,6 +67,8 @@ val TASKBAR_H = 48.dp
 @Composable
 fun Taskbar(s: LauncherState) {
     val k = s.skin
+    // Keep Android-app buttons in step with windows opening and closing.
+    LaunchedEffect(Unit) { while (true) { s.refreshAndroidWins(); delay(2500) } }
     val bg = when (k) {
         SkinKind.CLASSIC -> Modifier.background(Pal.face).drawBehind {
             drawRect(Pal.light, Offset.Zero, Size(size.width, 1.dp.toPx()))
@@ -102,8 +109,49 @@ fun Taskbar(s: LauncherState) {
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             s.windows.filter { !it.kind.dialog }.forEach { w -> key(w.id) { TaskButton(s, w) } }
+            s.androidWins.forEach { w -> key("a:" + w.pkg) { AppTaskButton(s, w) } }
         }
-        Tray(s)
+        if (!s.topBar) Tray(s)
+    }
+}
+
+/** Taskbar button for an Android app running in a freeform window. */
+@Composable
+private fun AppTaskButton(s: LauncherState, w: AndroidWin) {
+    val k = s.skin
+    val app = s.repo.find(w.key)
+    val active = s.frontPkg == w.pkg
+    val (bounds, track) = rememberBounds()
+    Pressable(
+        track,
+        onLongClick = {
+            val r = bounds() ?: return@Pressable
+            s.menu = MenuSpec(r.left, r.top, listOf(
+                MenuItem(app?.label ?: w.pkg, enabled = false),
+                MenuItem("-"),
+                MenuItem("Bring to front", bold = true) { app?.let { s.launchWindowed(it) } },
+                MenuItem("Full screen") { s.appFullScreen(w) },
+                MenuItem("App info") { s.appInfo(w.key) },
+                MenuItem("Remove from taskbar") { s.androidWins.remove(w) },
+            ))
+        },
+        onClick = { app?.let { s.launchWindowed(it) } },
+    ) { p ->
+        val down = p || active
+        val sh = RoundedCornerShape(3.dp)
+        val m = Modifier.size(42.dp, 38.dp).then(
+            when (k) {
+                SkinKind.CLASSIC -> Modifier.bevel(sunken = down, fill = if (active) Color(0xFFE0E0E0) else Pal.face)
+                SkinKind.LUNA -> Modifier.background(if (down) Color(0xFF1E52B7) else Color(0xFF3B7FF1), sh).border(1.dp, Color(0x40000000), sh)
+                SkinKind.AERO -> Modifier.background(
+                    if (down) Brush.verticalGradient(listOf(Color(0x7AB4E1FF), Color(0x4D5AAAFF)))
+                    else Brush.verticalGradient(listOf(Color(0x40FFFFFF), Color(0x14FFFFFF))), sh,
+                ).border(1.dp, Color(0x99000000), sh)
+            },
+        )
+        Box(m, contentAlignment = Alignment.Center) {
+            if (app != null) Image(app.icon, app.label, Modifier.size(24.dp)) else Image(Glyphs.gadget, null, Modifier.size(24.dp))
+        }
     }
 }
 
@@ -224,76 +272,170 @@ private fun TaskButton(s: LauncherState, w: Win) {
 
 private enum class Net { WIFI, CELL, NONE }
 
+/** Clock, battery, network and volume, polled once a second. */
+private class SysStatus {
+    var now by mutableLongStateOf(System.currentTimeMillis())
+    var battery by mutableIntStateOf(-1)
+    var charging by mutableStateOf(false)
+    var net by mutableStateOf(Net.NONE)
+    var muted by mutableStateOf(false)
+}
+
 @Composable
-private fun Tray(s: LauncherState) {
-    val k = s.skin
+private fun rememberSysStatus(): SysStatus {
     val ctx = LocalContext.current
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var battery by remember { mutableIntStateOf(-1) }
-    var charging by remember { mutableStateOf(false) }
-    var net by remember { mutableStateOf(Net.NONE) }
-    var muted by remember { mutableStateOf(false) }
+    val st = remember { SysStatus() }
     LaunchedEffect(Unit) {
         val cm = ctx.getSystemService(ConnectivityManager::class.java)
         val am = ctx.getSystemService(AudioManager::class.java)
         while (true) {
-            now = System.currentTimeMillis()
+            st.now = System.currentTimeMillis()
             ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let { b ->
                 val lvl = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1); val sc = b.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
-                if (lvl >= 0) battery = lvl * 100 / sc
-                val st = b.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-                charging = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL
+                if (lvl >= 0) st.battery = lvl * 100 / sc
+                val bs = b.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                st.charging = bs == BatteryManager.BATTERY_STATUS_CHARGING || bs == BatteryManager.BATTERY_STATUS_FULL
             }
             val caps = runCatching { cm?.let { it.getNetworkCapabilities(it.activeNetwork) } }.getOrNull()
-            net = when {
+            st.net = when {
                 caps == null -> Net.NONE
                 caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> Net.WIFI
                 caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> Net.CELL
                 else -> Net.NONE
             }
-            muted = runCatching { am?.getStreamVolume(AudioManager.STREAM_MUSIC) == 0 }.getOrDefault(false)
-            delay(1000 - now % 1000)
+            st.muted = runCatching { am?.getStreamVolume(AudioManager.STREAM_MUSIC) == 0 }.getOrDefault(false)
+            delay(1000 - st.now % 1000)
         }
     }
+    return st
+}
+
+/** Tooltip next to a tray control: above it on the taskbar, below it on the top bar. */
+private fun LauncherState.trayTip(text: String, r: Rect?, top: Boolean) {
+    if (r == null) return
+    if (top) showTip(text, r.center.x, r.bottom, below = true) else showTip(text, r.center.x, r.top)
+}
+
+/** Apps with notifications, as small tray icons. */
+@Composable
+private fun NotifIcons(s: LauncherState, max: Int, size: androidx.compose.ui.unit.Dp) {
+    val pkgs = NotifHub.items.filter { !it.ongoing && !it.media }.map { it.pkg }.distinct()
+    pkgs.take(max).forEach { pkg ->
+        val app = s.repo.byPackage(pkg)
+        Pressable(onClick = { s.balloon = NotifHub.items.firstOrNull { it.pkg == pkg && !it.media } }, onLongClick = { s.open(Builtin.NOTIFY) }) {
+            if (app != null) Image(app.icon, app.label, Modifier.size(size))
+            else Image(Glyphs.bell, null, Modifier.size(size))
+        }
+    }
+    if (pkgs.size > max) Pressable(onClick = { s.open(Builtin.NOTIFY) }) { T("+${pkgs.size - max}", size = 11.sp, color = if (s.skin == SkinKind.CLASSIC) Color.Black else Color.White, maxLines = 1) }
+}
+
+/** Music, network, volume, battery and clock. Shared by the taskbar tray and the top bar. */
+@Composable
+private fun TrayItems(s: LauncherState, st: SysStatus, fg: Color, top: Boolean) {
+    if (Player.current != null || MediaHub.sessions.isNotEmpty()) {
+        val playing = Player.playing || MediaHub.sessions.any { it.isPlaying() }
+        TrayIcon(s, "Now playing", top, onClick = { s.mediaFlyout = !s.mediaFlyout }) {
+            MediaGlyph(if (playing) MediaIcon.PAUSE else MediaIcon.PLAY, fg, 15.dp)
+        }
+    }
+    val netTip = when (st.net) { Net.WIFI -> "Wi-Fi: Connected"; Net.CELL -> "Mobile data: Connected"; Net.NONE -> "Not connected" }
+    TrayIcon(s, netTip, top, onClick = { s.openIntent(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }) { NetGlyph(st.net, fg) }
+    TrayIcon(s, if (st.muted) "Volume: Muted" else "Volume", top, onClick = { s.showVolume() }) { SpeakerGlyph(st.muted, fg) }
+    if (st.battery >= 0) TrayIcon(s, "${st.battery}%" + if (st.charging) " (charging)" else " remaining", top,
+        onClick = { s.openIntent(Intent(Intent.ACTION_POWER_USAGE_SUMMARY)) }) { BatteryGlyph(st.battery, st.charging, fg) }
+    val (bounds, track) = rememberBounds()
+    Pressable(
+        track,
+        onLongClick = { s.trayTip(DateFormat.getDateInstance(DateFormat.FULL).format(Date(st.now)), bounds(), top) },
+        onClick = { s.open(Builtin.CALENDAR) },
+    ) {
+        val fmt = DateFormat.getTimeInstance(if (s.seconds) DateFormat.MEDIUM else DateFormat.SHORT)
+        T(fmt.format(Date(st.now)), Modifier.padding(start = 2.dp), color = fg, size = if (top) 12.sp else 13.sp, maxLines = 1, softWrap = false)
+    }
+}
+
+@Composable
+private fun Tray(s: LauncherState) {
+    val k = s.skin
+    val st = rememberSysStatus()
     val fg = if (k == SkinKind.CLASSIC) Color.Black else Color.White
     val bg = when (k) {
         SkinKind.CLASSIC -> Modifier.height(38.dp).bevel(sunken = true, fill = Pal.face)
-        SkinKind.LUNA -> Modifier.fillMaxHeight().background(Brush.verticalGradient(listOf(Color(0xFF0C59B9), Color(0xFF18B5F2), Color(0xFF0D8DEA), Color(0xFF0D9FF1), Color(0xFF095BC9))))
+        SkinKind.LUNA -> Modifier.fillMaxHeight().background(LUNA_TRAY)
             .drawBehind { drawRect(Color(0xFF1042AF), Offset.Zero, Size(1.dp.toPx(), size.height)) }
         SkinKind.AERO -> Modifier.fillMaxHeight()
     }
     Row(bg.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (s.trayIcons) {
-            NotifHub.items.filter { !it.ongoing }.map { it.pkg }.distinct().take(2).forEach { pkg ->
-                val app = s.repo.byPackage(pkg)
-                Pressable(onClick = { s.balloon = NotifHub.items.firstOrNull { it.pkg == pkg } }, onLongClick = { s.open(Builtin.NOTIFY) }) {
-                    if (app != null) Image(app.icon, app.label, Modifier.size(18.dp))
-                    else Image(Glyphs.bell, null, Modifier.size(18.dp))
-                }
-            }
+        if (s.trayIcons) NotifIcons(s, 2, 18.dp)
+        TrayItems(s, st, fg, top = false)
+    }
+}
+
+private val LUNA_TRAY = Brush.verticalGradient(listOf(Color(0xFF0C59B9), Color(0xFF18B5F2), Color(0xFF0D8DEA), Color(0xFF0D9FF1), Color(0xFF095BC9)))
+
+/**
+ * A thin bar across the status-bar strip (the space beside the camera) holding notification icons
+ * on the left and the tray and clock on the right, styled to match the taskbar.
+ */
+@Composable
+fun TopBar(s: LauncherState, height: androidx.compose.ui.unit.Dp) {
+    val k = s.skin
+    val st = rememberSysStatus()
+    val view = LocalView.current
+    val dens = LocalDensity.current.density
+    // Keep both icon groups clear of a camera hole or notch. The display width comes from the
+    // metrics, not the view, because the view has no width yet on the first frame.
+    val wPx = view.resources.displayMetrics.widthPixels.toFloat().coerceAtLeast(1f)
+    val hole = remember(wPx, height) {
+        if (Build.VERSION.SDK_INT >= 28) runCatching {
+            view.rootWindowInsets?.displayCutout?.boundingRects
+                ?.firstOrNull { it.top < height.value * dens && it.left >= 0 && it.right <= wPx && it.width() > 0 }
+        }.getOrNull() else null
+    }
+    val cx = hole?.centerX()?.toFloat() ?: 0f
+    val startPad = (if (hole != null && cx < wPx / 3) (hole.right / dens).dp + 4.dp else 6.dp).coerceAtLeast(0.dp)
+    val endPad = (if (hole != null && cx > wPx * 2 / 3) ((wPx - hole.left) / dens).dp + 4.dp else 0.dp).coerceAtLeast(0.dp)
+    val leftMax = if (hole != null && cx >= wPx / 3 && cx <= wPx * 2 / 3) ((hole.left / dens).dp - startPad - 8.dp).coerceAtLeast(0.dp) else null
+
+    val bg = when (k) {
+        SkinKind.CLASSIC -> Modifier.background(Pal.face).drawBehind {
+            val p = 1.dp.toPx()
+            drawRect(Pal.shadow, Offset(0f, size.height - 2 * p), Size(size.width, p))
+            drawRect(Pal.dark, Offset(0f, size.height - p), Size(size.width, p))
         }
-        val netTip = when (net) { Net.WIFI -> "Wi-Fi: Connected"; Net.CELL -> "Mobile data: Connected"; Net.NONE -> "Not connected" }
-        TrayIcon(s, netTip, onClick = { s.openIntent(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }) { NetGlyph(net, fg) }
-        TrayIcon(s, if (muted) "Volume: Muted" else "Volume", onClick = { s.showVolume() }) { SpeakerGlyph(muted, fg) }
-        if (battery >= 0) TrayIcon(s, "$battery%" + if (charging) " (charging)" else " remaining",
-            onClick = { s.openIntent(Intent(Intent.ACTION_POWER_USAGE_SUMMARY)) }) { BatteryGlyph(battery, charging, fg) }
-        val (bounds, track) = rememberBounds()
-        Pressable(
-            track,
-            onLongClick = { s.tipAbove(DateFormat.getDateInstance(DateFormat.FULL).format(Date(now)), bounds()) },
-            onClick = { s.open(Builtin.CALENDAR) },
-        ) {
-            val fmt = DateFormat.getTimeInstance(if (s.seconds) DateFormat.MEDIUM else DateFormat.SHORT)
-            T(fmt.format(Date(now)), Modifier.padding(start = 2.dp), color = fg, size = 13.sp, maxLines = 1)
+        SkinKind.LUNA -> Modifier.background(Brush.verticalGradient(
+            0f to Color(0xFF3883E5), 0.2f to Color(0xFF235BD6), 0.6f to Color(0xFF2157D6), 0.9f to Color(0xFF1D4EC0), 1f to Color(0xFF1941A5),
+        ))
+        SkinKind.AERO -> Modifier.background(Brush.verticalGradient(
+            0f to Color(0xFF3A4A60), 0.5f to Color(0xFF233247), 0.5f to Color(0xFF111C2B), 1f to Color(0xFF0B1420),
+        )).drawBehind { drawRect(Color(0x40FFFFFF), Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) }
+    }
+    val fg = if (k == SkinKind.CLASSIC) Color.Black else Color.White
+    Row(bg.fillMaxWidth().height(height).padding(start = startPad, end = endPad), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
+            Row(
+                (if (leftMax != null) Modifier.widthIn(max = leftMax) else Modifier).clipToBounds(),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) { if (s.trayIcons) NotifIcons(s, 6, 16.dp) }
+        }
+        val tray = when (k) {
+            SkinKind.CLASSIC -> Modifier.padding(vertical = 3.dp).fillMaxHeight().bevel(sunken = true, fill = Pal.face)
+            SkinKind.LUNA -> Modifier.fillMaxHeight().background(LUNA_TRAY)
+                .drawBehind { drawRect(Color(0xFF1042AF), Offset.Zero, Size(1.dp.toPx(), size.height)) }
+            SkinKind.AERO -> Modifier.fillMaxHeight()
+        }
+        Row(tray.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TrayItems(s, st, fg, top = true)
         }
     }
 }
 
 @Composable
-private fun TrayIcon(s: LauncherState, tip: String, onClick: () -> Unit, glyph: @Composable () -> Unit) {
+private fun TrayIcon(s: LauncherState, tip: String, top: Boolean, onClick: () -> Unit, glyph: @Composable () -> Unit) {
     val (bounds, track) = rememberBounds()
-    Pressable(track, onLongClick = { s.tipAbove(tip, bounds()) }, onClick = onClick) {
-        Box(Modifier.size(24.dp, 36.dp), contentAlignment = Alignment.Center) { glyph() }
+    Pressable(track, onLongClick = { s.trayTip(tip, bounds(), top) }, onClick = onClick) {
+        Box(if (top) Modifier.width(24.dp).fillMaxHeight() else Modifier.size(24.dp, 36.dp), contentAlignment = Alignment.Center) { glyph() }
     }
 }
 

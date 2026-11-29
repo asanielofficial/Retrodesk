@@ -82,8 +82,8 @@ class AppRepo(private val ctx: Context, private val scope: CoroutineScope) {
     fun find(key: String): AppInfo? = byKey[key]
     fun byPackage(pkg: String): AppInfo? = apps.firstOrNull { it.component.packageName == pkg }
 
-    fun launch(app: AppInfo, bounds: Rect? = null) {
-        runCatching { la.startMainActivity(app.component, app.user, bounds, null) }
+    fun launch(app: AppInfo, bounds: Rect? = null, opts: android.os.Bundle? = null) {
+        runCatching { la.startMainActivity(app.component, app.user, bounds, opts) }
     }
 
     fun openAppInfo(app: AppInfo) {

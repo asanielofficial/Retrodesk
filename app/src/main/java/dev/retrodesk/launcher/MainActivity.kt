@@ -43,6 +43,18 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(repo.apps) {
                 if (prefs.firstRun && repo.apps.isNotEmpty()) state.seedDefaults()
             }
+            // Show what went wrong if the last run crashed, with a way to copy it.
+            LaunchedEffect(Unit) {
+                kotlinx.coroutines.delay(900)
+                RetroApp.takeCrash(this@MainActivity)?.let { report ->
+                    state.msgBox(DialogSpec(
+                        "RetroDesk crashed last time", MsgIcon.ERROR,
+                        report.take(900) + if (report.length > 900) "\n…" else "",
+                        listOf("Copy" to { state.copyText(report) }, "OK" to {}),
+                        width = 340f,
+                    ))
+                }
+            }
             LauncherScreen(state)
         }
     }
@@ -62,6 +74,9 @@ class MainActivity : ComponentActivity() {
         state.notifAccess = NotifHub.hasAccess(this)
         state.filesAccess = hasFilesAccess()
         state.filesChanged()
+        state.freeformOk = Freeform.supported(this)
+        state.usageOk = hasUsageAccess(this)
+        state.refreshAndroidWins()
     }
 
     private fun hasFilesAccess(): Boolean =

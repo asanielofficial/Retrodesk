@@ -81,6 +81,8 @@ fun WindowContent(s: LauncherState, w: Win) {
         Builtin.GADGETS -> GadgetPicker(s, w)
         Builtin.RENAME -> RenameDialog(s, w)
         Builtin.MSGBOX -> MsgBox(s, w)
+        Builtin.IMAGES -> ImageViewer(s, w)
+        Builtin.MEDIA -> MediaPlayerWin(s, w)
         Builtin.NOTIFDETAIL -> NotifDetail(s, w)
         Builtin.APPPROPS -> AppProps(s, w)
         Builtin.TASKMGR -> TaskManager(s, w)
@@ -443,6 +445,7 @@ private fun DisplayProps(s: LauncherState, w: Win) {
                         Choice(k, "Double tap", s.tapDouble, radio = true) { s.tapDouble = true; s.saveSettings() }
                     }
                     Group(k, "Taskbar") {
+                        Choice(k, "Tray and clock in the top bar", s.topBar, radio = false) { s.topBar = !s.topBar; s.saveSettings() }
                         Choice(k, "Show seconds", s.seconds, radio = false) { s.seconds = !s.seconds; s.saveSettings() }
                         Choice(k, "Notification icons", s.trayIcons, radio = false) { s.trayIcons = !s.trayIcons; s.saveSettings() }
                     }
@@ -472,6 +475,28 @@ private fun SystemTab(s: LauncherState, ctx: android.content.Context) {
     Group(k, "Access") {
         AccessRow(s, "Notifications in the tray", s.notifAccess) { s.openNotifAccess() }
         AccessRow(s, "Files for File Explorer", s.filesAccess) { s.requestFilesAccess() }
+        AccessRow(s, "Usage access (app windows on the taskbar)", s.usageOk) { s.openIntent(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+    }
+    Group(k, "App windows") {
+        Choice(k, "Open Android apps in windows", s.appWindows, radio = false) { s.appWindows = !s.appWindows; s.saveSettings() }
+        val dev = remember(s.freeformOk) { Freeform.devOption(ctx) }
+        val resizable = remember(s.freeformOk) { Freeform.forceResizable(ctx) }
+        T(
+            when {
+                s.freeformOk && resizable -> "Freeform windows are on."
+                s.freeformOk -> "Freeform windows are on. Turn on \u201CForce activities to be resizable\u201D too, or some apps will still open full screen."
+                dev -> "Freeform is switched on but needs a restart of the phone."
+                else -> "This phone needs freeform windows switched on. In Developer options, turn on \u201CEnable freeform windows\u201D and \u201CForce activities to be resizable\u201D, then restart the phone."
+            },
+            Modifier.padding(horizontal = 6.dp, vertical = 4.dp), size = 12.sp, color = Pal.muted(k),
+        )
+        if (!s.freeformOk || !resizable) {
+            LinkRow(s, Glyphs.gear, "Developer options", "Not listed? Tap Build number 7 times in About phone") {
+                runCatching {
+                    ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }.onFailure { s.openIntent(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)) }
+            }
+        }
     }
     Group(k, "Android shortcuts") {
         LinkRow(s, Glyphs.gear, "All settings", null) { s.openIntent(Intent(Settings.ACTION_SETTINGS)) }
@@ -610,8 +635,10 @@ private fun Notifications(s: LauncherState, w: Win) {
         }
         Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 8.dp).panel(k).padding(6.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val items = if (w.tab == 0) NotifHub.items else NotifHub.history
-            if (items.isEmpty()) T(if (w.tab == 0) "No notifications" else "Nothing dismissed yet", Modifier.padding(10.dp), color = Pal.muted(k))
+            val items = (if (w.tab == 0) NotifHub.items else NotifHub.history)
+                .filter { n -> !n.media || MediaHub.sessions.none { it.packageName == n.pkg } }
+            if (w.tab == 0) MediaHub.sessions.forEach { c -> MiniPlayer(s, c) }
+            if (items.isEmpty() && (w.tab == 1 || MediaHub.sessions.isEmpty())) T(if (w.tab == 0) "No notifications" else "Nothing dismissed yet", Modifier.padding(10.dp), color = Pal.muted(k))
             // Grouped by app, apps ordered by their newest notification.
             items.groupBy { it.pkg }.forEach { (pkg, group) ->
                 val app = s.repo.byPackage(pkg)
@@ -731,7 +758,8 @@ private fun NotifDetail(s: LauncherState, w: Win) {
                 else { UsageBar(k, p.coerceIn(0f, 1f)); T("${(p * 100).toInt()}%", color = Pal.muted(k), size = 12.sp) }
             }
         }
-        if (live) NotifActions(s, n)
+        val player = if (n.media && live) MediaHub.sessions.firstOrNull { it.packageName == n.pkg } else null
+        if (player != null) MiniPlayer(s, player) else if (live) NotifActions(s, n)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
             SkinButton(k, "Open app", enabled = n.intent != null || app != null) {
                 if (n.intent != null) NotifHub.open(n) else app?.let { s.launch(it.key) }
@@ -768,17 +796,7 @@ private fun Search(s: LauncherState, w: Win) {
         }
         Column(Modifier.fillMaxWidth().weight(1f).field(k).padding(2.dp).verticalScroll(rememberScrollState())) {
             if (matches.isEmpty() && q.isBlank()) T("No matches", Modifier.padding(10.dp), color = Pal.muted(k))
-            matches.forEach { key ->
-                Pressable(Modifier.fillMaxWidth(), onClick = { go(key) }) { p ->
-                    Row(
-                        Modifier.fillMaxWidth().then(if (p) Modifier.background(Pal.sel(k)) else Modifier).height(42.dp).padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        EntryIcon(s, key, 26.dp)
-                        T(s.label(key), color = if (p) Color.White else Color.Black, maxLines = 1)
-                    }
-                }
-            }
+            matches.forEach { key -> SearchRow(s, key, onOpen = { go(key) }) }
             if (q.isNotBlank()) {
                 Pressable(Modifier.fillMaxWidth(), onClick = { s.close(w); s.webSearch(q.trim()) }) { p ->
                     Row(
@@ -791,6 +809,49 @@ private fun Search(s: LauncherState, w: Win) {
                 }
             }
         }
+    }
+}
+
+/** A search result; hold for the same options an app has elsewhere (Start, desktop, Properties). */
+@Composable
+private fun SearchRow(s: LauncherState, key: String, onOpen: () -> Unit) {
+    val k = s.skin
+    var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    Pressable(
+        Modifier.fillMaxWidth().onGloballyPositioned { coords = it },
+        onLongClick = {
+            val c = coords?.takeIf { it.isAttached }
+            val at = c?.localToRoot(Offset(c.size.width * 0.35f, c.size.height * 0.8f)) ?: Offset(100f, 100f)
+            s.menu = MenuSpec(at.x, at.y, entryMenu(s, key, onOpen))
+        },
+        onClick = onOpen,
+    ) { p ->
+        Row(
+            Modifier.fillMaxWidth().then(if (p) Modifier.background(Pal.sel(k)) else Modifier).height(42.dp).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            EntryIcon(s, key, 26.dp)
+            T(s.label(key), color = if (p) Color.White else Color.Black, maxLines = 1)
+        }
+    }
+}
+
+/** Context menu for any launchable entry outside the desktop. */
+fun entryMenu(s: LauncherState, key: String, onOpen: () -> Unit): List<MenuItem> = buildList {
+    add(MenuItem("Open", bold = true) { onOpen() })
+    add(MenuItem("-"))
+    val onDesk = s.desk.any { it.key == key }
+    add(MenuItem(if (onDesk) "On desktop" else "Add to desktop", enabled = !onDesk) { s.addToDesktop(key) })
+    add(MenuItem(if (key in s.pinned) "Unpin from Start" else "Pin to Start") { s.togglePin(key) })
+    add(MenuItem(if (key in s.quick) "Remove from Quick Launch" else "Add to Quick Launch") { s.toggleQuick(key) })
+    val app = if (Builtin.of(key) == null) s.repo.find(key) else null
+    if (app != null) {
+        add(MenuItem("-"))
+        add(MenuItem("App info") { s.appInfo(key) })
+        add(MenuItem("Uninstall") {
+            s.openIntent(Intent(Intent.ACTION_DELETE, android.net.Uri.parse("package:" + app.component.packageName)))
+        })
+        add(MenuItem("Properties") { s.appProps(key) })
     }
 }
 

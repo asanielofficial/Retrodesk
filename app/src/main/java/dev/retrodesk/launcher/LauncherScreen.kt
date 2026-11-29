@@ -21,6 +21,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -67,7 +70,7 @@ fun LauncherScreen(s: LauncherState) {
     // Pop a balloon for notifications that arrive while the launcher is showing.
     var seen by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(NotifHub.items) {
-        val fresh = NotifHub.items.firstOrNull { it.time > seen && !it.ongoing }
+        val fresh = NotifHub.items.firstOrNull { it.time > seen && !it.ongoing && !it.media }
         if (fresh != null) { seen = fresh.time; if (s.trayIcons && !s.quiet) s.balloon = fresh }
     }
 
@@ -76,12 +79,17 @@ fun LauncherScreen(s: LauncherState) {
     var origin by remember { mutableStateOf(Offset.Zero) }
     s.density = dens
 
+    // With the top bar on, the screen extends into the status-bar strip and the bar fills it.
+    val cutTop = WindowInsets.displayCutout.asPaddingValues().calculateTopPadding()
+    val barH = if (s.topBar) max(cutTop.value, 26f).dp else 0.dp
+    val insets = if (s.topBar) WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom) else WindowInsets.displayCutout
     BoxWithConstraints(
-        Modifier.fillMaxSize().background(if (s.wall == SYSTEM_WALL) Color.Transparent else Color.Black).windowInsetsPadding(WindowInsets.displayCutout)
+        Modifier.fillMaxSize().background(if (s.wall == SYSTEM_WALL) Color.Transparent else Color.Black).windowInsetsPadding(insets)
             .onGloballyPositioned { origin = it.positionInRoot() },
     ) {
         val screenH = maxHeight
         Column(Modifier.fillMaxSize()) {
+            if (s.topBar) TopBar(s, barH)
             Box(
                 Modifier.weight(1f).fillMaxWidth().onSizeChanged {
                     s.deskW = it.width / dens; s.deskH = it.height / dens
@@ -98,11 +106,22 @@ fun LauncherScreen(s: LauncherState) {
         if (s.startOpen) {
             Scrim { s.startOpen = false }
             Box(Modifier.align(Alignment.BottomStart).padding(bottom = TASKBAR_H)) {
-                StartMenu(s, screenH - TASKBAR_H - 8.dp)
+                StartMenu(s, screenH - TASKBAR_H - barH - 8.dp)
             }
         }
 
-        s.balloon?.let { n -> Balloon(s, n, Modifier.align(Alignment.BottomEnd).padding(bottom = TASKBAR_H + 10.dp, end = 8.dp)) }
+        s.balloon?.let { n ->
+            val at = if (s.topBar) Modifier.align(Alignment.TopEnd).padding(top = barH + 6.dp, end = 8.dp)
+            else Modifier.align(Alignment.BottomEnd).padding(bottom = TASKBAR_H + 10.dp, end = 8.dp)
+            Balloon(s, n, at)
+        }
+
+        if (s.mediaFlyout) {
+            Scrim { s.mediaFlyout = false }
+            val at = if (s.topBar) Modifier.align(Alignment.TopEnd).padding(top = barH + 4.dp, end = 6.dp)
+            else Modifier.align(Alignment.BottomEnd).padding(bottom = TASKBAR_H + 4.dp, end = 6.dp)
+            MediaFlyout(s, at)
+        }
 
         s.menu?.let { m ->
             Scrim { s.menu = null }
@@ -263,7 +282,8 @@ private fun Tooltip(s: LauncherState, tip: Tip, origin: Offset) {
             val pad = 4.dp.roundToPx()
             layout(c.maxWidth, c.maxHeight) {
                 val x = ((tip.x - origin.x) - p.width / 2f).roundToInt().coerceIn(pad, max(pad, c.maxWidth - p.width - pad))
-                val y = ((tip.y - origin.y) - p.height - 6.dp.toPx()).roundToInt().coerceAtLeast(pad)
+                val y = (if (tip.below) (tip.y - origin.y) + 6.dp.toPx() else (tip.y - origin.y) - p.height - 6.dp.toPx())
+                    .roundToInt().coerceIn(pad, max(pad, c.maxHeight - p.height - pad))
                 p.place(x, y)
             }
         }.widthIn(max = 260.dp).then(look).padding(horizontal = 6.dp, vertical = 3.dp),

@@ -190,11 +190,19 @@ fun Explorer(s: LauncherState, w: Win) {
         val root = Environment.getExternalStorageDirectory().path
         go(if (p == root || File(p).parentFile?.path == "/storage") null else File(p).parent)
     }
-    fun openFile(f: File) {
+    fun openWith(f: File) {
         runCatching {
             val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
             val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, Files.mime(f)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             s.openIntent(Intent.createChooser(view, f.name).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        }
+    }
+    /** Pictures and music open in RetroDesk's own viewers; everything else goes to Android. */
+    fun openFile(f: File) {
+        when {
+            isImage(f) -> s.viewImage(f.path)
+            isAudio(f) -> s.playFile(f)
+            else -> openWith(f)
         }
     }
     fun share(f: File) {
@@ -242,6 +250,7 @@ fun Explorer(s: LauncherState, w: Win) {
             if (!many) {
                 add(MenuItem("Open", bold = true) { if (e.dir) go(e.file.path) else openFile(e.file) })
                 if (!e.dir && isText(e.file)) add(MenuItem("Edit in Notepad") { editInNotepad(e.file) })
+                if (!e.dir && (isImage(e.file) || isAudio(e.file))) add(MenuItem("Open with…") { openWith(e.file) })
                 if (!e.dir) add(MenuItem("Send to…") { share(e.file) })
                 add(MenuItem(if (picked) "Unselect" else "Select") { if (picked) w.selected.remove(e.file.path) else w.selected.add(e.file.path) })
             } else add(MenuItem("${targets.size} items selected", enabled = false))
