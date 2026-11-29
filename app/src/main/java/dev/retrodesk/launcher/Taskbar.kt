@@ -1,5 +1,7 @@
 package dev.retrodesk.launcher
 
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
@@ -81,7 +83,22 @@ fun Taskbar(s: LauncherState) {
         StartButton(s)
         QuickLaunch(s)
         Row(
-            Modifier.weight(1f).fillMaxHeight().horizontalScroll(rememberScrollState()),
+            Modifier.weight(1f).fillMaxHeight()
+                // Long-press empty taskbar space for its menu, as right-click on Windows.
+                .pointerInput(Unit) {
+                    detectTapGestures(onLongPress = { off ->
+                        val r = s.startRect
+                        val y = (r?.top ?: 0f)
+                        s.menu = MenuSpec(off.x + (r?.right ?: 0f), y, listOf(
+                            MenuItem("Task Manager", bold = true) { s.open(Builtin.TASKMGR) },
+                            MenuItem("Notifications") { s.open(Builtin.NOTIFY) },
+                            MenuItem("-"),
+                            MenuItem("Show the Desktop") { s.showDesktop() },
+                            MenuItem("Close all windows") { s.windows.toList().forEach { s.close(it) } },
+                        ))
+                    })
+                }
+                .horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             s.windows.filter { !it.kind.dialog }.forEach { w -> key(w.id) { TaskButton(s, w) } }
@@ -247,9 +264,9 @@ private fun Tray(s: LauncherState) {
     }
     Row(bg.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (s.trayIcons) {
-            NotifHub.items.map { it.pkg }.distinct().take(2).forEach { pkg ->
+            NotifHub.items.filter { !it.ongoing }.map { it.pkg }.distinct().take(2).forEach { pkg ->
                 val app = s.repo.byPackage(pkg)
-                Pressable(onClick = { s.balloon = NotifHub.items.firstOrNull { it.pkg == pkg } }) {
+                Pressable(onClick = { s.balloon = NotifHub.items.firstOrNull { it.pkg == pkg } }, onLongClick = { s.open(Builtin.NOTIFY) }) {
                     if (app != null) Image(app.icon, app.label, Modifier.size(18.dp))
                     else Image(Glyphs.bell, null, Modifier.size(18.dp))
                 }

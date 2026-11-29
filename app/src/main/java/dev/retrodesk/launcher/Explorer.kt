@@ -173,11 +173,13 @@ fun Explorer(s: LauncherState, w: Win) {
     var note by remember { mutableStateOf<String?>(null) }
 
     /** Runs a file job off the main thread, shows its error (if any) in the status bar, then refreshes. */
+    fun title() = w.path?.let { explorerName(it) } ?: "File Explorer"
     fun job(label: String, work: () -> String?) {
         busy = true; note = label
         scope.launch {
             val err = withContext(Dispatchers.IO) { runCatching { work() }.getOrElse { "Something went wrong" } }
-            busy = false; note = err; w.selected.clear(); s.filesChanged()
+            busy = false; note = null; w.selected.clear(); s.filesChanged()
+            if (err != null) s.error(title(), err)
         }
     }
 
@@ -209,7 +211,7 @@ fun Explorer(s: LauncherState, w: Win) {
     }
 
     fun isText(f: File) = Files.mime(f).startsWith("text/") || f.extension.lowercase() in setOf("txt", "md", "log", "csv", "json", "xml", "ini", "cfg", "conf", "yml", "yaml", "kt", "java", "py", "js", "sh")
-    fun editInNotepad(f: File) { s.noteOpen(android.net.Uri.fromFile(f))?.let { note = it } }
+    fun editInNotepad(f: File) { s.noteOpen(android.net.Uri.fromFile(f))?.let { s.error("Notepad", it) } }
 
     val entries by produceState<List<Entry>?>(null, w.path, w.hidden, w.sort, s.fsTick, s.filesAccess) {
         val p = w.path
@@ -260,28 +262,45 @@ fun Explorer(s: LauncherState, w: Win) {
             add(MenuItem("-"))
             if (!many) add(MenuItem("Rename…") { s.open(Builtin.RENAME, arg = "p:" + e.file.path) })
             add(MenuItem("Delete…") {
-                // A second menu at the same spot is the confirmation.
-                s.menu = MenuSpec(x, y, listOf(
-                    MenuItem(if (many) "Delete ${targets.size} items?" else "Delete \u201C${e.file.name}\u201D?", enabled = false),
-                    MenuItem("Yes, delete", bold = true) { job("Deleting…") { val bad = targets.count { !Files.delete(it) }; if (bad > 0) "$bad item(s) couldn't be deleted" else null } },
-                    MenuItem("Cancel"),
+                s.msgBox(DialogSpec(
+                    if (many) "Confirm Multiple File Delete" else if (e.dir) "Confirm Folder Delete" else "Confirm File Delete",
+                    MsgIcon.WARNING,
+                    when {
+                        many -> "Are you sure you want to permanently delete these ${targets.size} items?"
+                        e.dir -> "Are you sure you want to permanently delete the folder \u201C${e.file.name}\u201D and everything in it?"
+                        else -> "Are you sure you want to permanently delete \u201C${e.file.name}\u201D?"
+                    },
+                    listOf(
+                        "Yes" to { job("Deleting…") { val bad = targets.count { !Files.delete(it) }; if (bad > 0) "$bad item(s) couldn't be deleted" else null } },
+                        "No" to {},
+                    ),
                 ))
             })
             if (!many) add(MenuItem("Properties") {
                 scope.launch {
                     val (bytes, files, dirs) = withContext(Dispatchers.IO) { Files.measure(e.file) }
                     val df = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-                    s.menu = MenuSpec(x, y, buildList {
-                        add(MenuItem(e.file.name, enabled = false))
-                        add(MenuItem("Type: " + if (e.dir) "File folder" else Files.mime(e.file), enabled = false))
-                        add(MenuItem("Location: " + dosPath(dir.path), enabled = false))
-                        add(MenuItem("Size: ${Files.size(bytes)} (%,d bytes)".format(bytes), enabled = false))
-                        if (e.dir) add(MenuItem("Contains: $files files, $dirs folders", enabled = false))
-                        add(MenuItem("Modified: " + df.format(Date(e.modified)), enabled = false))
-                        add(MenuItem("-"))
-                        add(MenuItem("Copy path") { s.copyText(e.file.path) })
-                        add(MenuItem("OK", bold = true))
-                    })
+                    s.msgBox(DialogSpec(
+                        e.file.name + " Properties", MsgIcon.INFO, "", height = 330f,
+                        buttons = listOf("OK" to {}, "Copy path" to { s.copyText(e.file.path) }),
+                        content = {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Image(if (e.dir) Glyphs.folder else Glyphs.forFile(e.file.name), null, Modifier.size(32.dp))
+                                    T(e.file.name, bold = true, maxLines = 2)
+                                }
+                                PropLine("Type", if (e.dir) "File folder" else Files.mime(e.file))
+                                PropLine("Location", dosPath(dir.path))
+                                PropLine("Size", "${Files.size(bytes)} (%,d bytes)".format(bytes))
+                                if (e.dir) PropLine("Contains", "$files files, $dirs folders")
+                                PropLine("Modified", df.format(Date(e.modified)))
+                                PropLine("Attributes", listOfNotNull(
+                                    if (!e.file.canWrite()) "Read-only" else null,
+                                    if (e.file.isHidden) "Hidden" else null,
+                                ).ifEmpty { listOf("Normal") }.joinToString(", "))
+                            }
+                        },
+                    ))
                 }
             })
         }

@@ -208,6 +208,6 @@ fun iconMenu(s: LauncherState, key: String): List<MenuItem> = buildList {
         add(MenuItem(if (key in s.pinned) "Unpin from Start" else "Pin to Start") { s.togglePin(key) })
         add(MenuItem(if (key in s.quick) "Remove from Quick Launch" else "Add to Quick Launch") { s.toggleQuick(key) })
         add(MenuItem("-"))
-        add(MenuItem("App info") { s.appInfo(key) })
+        add(MenuItem("Properties") { s.appProps(key) })
     }
 }

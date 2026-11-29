@@ -140,6 +140,26 @@ object Glyphs {
     val filePdf = vec("filepdf", P(PAGE, 0xFFFFFFFF, 0xFF555555), P(FOLD, 0xFFDDDDDD, 0xFF555555),
         P("M9.5 16h13v7h-13z", 0xFFD93025))
 
+    val msgInfo = vec("msginfo",
+        P(circle(16f, 16f, 13f), 0xFF2F6FD6, 0xFF173F86),
+        P("M14.5 13.5h3v10h-3z", 0xFFFFFFFF), P(circle(16f, 9.5f, 1.9f), 0xFFFFFFFF))
+    val msgWarn = vec("msgwarn",
+        P("M16 3l14 25H2z", 0xFFF4C430, 0xFF7A5A00),
+        P("M14.6 11h2.8l-0.6 9h-1.6z", 0xFF000000), P(circle(16f, 23.5f, 1.6f), 0xFF000000))
+    val msgError = vec("msgerror",
+        P(circle(16f, 16f, 13f), 0xFFD9301F, 0xFF7D1209),
+        P("M11 11l10 10M21 11L11 21", null, 0xFFFFFFFF, 3f, true))
+    val msgQuestion = vec("msgquestion",
+        P(circle(16f, 16f, 13f), 0xFF2F6FD6, 0xFF173F86),
+        P("M12 12.5a4 4 0 1 1 5.5 3.7c-1 .5-1.5 1.2-1.5 2.3v1", null, 0xFFFFFFFF, 2.6f, true),
+        P(circle(16f, 23.5f, 1.6f), 0xFFFFFFFF))
+    val taskmgr = vec("taskmgr",
+        P("M3 5h26v20H3z", 0xFF101810, 0xFF4A4F57),
+        P("M5 20l4-6 4 3 4-8 4 5 4-7 3 4", null, 0xFF2ECC40, 1.8f),
+        P("M10 28h12M16 25v3", null, 0xFF4A4F57, 2f))
+
+    fun forMsg(i: MsgIcon) = when (i) { MsgIcon.INFO -> msgInfo; MsgIcon.WARNING -> msgWarn; MsgIcon.ERROR -> msgError; MsgIcon.QUESTION -> msgQuestion }
+
     val user = vec("user",
         P(circle(16f, 12.5f, 6f), 0xFFFFFFFF, 0xFF1D3A6B),
         P("M4.5 32c1.5-7.5 6-10.5 11.5-10.5S26 24.5 27.5 32z", 0xFFFFFFFF, 0xFF1D3A6B))
@@ -166,6 +186,9 @@ object Glyphs {
         Builtin.FOLDER -> folder
         Builtin.GADGETS -> gadget
         Builtin.RENAME -> notes
+        Builtin.MSGBOX -> msgInfo
+        Builtin.APPPROPS -> gear
+        Builtin.TASKMGR -> taskmgr
         Builtin.SHUTDOWN -> power
     }
 

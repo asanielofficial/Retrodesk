@@ -67,8 +67,8 @@ fun LauncherScreen(s: LauncherState) {
     // Pop a balloon for notifications that arrive while the launcher is showing.
     var seen by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(NotifHub.items) {
-        val fresh = NotifHub.items.firstOrNull { it.time > seen }
-        if (fresh != null && s.trayIcons) { s.balloon = fresh; seen = fresh.time }
+        val fresh = NotifHub.items.firstOrNull { it.time > seen && !it.ongoing }
+        if (fresh != null) { seen = fresh.time; if (s.trayIcons && !s.quiet) s.balloon = fresh }
     }
 
     // Root-pixel origin of this screen (non-zero when a display cutout pads it), so overlays can

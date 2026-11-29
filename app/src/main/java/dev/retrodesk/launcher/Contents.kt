@@ -27,6 +27,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.draw.clipToBounds
@@ -71,12 +74,15 @@ fun WindowContent(s: LauncherState, w: Win) {
         Builtin.CALC -> Calculator(s.skin)
         Builtin.DISPLAY -> DisplayProps(s, w)
         Builtin.CALENDAR -> DateTime(s, w)
-        Builtin.NOTIFY -> Notifications(s)
+        Builtin.NOTIFY -> Notifications(s, w)
         Builtin.SEARCH -> Search(s, w)
         Builtin.EXPLORER -> Explorer(s, w)
         Builtin.FOLDER -> FolderView(s, w)
         Builtin.GADGETS -> GadgetPicker(s, w)
         Builtin.RENAME -> RenameDialog(s, w)
+        Builtin.MSGBOX -> MsgBox(s, w)
+        Builtin.APPPROPS -> AppProps(s, w)
+        Builtin.TASKMGR -> TaskManager(s, w)
         Builtin.SHUTDOWN -> ShutDown(s, w)
     }
 }
@@ -455,7 +461,6 @@ private fun DisplayProps(s: LauncherState, w: Win) {
 @Composable
 private fun SystemTab(s: LauncherState, ctx: android.content.Context) {
     val k = s.skin
-    var msg by remember { mutableStateOf<String?>(null) }
     val pkg = android.net.Uri.parse("package:" + ctx.packageName)
     Group(k, "RetroDesk") {
         LinkRow(s, Glyphs.gear, "App settings", "Permissions, storage, notifications") {
@@ -479,8 +484,9 @@ private fun SystemTab(s: LauncherState, ctx: android.content.Context) {
     Group(k, "Layout and backup") {
         LinkRow(s, Glyphs.folder, "Arrange desktop icons", null) { s.arrange() }
         LinkRow(s, Glyphs.drive, "Back up settings…", "Desktop, folders, Start menu and options to a file") { s.backupSettings() }
-        LinkRow(s, Glyphs.drive, "Restore settings…", "From a RetroDesk backup file") { s.restoreSettings { msg = "That file isn't a RetroDesk backup." } }
-        msg?.let { T(it, Modifier.padding(4.dp), color = Color(0xFFC0392B), size = 12.sp) }
+        LinkRow(s, Glyphs.drive, "Restore settings…", "From a RetroDesk backup file") {
+            s.restoreSettings { s.error("Restore settings", "That file isn't a RetroDesk backup.") }
+        }
     }
     val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "" }
     T("RetroDesk $version", Modifier.fillMaxWidth().padding(top = 4.dp), color = Pal.muted(k), size = 12.sp, align = TextAlign.Center)
@@ -587,7 +593,7 @@ private fun DateTime(s: LauncherState, w: Win) {
 
 // ---------- Notifications ----------
 @Composable
-private fun Notifications(s: LauncherState) {
+private fun Notifications(s: LauncherState, w: Win) {
     val k = s.skin
     if (!s.notifAccess) {
         Pad {
@@ -596,32 +602,97 @@ private fun Notifications(s: LauncherState) {
         }
         return
     }
-    val items = NotifHub.items
-    if (items.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { T("No notifications", color = Pal.muted(k)) }
-        return
-    }
-    Pad {
-        items.forEach { n ->
-            Row(Modifier.fillMaxWidth().panel(k).padding(8.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Pressable(Modifier.weight(1f), onClick = { NotifHub.open(n) }) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        val app = s.repo.byPackage(n.pkg)
-                        if (app != null) Image(app.icon, null, Modifier.size(28.dp)) else Image(Glyphs.bell, null, Modifier.size(28.dp))
-                        Column(Modifier.weight(1f)) {
-                            if (n.title.isNotBlank()) T(n.title, bold = true, maxLines = 1)
-                            if (n.text.isNotBlank()) T(n.text, maxLines = 3)
-                            T(
-                                (app?.label ?: n.pkg) + " · " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(n.time)),
-                                color = Pal.muted(k), size = 12.sp, maxLines = 1,
-                            )
+    val collapsed = remember { mutableStateListOf<String>() }
+    Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 8.dp)) {
+            Tabs(k, listOf("Current", "History"), w.tab) { w.tab = it }
+        }
+        Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 8.dp).panel(k).padding(6.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            val items = if (w.tab == 0) NotifHub.items else NotifHub.history
+            if (items.isEmpty()) T(if (w.tab == 0) "No notifications" else "Nothing dismissed yet", Modifier.padding(10.dp), color = Pal.muted(k))
+            // Grouped by app, apps ordered by their newest notification.
+            items.groupBy { it.pkg }.forEach { (pkg, group) ->
+                val app = s.repo.byPackage(pkg)
+                val open = pkg !in collapsed
+                Row(
+                    Modifier.fillMaxWidth().background(Pal.sel(k).copy(alpha = 0.12f)).padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Pressable(Modifier.weight(1f), onClick = { if (open) collapsed.add(pkg) else collapsed.remove(pkg) }) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            T(if (open) "▾" else "▸", size = 13.sp)
+                            if (app != null) Image(app.icon, null, Modifier.size(20.dp)) else Image(Glyphs.bell, null, Modifier.size(20.dp))
+                            T("${app?.label ?: pkg}  (${group.size})", bold = true, maxLines = 1)
                         }
                     }
+                    if (w.tab == 0 && group.any { it.clearable }) SmallButton(k, "Clear") { NotifHub.dismissApp(pkg) }
                 }
-                if (n.clearable) SmallButton(k, "✕") { NotifHub.dismiss(n.key) }
+                if (open) group.forEach { n -> NotifCard(s, n, app, live = w.tab == 0) }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { SkinButton(k, "Clear all") { NotifHub.clearAll(); s.balloon = null } }
+        Row(
+            Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(Modifier.weight(1f)) { Choice(k, "Quiet mode", s.quiet, radio = false) { s.quiet = !s.quiet; s.saveSettings() } }
+            if (w.tab == 0) SkinButton(k, "Clear all") { NotifHub.clearAll(); s.balloon = null }
+            else SkinButton(k, "Clear history") { NotifHub.history = emptyList() }
+        }
+    }
+}
+
+@Composable
+private fun NotifCard(s: LauncherState, n: TrayNotif, app: AppInfo?, live: Boolean) {
+    val k = s.skin
+    val ctx = LocalContext.current
+    var replying by remember(n.key) { mutableStateOf<NotifAction?>(null) }
+    var reply by remember(n.key) { mutableStateOf("") }
+    var expanded by remember(n.key) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().field(k).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pressable(Modifier.weight(1f), onClick = { NotifHub.open(n) }, onLongClick = { expanded = !expanded }) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (n.title.isNotBlank()) T(n.title, bold = true, maxLines = 2)
+                    val body = if (expanded && n.bigText.isNotBlank()) n.bigText else n.text.ifBlank { n.bigText }
+                    if (body.isNotBlank()) T(body, maxLines = if (expanded) 30 else 3, size = 13.sp)
+                    if (!expanded && n.bigText.isNotBlank()) T("Long-press for more", color = Pal.muted(k), size = 11.sp)
+                }
+            }
+            if (live && n.clearable) SmallButton(k, "✕") { NotifHub.dismiss(n.key) }
+        }
+        n.picture?.let { pic ->
+            Image(pic, null, Modifier.fillMaxWidth().heightIn(max = 180.dp).border(1.dp, Pal.edge(k)), contentScale = ContentScale.Fit)
+        }
+        n.progress?.let { p ->
+            if (p < 0f) T("Working…", color = Pal.muted(k), size = 12.sp) else UsageBar(k, p.coerceIn(0f, 1f))
+        }
+        if (live && n.actions.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                n.actions.forEach { a ->
+                    SmallButton(k, a.title) { if (a.input != null) replying = a else NotifHub.act(a) }
+                }
+            }
+        }
+        replying?.let { a ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                BasicTextField(
+                    value = reply, onValueChange = { reply = it },
+                    modifier = Modifier.weight(1f).heightIn(min = 34.dp).field(k).padding(horizontal = 6.dp, vertical = 8.dp),
+                    textStyle = TextStyle(fontSize = 14.sp, color = Color.Black),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = {
+                        if (reply.isNotBlank() && NotifHub.reply(ctx, a, reply)) { reply = ""; replying = null }
+                    }),
+                )
+                SkinButton(k, "Send") { if (reply.isNotBlank() && NotifHub.reply(ctx, a, reply)) { reply = ""; replying = null } }
+            }
+        }
+        val meta = listOfNotNull(
+            app?.label ?: n.pkg, n.subText.ifBlank { null },
+            DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(n.time)), if (n.ongoing) "ongoing" else null,
+        ).joinToString(" · ")
+        T(meta, color = Pal.muted(k), size = 11.sp, maxLines = 1)
     }
 }
 
@@ -709,7 +780,7 @@ private fun FolderIcon(s: LauncherState, f: Folder, key: String, modifier: Modif
             s.menu = MenuSpec(p.x, p.y, buildList {
                 add(MenuItem("Open", bold = true) { s.launch(key) })
                 add(MenuItem("Move to desktop") { s.moveOutOfFolder(f.key, key) })
-                if (Builtin.of(key) == null) add(MenuItem("App info") { s.appInfo(key) })
+                if (Builtin.of(key) == null) add(MenuItem("Properties") { s.appProps(key) })
             })
         },
         onClick = { s.launch(key) },

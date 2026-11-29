@@ -206,7 +206,7 @@ fun MenuRow(
                 if (Builtin.of(kk) == null) {
                     add(MenuItem(if (kk in s.pinned) "Unpin from Start" else "Pin to Start") { s.togglePin(kk) })
                     add(MenuItem(if (kk in s.quick) "Remove from Quick Launch" else "Add to Quick Launch") { s.toggleQuick(kk) })
-                    add(MenuItem("App info") { s.startOpen = false; s.appInfo(kk) })
+                    add(MenuItem("Properties") { s.startOpen = false; s.appProps(kk) })
                 }
             })
         }

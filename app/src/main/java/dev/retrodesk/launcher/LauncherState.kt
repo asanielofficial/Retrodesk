@@ -32,6 +32,9 @@ enum class Builtin(val id: String, val label: String, val w: Float, val h: Float
     FOLDER("folder", "Folder", 330f, 360f),
     GADGETS("gadgets", "Add Widget", 340f, 480f),
     RENAME("rename", "Rename", 300f, 190f, dialog = true),
+    MSGBOX("msgbox", "Message", 320f, 200f, dialog = true),
+    APPPROPS("appprops", "Properties", 340f, 470f),
+    TASKMGR("taskmgr", "Task Manager", 350f, 480f),
     SHUTDOWN("shutdown", "Shut Down", 280f, 220f, dialog = true);
 
     val key get() = "b:$id"
@@ -68,6 +71,19 @@ class Win(val kind: Builtin, x: Float, y: Float, val arg: String? = null) {
 
 /** Outline that zooms between two root-pixel rectangles, like the classic window animation. */
 class ZoomSpec(val from: Rect, val to: Rect, val onDone: () -> Unit = {}) { val id = System.nanoTime() }
+
+enum class MsgIcon { INFO, WARNING, ERROR, QUESTION }
+
+/** A message-box window: icon, text, optional extra content, and buttons that each close it after running. */
+class DialogSpec(
+    val title: String,
+    val icon: MsgIcon,
+    val text: String,
+    val buttons: List<Pair<String, () -> Unit>> = listOf("OK" to {}),
+    val width: Float = 320f,
+    val height: Float = 0f,
+    val content: (@androidx.compose.runtime.Composable () -> Unit)? = null,
+)
 
 /** Small yellow tooltip at a root-pixel point. */
 class Tip(val text: String, val x: Float, val y: Float) { val id = System.nanoTime() }
@@ -116,6 +132,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     var zoom by mutableStateOf<ZoomSpec?>(null)
     var tip by mutableStateOf<Tip?>(null)
     var pixelIcons by mutableStateOf(prefs.pixelIcons)
+    var quiet by mutableStateOf(prefs.quiet)
 
     val folders = mutableStateListOf<Folder>().apply { addAll(prefs.folders) }
     val widgets = mutableStateListOf<WidgetItem>().apply { addAll(prefs.widgets) }
@@ -149,7 +166,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     // ---------- settings ----------
     fun saveSettings() {
         prefs.skin = skin; prefs.wall = wall; prefs.iconLarge = iconLarge
-        prefs.tapDouble = tapDouble; prefs.seconds = seconds; prefs.trayIcons = trayIcons; prefs.pixelIcons = pixelIcons
+        prefs.tapDouble = tapDouble; prefs.seconds = seconds; prefs.trayIcons = trayIcons; prefs.pixelIcons = pixelIcons; prefs.quiet = quiet
     }
     fun saveNotes(v: String) {
         if (v == notes) return
@@ -268,13 +285,15 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
         Builtin.FOLDER -> folders.firstOrNull { it.id == w.arg }?.name ?: "Folder"
         Builtin.EXPLORER -> w.path?.let { explorerName(it) } ?: "My Phone"
         Builtin.RENAME -> if (w.arg?.startsWith("n:") == true) "New Folder" else "Rename"
+        Builtin.MSGBOX -> dialogs[w.arg]?.title ?: "Message"
+        Builtin.APPPROPS -> (repo.find(w.arg ?: "")?.label ?: "App") + " Properties"
         Builtin.NOTEPAD -> (if (noteDirty) "*" else "") + (noteName ?: "Untitled") + " - Notepad"
         else -> w.kind.label
     }
 
     /** Everything that can be launched, for All Programs and Search. */
     fun allEntries(): List<String> {
-        val b = listOf(Builtin.MY_PHONE, Builtin.EXPLORER, Builtin.NOTEPAD, Builtin.CALC, Builtin.DISPLAY, Builtin.CALENDAR).map { it.key }
+        val b = listOf(Builtin.MY_PHONE, Builtin.EXPLORER, Builtin.NOTEPAD, Builtin.CALC, Builtin.TASKMGR, Builtin.DISPLAY, Builtin.CALENDAR).map { it.key }
         return (b + repo.apps.map { it.key }).sortedBy { label(it).lowercase() }
     }
 
@@ -515,17 +534,18 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     fun openNotifAccess() = openIntent(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
 
     // ---------- windows ----------
-    fun open(kind: Builtin, tab: Int? = null, arg: String? = null) {
+    fun open(kind: Builtin, tab: Int? = null, arg: String? = null, size: Pair<Float, Float>? = null) {
         startOpen = false; menu = null
         windows.firstOrNull { it.kind == kind && it.arg == arg }?.let { w ->
             if (tab != null) w.tab = tab
             w.min = false; focus(w); return
         }
-        val ww = min(kind.w, deskW - 12f); val hh = min(kind.h, deskH - 12f)
+        val ww = min(size?.first ?: kind.w, deskW - 12f); val hh = min(size?.second ?: kind.h, deskH - 12f)
         val n = windows.size % 4
         val x = if (kind.dialog) (deskW - ww) / 2 else max(4f, (deskW - ww) / 2 + n * 12f - 18f)
         val y = if (kind.dialog) max(4f, (deskH - hh) / 2) else max(4f, min(deskH - hh - 4f, 14f + n * 20f))
         val w = Win(kind, x, y, arg)
+        if (size != null) { w.width = ww; w.height = hh }
         if (tab != null) w.tab = tab
         windows.add(w); focus(w)
         zoomIn(w, startRect)
@@ -567,7 +587,29 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
         w.min = false; focus(w)
         if (wasMin) zoomIn(w, taskRects[w.id])
     }
-    fun close(w: Win) { windows.remove(w); taskRects.remove(w.id) }
+    fun close(w: Win) {
+        windows.remove(w); taskRects.remove(w.id)
+        if (w.kind == Builtin.MSGBOX) dialogs.remove(w.arg)
+    }
+
+    // ---------- message boxes ----------
+    val dialogs = HashMap<String, DialogSpec>()
+
+    fun msgBox(d: DialogSpec) {
+        val id = java.lang.Long.toString(System.nanoTime(), 36)
+        dialogs[id] = d
+        // Height: room for the text plus buttons, unless the dialog asks for more.
+        val lines = d.text.length / 34 + d.text.count { it == '\n' } + 1
+        val h = if (d.height > 0f) d.height else (130f + lines * 19f).coerceAtMost(420f)
+        open(Builtin.MSGBOX, arg = id, size = d.width to h)
+    }
+
+    fun error(title: String, text: String) = msgBox(DialogSpec(title, MsgIcon.ERROR, text))
+
+    fun confirm(title: String, text: String, yes: String, onYes: () -> Unit) =
+        msgBox(DialogSpec(title, MsgIcon.QUESTION, text, listOf(yes to onYes, "Cancel" to {})))
+
+    fun appProps(key: String) { if (repo.find(key) != null) open(Builtin.APPPROPS, arg = key) }
     fun toggleMax(w: Win) { if (!w.kind.dialog) w.max = !w.max }
 
     fun moveBy(w: Win, dx: Float, dy: Float) {

@@ -104,6 +104,11 @@ class Prefs(ctx: Context) {
         }.toMap()
         set(v) = p.edit { putString("usage", v.entries.joinToString("|") { "${it.key}=${it.value}" }) }
 
+    /** Quiet mode: no notification balloons. */
+    var quiet: Boolean
+        get() = p.getBoolean("quiet", false)
+        set(v) = p.edit { putBoolean("quiet", v) }
+
     var pixelIcons: Boolean
         get() = p.getBoolean("pixelIcons", false)
         set(v) = p.edit { putBoolean("pixelIcons", v) }
