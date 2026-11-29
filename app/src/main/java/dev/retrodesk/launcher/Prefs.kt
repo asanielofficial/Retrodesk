@@ -109,6 +109,16 @@ class Prefs(ctx: Context) {
         get() = p.getBoolean("quiet", false)
         set(v) = p.edit { putBoolean("quiet", v) }
 
+    /** Tray and clock in a bar across the status-bar strip instead of the taskbar. */
+    var topBar: Boolean
+        get() = p.getBoolean("topBar", true)
+        set(v) = p.edit { putBoolean("topBar", v) }
+
+    /** Open Android apps in freeform windows when the phone supports them. */
+    var appWindows: Boolean
+        get() = p.getBoolean("appWindows", true)
+        set(v) = p.edit { putBoolean("appWindows", v) }
+
     var pixelIcons: Boolean
         get() = p.getBoolean("pixelIcons", false)
         set(v) = p.edit { putBoolean("pixelIcons", v) }

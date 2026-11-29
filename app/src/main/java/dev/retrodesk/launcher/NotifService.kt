@@ -35,6 +35,8 @@ data class TrayNotif(
     /** Progress 0..1, or -1 for an indeterminate bar, or null for none. */
     val progress: Float? = null,
     val actions: List<NotifAction> = emptyList(),
+    /** A player's notification; shown as a mini player instead of a card. */
+    val media: Boolean = false,
 )
 
 /** Shared between the listener service and the UI. Values are Compose state, so the tray redraws on change. */
@@ -89,18 +91,20 @@ class NotifService : NotificationListenerService() {
     override fun onListenerConnected() {
         NotifHub.service = this
         NotifHub.connected = true
+        MediaHub.start(this)
         refresh()
     }
 
     override fun onListenerDisconnected() {
         NotifHub.connected = false
         NotifHub.service = null
+        MediaHub.stop()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) = refresh()
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        if (!sbn.isOngoing && (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY) == 0) {
+        if (!sbn.isOngoing && !sbn.notification.extras.containsKey(Notification.EXTRA_MEDIA_SESSION) && (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY) == 0) {
             runCatching { NotifHub.remember(convert(sbn)) }
         }
         refresh()
@@ -157,6 +161,7 @@ class NotifService : NotificationListenerService() {
             picture = picture,
             progress = progress,
             actions = actions,
+            media = e.containsKey(Notification.EXTRA_MEDIA_SESSION),
         )
     }
 

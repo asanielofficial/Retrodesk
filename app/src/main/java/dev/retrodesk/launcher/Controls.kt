@@ -57,6 +57,7 @@ fun T(
     size: TextUnit = 14.sp,
     bold: Boolean = false,
     maxLines: Int = Int.MAX_VALUE,
+    softWrap: Boolean = true,
     align: TextAlign = TextAlign.Start,
     shadow: Shadow? = null,
     family: FontFamily = UiFont,
@@ -69,6 +70,7 @@ fun T(
             fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
         ),
         maxLines = maxLines,
+        softWrap = softWrap,
         overflow = TextOverflow.Ellipsis,
     )
 }
@@ -117,15 +119,19 @@ fun Modifier.skinButton(k: SkinKind, pressed: Boolean): Modifier = when (k) {
 fun SkinButton(k: SkinKind, text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     Pressable(modifier.defaultMinSize(72.dp, 36.dp), enabled = enabled, onClick = onClick) { p ->
         Box(Modifier.skinButton(k, p).defaultMinSize(72.dp, 36.dp).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-            T(text, color = if (enabled) Color.Black else Color(0xFF8A8A8A), maxLines = 1)
+            T(text, color = if (enabled) Color.Black else Color(0xFF8A8A8A), maxLines = 1, softWrap = false)
         }
     }
 }
 
 @Composable
 fun SmallButton(k: SkinKind, text: String, onClick: () -> Unit) {
+    // Grows to fit its label on one line; single symbols (✕, ◀) stay a 34dp square.
     Pressable(onClick = onClick) { p ->
-        Box(Modifier.skinButton(k, p).size(34.dp), contentAlignment = Alignment.Center) { T(text, size = 13.sp) }
+        Box(
+            Modifier.skinButton(k, p).defaultMinSize(34.dp, 34.dp).padding(horizontal = if (text.length > 2) 10.dp else 0.dp),
+            contentAlignment = Alignment.Center,
+        ) { T(text, size = 13.sp, maxLines = 1, softWrap = false) }
     }
 }
 

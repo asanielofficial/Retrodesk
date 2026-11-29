@@ -62,6 +62,9 @@ class MainActivity : ComponentActivity() {
         state.notifAccess = NotifHub.hasAccess(this)
         state.filesAccess = hasFilesAccess()
         state.filesChanged()
+        state.freeformOk = Freeform.supported(this)
+        state.usageOk = hasUsageAccess(this)
+        state.refreshAndroidWins()
     }
 
     private fun hasFilesAccess(): Boolean =

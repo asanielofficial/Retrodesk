@@ -33,6 +33,8 @@ enum class Builtin(val id: String, val label: String, val w: Float, val h: Float
     GADGETS("gadgets", "Add Widget", 340f, 480f),
     RENAME("rename", "Rename", 300f, 190f, dialog = true),
     MSGBOX("msgbox", "Message", 320f, 200f, dialog = true),
+    IMAGES("images", "Image Viewer", 360f, 460f),
+    MEDIA("media", "Media Player", 350f, 520f),
     NOTIFDETAIL("notifdetail", "Notification", 330f, 420f),
     APPPROPS("appprops", "Properties", 340f, 470f),
     TASKMGR("taskmgr", "Task Manager", 350f, 480f),
@@ -87,7 +89,7 @@ class DialogSpec(
 )
 
 /** Small yellow tooltip at a root-pixel point. */
-class Tip(val text: String, val x: Float, val y: Float) { val id = System.nanoTime() }
+class Tip(val text: String, val x: Float, val y: Float, val below: Boolean = false) { val id = System.nanoTime() }
 
 /** A menu row; label "-" draws a separator. x/y are root pixels. */
 class MenuItem(val label: String, val bold: Boolean = false, val enabled: Boolean = true, val action: () -> Unit = {})
@@ -105,6 +107,16 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     var tapDouble by mutableStateOf(prefs.tapDouble)
     var seconds by mutableStateOf(prefs.seconds)
     var trayIcons by mutableStateOf(prefs.trayIcons)
+    var topBar by mutableStateOf(prefs.topBar)
+    var appWindows by mutableStateOf(prefs.appWindows)
+    /** Refreshed on resume: whether freeform windows work, and whether usage access is granted. */
+    var freeformOk by mutableStateOf(false)
+    var usageOk by mutableStateOf(false)
+    /** Android apps opened in windows, and which one is in front. */
+    val androidWins = mutableStateListOf<AndroidWin>()
+    var frontPkg by mutableStateOf<String?>(null)
+    /** The media flyout dropped from the top bar's music icon. */
+    var mediaFlyout by mutableStateOf(false)
     var notes by mutableStateOf(prefs.notes)
     /** Notepad's open document (null = untitled scratch text kept in settings), unsaved flag, and a counter bumped when the text is replaced from outside. */
     var noteUri by mutableStateOf<android.net.Uri?>(null)
@@ -167,7 +179,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     // ---------- settings ----------
     fun saveSettings() {
         prefs.skin = skin; prefs.wall = wall; prefs.iconLarge = iconLarge
-        prefs.tapDouble = tapDouble; prefs.seconds = seconds; prefs.trayIcons = trayIcons; prefs.pixelIcons = pixelIcons; prefs.quiet = quiet
+        prefs.tapDouble = tapDouble; prefs.seconds = seconds; prefs.trayIcons = trayIcons; prefs.pixelIcons = pixelIcons; prefs.quiet = quiet; prefs.topBar = topBar; prefs.appWindows = appWindows
     }
     fun saveNotes(v: String) {
         if (v == notes) return
@@ -289,13 +301,14 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
         Builtin.MSGBOX -> dialogs[w.arg]?.title ?: "Message"
         Builtin.NOTIFDETAIL -> NotifHub.find(w.arg)?.let { n -> repo.byPackage(n.pkg)?.label } ?: "Notification"
         Builtin.APPPROPS -> (repo.find(w.arg ?: "")?.label ?: "App") + " Properties"
+        Builtin.IMAGES -> (w.path?.let { java.io.File(it).name + " - " } ?: "") + "Image Viewer"
         Builtin.NOTEPAD -> (if (noteDirty) "*" else "") + (noteName ?: "Untitled") + " - Notepad"
         else -> w.kind.label
     }
 
     /** Everything that can be launched, for All Programs and Search. */
     fun allEntries(): List<String> {
-        val b = listOf(Builtin.MY_PHONE, Builtin.EXPLORER, Builtin.NOTEPAD, Builtin.CALC, Builtin.TASKMGR, Builtin.DISPLAY, Builtin.CALENDAR).map { it.key }
+        val b = listOf(Builtin.MY_PHONE, Builtin.EXPLORER, Builtin.NOTEPAD, Builtin.CALC, Builtin.MEDIA, Builtin.IMAGES, Builtin.TASKMGR, Builtin.DISPLAY, Builtin.CALENDAR).map { it.key }
         return (b + repo.apps.map { it.key }).sortedBy { label(it).lowercase() }
     }
 
@@ -491,8 +504,39 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
         when {
             b != null -> open(b)
             f != null -> open(Builtin.FOLDER, arg = f.id)
-            else -> repo.find(key)?.let { repo.launch(it) }
+            else -> repo.find(key)?.let { a -> if (appWindows && freeformOk) launchWindowed(a) else repo.launch(a) }
         }
+    }
+
+    // ---------- Android apps in windows ----------
+    /** Opens (or brings forward) an app in a floating window, cascaded below the top bar. */
+    fun launchWindowed(a: AppInfo) {
+        val pkg = a.component.packageName
+        val existing = androidWins.indexOfFirst { it.pkg == pkg }
+        val n = if (existing >= 0) existing else androidWins.size
+        val d = density
+        val left = (deskW * 0.05f + (n % 4) * 22f) * d
+        val top = deskOrigin.y + (12f + (n % 4) * 28f) * d
+        val w = deskW * 0.88f * d
+        val h = deskH * 0.62f * d
+        val r = android.graphics.Rect(left.toInt(), top.toInt(), (left + w).toInt(), (top + h).toInt())
+        repo.launch(a, null, Freeform.options(r))
+        if (existing < 0) androidWins.add(AndroidWin(a.key, pkg, System.currentTimeMillis()))
+        frontPkg = pkg
+    }
+
+    fun appFullScreen(w: AndroidWin) {
+        repo.find(w.key)?.let { repo.launch(it, null, Freeform.options(null, fullscreen = true)) }
+        androidWins.remove(w)
+    }
+
+    /** Drops taskbar buttons for windows that have closed, using usage events. */
+    fun refreshAndroidWins() {
+        if (androidWins.isEmpty()) { frontPkg = null; return }
+        val st = Freeform.states(ctx, androidWins.toList())
+        if (st.isEmpty()) return
+        androidWins.removeAll { st[it.pkg]?.first == 23 }
+        frontPkg = st.filter { it.value.first == 1 && androidWins.any { w -> w.pkg == it.key } }.maxByOrNull { it.value.second }?.key
     }
 
     // ---------- phone services ----------
@@ -525,7 +569,20 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
         openIntent(Intent.createChooser(send, "Share note"))
     }
 
-    fun showTip(text: String, x: Float, y: Float) { tip = Tip(text, x, y) }
+    fun showTip(text: String, x: Float, y: Float, below: Boolean = false) { tip = Tip(text, x, y, below) }
+
+    /** Opens a picture in Image Viewer, reusing its window. */
+    fun viewImage(path: String) {
+        open(Builtin.IMAGES)
+        windows.firstOrNull { it.kind == Builtin.IMAGES }?.path = path
+    }
+
+    /** Plays an audio file (with the rest of its folder queued) in Media Player. */
+    fun playFile(f: java.io.File) {
+        val list = (f.parentFile?.listFiles() ?: arrayOf(f)).filter { it.isFile && isAudio(it) }.sortedBy { it.name.lowercase() }
+        Player.play(ctx, list.map { Track.of(it) }, list.indexOfFirst { it.path == f.path }.coerceAtLeast(0))
+        open(Builtin.MEDIA)
+    }
 
     fun appInfo(key: String) { repo.find(key)?.let { repo.openAppInfo(it) } }
 
@@ -628,6 +685,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     fun back() {
         when {
             menu != null -> menu = null
+            mediaFlyout -> mediaFlyout = false
             startOpen -> startOpen = false
             standby -> standby = false
             focused != null -> close(focused!!)
@@ -636,7 +694,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
 
     /** Home pressed while already home: show the desktop. */
     fun home() {
-        menu = null; startOpen = false; balloon = null
+        menu = null; startOpen = false; balloon = null; mediaFlyout = false
         windows.forEach { it.min = true }
     }
 

@@ -3,6 +3,7 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Swipe down on the desktop opens the notification shade. -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
     <!-- Wi-Fi / mobile icon in the tray. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />

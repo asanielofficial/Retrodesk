@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -66,7 +67,7 @@ fun MsgBox(s: LauncherState, w: Win) {
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
             d.buttons.forEachIndexed { i, (label, action) ->
-                SkinButton(k, label, Modifier.width(if (d.buttons.size > 2) 84.dp else 96.dp)) { s.close(w); action() }
+                SkinButton(k, label, Modifier.widthIn(min = if (d.buttons.size > 2) 84.dp else 96.dp)) { s.close(w); action() }
             }
         }
     }
@@ -166,7 +167,7 @@ fun AppProps(s: LauncherState, w: Win) {
 private class RecentApp(val pkg: String, val label: String, val lastUsed: Long, val app: AppInfo?)
 
 @Suppress("DEPRECATION")
-private fun hasUsageAccess(ctx: Context): Boolean = runCatching {
+fun hasUsageAccess(ctx: Context): Boolean = runCatching {
     val ops = ctx.getSystemService(AppOpsManager::class.java)!!
     val mode = if (Build.VERSION.SDK_INT >= 29) ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), ctx.packageName)
     else ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), ctx.packageName)
