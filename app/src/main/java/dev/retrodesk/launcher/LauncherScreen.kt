@@ -180,7 +180,7 @@ private fun Balloon(s: LauncherState, n: TrayNotif, modifier: Modifier) {
             .border(1.dp, Color(0xFF767676), RoundedCornerShape(4.dp))
     }
     val app = s.repo.byPackage(n.pkg)
-    Pressable(modifier.widthIn(max = 290.dp), onClick = { s.balloon = null; NotifHub.open(n) }) {
+    Pressable(modifier.widthIn(max = 290.dp), onClick = { s.balloon = null; s.open(Builtin.NOTIFDETAIL, arg = n.key) }) {
         Row(look.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (app != null) Image(app.icon, null, Modifier.size(26.dp)) else Image(Glyphs.bell, null, Modifier.size(26.dp))
             Column(Modifier.weight(1f, fill = false)) {

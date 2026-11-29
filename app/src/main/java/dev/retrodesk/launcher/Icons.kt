@@ -187,6 +187,7 @@ object Glyphs {
         Builtin.GADGETS -> gadget
         Builtin.RENAME -> notes
         Builtin.MSGBOX -> msgInfo
+        Builtin.NOTIFDETAIL -> bell
         Builtin.APPPROPS -> gear
         Builtin.TASKMGR -> taskmgr
         Builtin.SHUTDOWN -> power

@@ -33,6 +33,7 @@ enum class Builtin(val id: String, val label: String, val w: Float, val h: Float
     GADGETS("gadgets", "Add Widget", 340f, 480f),
     RENAME("rename", "Rename", 300f, 190f, dialog = true),
     MSGBOX("msgbox", "Message", 320f, 200f, dialog = true),
+    NOTIFDETAIL("notifdetail", "Notification", 330f, 420f),
     APPPROPS("appprops", "Properties", 340f, 470f),
     TASKMGR("taskmgr", "Task Manager", 350f, 480f),
     SHUTDOWN("shutdown", "Shut Down", 280f, 220f, dialog = true);
@@ -286,6 +287,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
         Builtin.EXPLORER -> w.path?.let { explorerName(it) } ?: "My Phone"
         Builtin.RENAME -> if (w.arg?.startsWith("n:") == true) "New Folder" else "Rename"
         Builtin.MSGBOX -> dialogs[w.arg]?.title ?: "Message"
+        Builtin.NOTIFDETAIL -> NotifHub.find(w.arg)?.let { n -> repo.byPackage(n.pkg)?.label } ?: "Notification"
         Builtin.APPPROPS -> (repo.find(w.arg ?: "")?.label ?: "App") + " Properties"
         Builtin.NOTEPAD -> (if (noteDirty) "*" else "") + (noteName ?: "Untitled") + " - Notepad"
         else -> w.kind.label

@@ -81,6 +81,7 @@ fun WindowContent(s: LauncherState, w: Win) {
         Builtin.GADGETS -> GadgetPicker(s, w)
         Builtin.RENAME -> RenameDialog(s, w)
         Builtin.MSGBOX -> MsgBox(s, w)
+        Builtin.NOTIFDETAIL -> NotifDetail(s, w)
         Builtin.APPPROPS -> AppProps(s, w)
         Builtin.TASKMGR -> TaskManager(s, w)
         Builtin.SHUTDOWN -> ShutDown(s, w)
@@ -645,54 +646,100 @@ private fun Notifications(s: LauncherState, w: Win) {
 @Composable
 private fun NotifCard(s: LauncherState, n: TrayNotif, app: AppInfo?, live: Boolean) {
     val k = s.skin
-    val ctx = LocalContext.current
-    var replying by remember(n.key) { mutableStateOf<NotifAction?>(null) }
-    var reply by remember(n.key) { mutableStateOf("") }
     var expanded by remember(n.key) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().field(k).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pressable(Modifier.weight(1f), onClick = { NotifHub.open(n) }, onLongClick = { expanded = !expanded }) {
+            // Tap: details window. Long-press: expand in place.
+            Pressable(Modifier.weight(1f), onClick = { s.open(Builtin.NOTIFDETAIL, arg = n.key) }, onLongClick = { expanded = !expanded }) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     if (n.title.isNotBlank()) T(n.title, bold = true, maxLines = 2)
                     val body = if (expanded && n.bigText.isNotBlank()) n.bigText else n.text.ifBlank { n.bigText }
                     if (body.isNotBlank()) T(body, maxLines = if (expanded) 30 else 3, size = 13.sp)
-                    if (!expanded && n.bigText.isNotBlank()) T("Long-press for more", color = Pal.muted(k), size = 11.sp)
                 }
             }
             if (live && n.clearable) SmallButton(k, "✕") { NotifHub.dismiss(n.key) }
         }
         n.picture?.let { pic ->
-            Image(pic, null, Modifier.fillMaxWidth().heightIn(max = 180.dp).border(1.dp, Pal.edge(k)), contentScale = ContentScale.Fit)
+            Image(pic, null, Modifier.fillMaxWidth().heightIn(max = 140.dp).border(1.dp, Pal.edge(k)), contentScale = ContentScale.Fit)
         }
-        n.progress?.let { p ->
-            if (p < 0f) T("Working…", color = Pal.muted(k), size = 12.sp) else UsageBar(k, p.coerceIn(0f, 1f))
+        n.progress?.let { p -> if (p < 0f) T("Working…", color = Pal.muted(k), size = 12.sp) else UsageBar(k, p.coerceIn(0f, 1f)) }
+        if (live) NotifActions(s, n)
+        T(notifMeta(app, n), color = Pal.muted(k), size = 11.sp, maxLines = 1)
+    }
+}
+
+private fun notifMeta(app: AppInfo?, n: TrayNotif) = listOfNotNull(
+    app?.label ?: n.pkg, n.subText.ifBlank { null },
+    DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(n.time)), if (n.ongoing) "ongoing" else null,
+).joinToString(" · ")
+
+/** The notification's own buttons, with an inline reply box for Reply-style actions. */
+@Composable
+private fun NotifActions(s: LauncherState, n: TrayNotif, onDone: () -> Unit = {}) {
+    val k = s.skin
+    val ctx = LocalContext.current
+    var replying by remember(n.key) { mutableStateOf<NotifAction?>(null) }
+    var reply by remember(n.key) { mutableStateOf("") }
+    fun send(a: NotifAction) { if (reply.isNotBlank() && NotifHub.reply(ctx, a, reply)) { reply = ""; replying = null; onDone() } }
+    if (n.actions.isNotEmpty()) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            n.actions.forEach { a -> SmallButton(k, a.title) { if (a.input != null) replying = a else { NotifHub.act(a); onDone() } } }
         }
-        if (live && n.actions.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                n.actions.forEach { a ->
-                    SmallButton(k, a.title) { if (a.input != null) replying = a else NotifHub.act(a) }
-                }
+    }
+    replying?.let { a ->
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            BasicTextField(
+                value = reply, onValueChange = { reply = it },
+                modifier = Modifier.weight(1f).heightIn(min = 34.dp).field(k).padding(horizontal = 6.dp, vertical = 8.dp),
+                textStyle = TextStyle(fontSize = 14.sp, color = Color.Black),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { send(a) }),
+            )
+            SkinButton(k, "Send") { send(a) }
+        }
+    }
+}
+
+/** A notification opened in its own window: everything it carries, its buttons, and Open / Dismiss. */
+@Composable
+private fun NotifDetail(s: LauncherState, w: Win) {
+    val k = s.skin
+    val n = NotifHub.find(w.arg)
+    if (n == null) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { T("This notification is gone.", color = Pal.muted(k)) }; return }
+    val live = NotifHub.items.any { it.key == n.key }
+    val app = s.repo.byPackage(n.pkg)
+    Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (app != null) Image(app.icon, null, Modifier.size(36.dp)) else Image(Glyphs.bell, null, Modifier.size(36.dp))
+            Column(Modifier.weight(1f)) {
+                T(app?.label ?: n.pkg, bold = true, maxLines = 1)
+                T(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(n.time)) +
+                    (if (n.subText.isNotBlank()) " · ${n.subText}" else "") + if (!live) " · dismissed" else "",
+                    color = Pal.muted(k), size = 12.sp, maxLines = 2)
             }
         }
-        replying?.let { a ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                BasicTextField(
-                    value = reply, onValueChange = { reply = it },
-                    modifier = Modifier.weight(1f).heightIn(min = 34.dp).field(k).padding(horizontal = 6.dp, vertical = 8.dp),
-                    textStyle = TextStyle(fontSize = 14.sp, color = Color.Black),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = {
-                        if (reply.isNotBlank() && NotifHub.reply(ctx, a, reply)) { reply = ""; replying = null }
-                    }),
-                )
-                SkinButton(k, "Send") { if (reply.isNotBlank() && NotifHub.reply(ctx, a, reply)) { reply = ""; replying = null } }
+        Column(
+            Modifier.fillMaxWidth().weight(1f).field(k).padding(10.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (n.title.isNotBlank()) T(n.title, bold = true, size = 15.sp)
+            val body = n.bigText.ifBlank { n.text }
+            if (body.isNotBlank()) T(body, size = 14.sp)
+            n.picture?.let { Image(it, null, Modifier.fillMaxWidth().border(1.dp, Pal.edge(k)), contentScale = ContentScale.FillWidth) }
+            n.progress?.let { p ->
+                if (p < 0f) T("Working…", color = Pal.muted(k), size = 12.sp)
+                else { UsageBar(k, p.coerceIn(0f, 1f)); T("${(p * 100).toInt()}%", color = Pal.muted(k), size = 12.sp) }
             }
         }
-        val meta = listOfNotNull(
-            app?.label ?: n.pkg, n.subText.ifBlank { null },
-            DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(n.time)), if (n.ongoing) "ongoing" else null,
-        ).joinToString(" · ")
-        T(meta, color = Pal.muted(k), size = 11.sp, maxLines = 1)
+        if (live) NotifActions(s, n)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
+            SkinButton(k, "Open app", enabled = n.intent != null || app != null) {
+                if (n.intent != null) NotifHub.open(n) else app?.let { s.launch(it.key) }
+                s.close(w)
+            }
+            if (live && n.clearable) SkinButton(k, "Dismiss") { NotifHub.dismiss(n.key); s.close(w) }
+            SkinButton(k, "Close") { s.close(w) }
+        }
     }
 }
 

@@ -49,6 +49,9 @@ object NotifHub {
         runCatching { service?.cancelNotification(key) }
     }
 
+    /** A current notification by key, else the newest matching one from history. */
+    fun find(key: String?): TrayNotif? = items.firstOrNull { it.key == key } ?: history.firstOrNull { it.key == key }
+
     fun dismissApp(pkg: String) = items.filter { it.pkg == pkg && it.clearable }.forEach { dismiss(it.key) }
 
     fun clearAll() {
