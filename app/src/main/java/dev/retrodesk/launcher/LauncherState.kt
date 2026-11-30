@@ -37,6 +37,7 @@ enum class Builtin(val id: String, val label: String, val w: Float, val h: Float
     MEDIA("media", "Media Player", 350f, 520f),
     NOTIFDETAIL("notifdetail", "Notification", 330f, 420f),
     APPPROPS("appprops", "Properties", 340f, 470f),
+    APPWIN("appwin", "App", 340f, 540f),
     TASKMGR("taskmgr", "Task Manager", 350f, 480f),
     SHUTDOWN("shutdown", "Shut Down", 280f, 220f, dialog = true);
 
@@ -92,7 +93,19 @@ class DialogSpec(
 class Tip(val text: String, val x: Float, val y: Float, val below: Boolean = false) { val id = System.nanoTime() }
 
 /** A menu row; label "-" draws a separator. x/y are root pixels. */
-class MenuItem(val label: String, val bold: Boolean = false, val enabled: Boolean = true, val action: () -> Unit = {})
+/**
+ * One menu row. "-" is a separator. [checked] draws a check (or a dot when [radio]) in the gutter;
+ * [sub] makes it open a cascading submenu instead of running [action].
+ */
+class MenuItem(
+    val label: String,
+    val bold: Boolean = false,
+    val enabled: Boolean = true,
+    val checked: Boolean? = null,
+    val radio: Boolean = false,
+    val sub: List<MenuItem>? = null,
+    val action: () -> Unit = {},
+)
 class MenuSpec(val x: Float, val y: Float, val items: List<MenuItem>)
 
 /** "system" shows the phone's own Android wallpaper (including live wallpapers) behind the desktop. */
@@ -101,14 +114,18 @@ const val SYSTEM_WALL = "system"
 val WALLS = listOf("default" to "Theme default", SYSTEM_WALL to "Phone wallpaper", "teal" to "Teal", "navy" to "Navy", "plum" to "Plum", "slate" to "Slate", "forest" to "Forest")
 
 class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Prefs) {
-    var skin by mutableStateOf(prefs.skin)
+    /** Drawing style of the current theme; the palette itself is [Theme.current]. */
+    val skin: SkinKind get() = Theme.current.style
     var wall by mutableStateOf(prefs.wall)
     var iconLarge by mutableStateOf(prefs.iconLarge)
     var tapDouble by mutableStateOf(prefs.tapDouble)
     var seconds by mutableStateOf(prefs.seconds)
     var trayIcons by mutableStateOf(prefs.trayIcons)
     var topBar by mutableStateOf(prefs.topBar)
-    var appWindows by mutableStateOf(prefs.appWindows)
+    var widgetSnap by mutableStateOf(prefs.widgetSnap)
+    var appWinMode by mutableIntStateOf(prefs.appWinMode)
+    /** Virtual display behind each RetroDesk app window, by window id. Kept while minimized. */
+    val appDisplays = HashMap<Int, Int>()
     /** Refreshed on resume: whether freeform windows work, and whether usage access is granted. */
     var freeformOk by mutableStateOf(false)
     var usageOk by mutableStateOf(false)
@@ -178,9 +195,32 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
 
     // ---------- settings ----------
     fun saveSettings() {
-        prefs.skin = skin; prefs.wall = wall; prefs.iconLarge = iconLarge
-        prefs.tapDouble = tapDouble; prefs.seconds = seconds; prefs.trayIcons = trayIcons; prefs.pixelIcons = pixelIcons; prefs.quiet = quiet; prefs.topBar = topBar; prefs.appWindows = appWindows
+        prefs.wall = wall; prefs.iconLarge = iconLarge
+        prefs.tapDouble = tapDouble; prefs.seconds = seconds; prefs.trayIcons = trayIcons; prefs.pixelIcons = pixelIcons; prefs.quiet = quiet; prefs.topBar = topBar; prefs.widgetSnap = widgetSnap; prefs.appWinMode = appWinMode
     }
+    /** Applies and saves the three theme settings; every window, menu and dialog redraws at once. */
+    fun setTheme(id: String = Theme.themeId, dark: Boolean = Theme.dark, colour: String = Theme.colourId) {
+        Theme.apply(id, dark, colour)
+        prefs.theme = Theme.themeId; prefs.darkMode = Theme.dark; prefs.colour = Theme.colourId
+    }
+
+    val themeFiles get() = prefs.themeFiles
+
+    /** Installs a theme file. Returns null on success or the problem, changing nothing on error. */
+    fun installThemeFile(json: String): String? {
+        ThemeFile.load(json)?.let { return it }
+        prefs.themeFiles = prefs.themeFiles + json
+        Theme.refresh()
+        return null
+    }
+
+    /** Removes every installed theme file and falls back to a built-in theme if needed. */
+    fun clearThemeFiles() {
+        prefs.themeFiles = emptyList()
+        Themes.reset()
+        setTheme(Theme.themeId, Theme.dark, Theme.colourId)
+    }
+
     fun saveNotes(v: String) {
         if (v == notes) return
         notes = v
@@ -301,6 +341,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
         Builtin.MSGBOX -> dialogs[w.arg]?.title ?: "Message"
         Builtin.NOTIFDETAIL -> NotifHub.find(w.arg)?.let { n -> repo.byPackage(n.pkg)?.label } ?: "Notification"
         Builtin.APPPROPS -> (repo.find(w.arg ?: "")?.label ?: "App") + " Properties"
+        Builtin.APPWIN -> repo.find(w.arg ?: "")?.label ?: "App"
         Builtin.IMAGES -> (w.path?.let { java.io.File(it).name + " - " } ?: "") + "Image Viewer"
         Builtin.NOTEPAD -> (if (noteDirty) "*" else "") + (noteName ?: "Untitled") + " - Notepad"
         else -> w.kind.label
@@ -421,8 +462,52 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     fun placeWidget(id: Int, wDp: Float, hDp: Float) {
         val w = wDp.coerceIn(120f, max(120f, deskW - 16f)); val h = hDp.coerceIn(60f, max(60f, deskH - 16f))
         val n = widgets.size % 4
-        widgets.add(WidgetItem(id, max(4f, (deskW - w) / 2 + n * 10f), 16f + n * 16f, w, h))
+        val item = WidgetItem(id, max(4f, (deskW - w) / 2 + n * 10f), 16f + n * 16f, w, h)
+        widgets.add(if (widgetSnap) snapped(item) else item)
         prefs.widgets = widgets.toList()
+    }
+
+    // Widget grid: the desktop icon cells, with a small gap so neighbours don't touch.
+    val cellW get() = if (cols > 0 && deskW > 0f) deskW / cols else 80f
+    private val GAP = 4f
+
+    /** Where [it] lands on the icon grid: corners on cell lines, size in whole cells. */
+    fun snapped(it: WidgetItem): WidgetItem {
+        val cw = cellW; val ch = cellH
+        val cx = max(1, kotlin.math.round((it.w + 2 * GAP) / cw).toInt()).coerceAtMost(cols)
+        val cy = max(1, kotlin.math.round((it.h + 2 * GAP) / ch).toInt()).coerceAtMost(max(1, rows))
+        val w = cx * cw - 2 * GAP; val h = cy * ch - 2 * GAP
+        val c = kotlin.math.round(it.x / cw).toInt().coerceIn(0, max(0, cols - cx))
+        val r = kotlin.math.round(it.y / ch).toInt().coerceIn(0, max(0, rows - cy))
+        return it.copy(x = c * cw + GAP, y = r * ch + GAP, w = w, h = h)
+    }
+
+    /** Size of [it] in grid cells, for menus and the picker. */
+    fun cellsFor(wDp: Float, hDp: Float): Pair<Int, Int> =
+        max(1, kotlin.math.ceil((wDp + 2 * GAP) / cellW).toInt()) to max(1, kotlin.math.ceil((hDp + 2 * GAP) / cellH).toInt())
+
+    /** Drop or resize finished: line up with the grid if snapping is on, then save. */
+    fun settleWidget(id: Int) {
+        if (widgetSnap) { val i = widgets.indexOfFirst { it.id == id }; if (i >= 0) widgets[i] = snapped(widgets[i]) }
+        saveWidgets()
+    }
+
+    /** Draws this widget above the others. */
+    fun widgetToFront(id: Int) {
+        val i = widgets.indexOfFirst { it.id == id }
+        if (i in 0 until widgets.lastIndex) { val w = widgets.removeAt(i); widgets.add(w); saveWidgets() }
+    }
+
+    /** Resizes to [cx] × [cy] cells, keeping the top-left corner. */
+    fun resizeWidgetCells(id: Int, cx: Int, cy: Int) {
+        updateWidget(id) { it.copy(w = cx * cellW - 2 * GAP, h = cy * cellH - 2 * GAP) }
+        settleWidget(id)
+    }
+
+    /** Lines every widget up with the grid at once. */
+    fun snapAllWidgets() {
+        for (i in widgets.indices) widgets[i] = snapped(widgets[i])
+        saveWidgets()
     }
 
     fun updateWidget(id: Int, change: (WidgetItem) -> WidgetItem) {
@@ -430,7 +515,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
         val c = change(widgets[i])
         widgets[i] = c.copy(
             x = c.x.coerceIn(-c.w + 60f, max(0f, deskW - 60f)), y = c.y.coerceIn(0f, max(0f, deskH - 30f)),
-            w = c.w.coerceIn(100f, max(100f, deskW)), h = c.h.coerceIn(50f, max(50f, deskH)),
+            w = c.w.coerceIn(60f, max(60f, deskW)), h = c.h.coerceIn(40f, max(40f, deskH)),
         )
     }
 
@@ -504,11 +589,21 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
         when {
             b != null -> open(b)
             f != null -> open(Builtin.FOLDER, arg = f.id)
-            else -> repo.find(key)?.let { a -> if (appWindows && freeformOk) launchWindowed(a) else repo.launch(a) }
+            else -> repo.find(key)?.let { a -> launchApp(a) }
         }
     }
 
     // ---------- Android apps in windows ----------
+    /** Opens an app the way Control Panel says; falls back to full screen when windows aren't available. */
+    fun launchApp(a: AppInfo) {
+        when {
+            appWinMode == 1 && ShizukuBridge.status in setOf(ShizukuBridge.Status.READY, ShizukuBridge.Status.CONNECTING, ShizukuBridge.Status.NO_PERMISSION) ->
+                open(Builtin.APPWIN, arg = a.key)
+            appWinMode == 2 && freeformOk -> launchWindowed(a)
+            else -> repo.launch(a)
+        }
+    }
+
     /** Opens (or brings forward) an app in a floating window, cascaded below the top bar. */
     fun launchWindowed(a: AppInfo) {
         val pkg = a.component.packageName
@@ -648,6 +743,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     }
     fun close(w: Win) {
         windows.remove(w); taskRects.remove(w.id)
+        if (w.kind == Builtin.APPWIN) appDisplays.remove(w.id)?.let { id -> runCatching { ShizukuBridge.service?.release(id) } }
         if (w.kind == Builtin.MSGBOX) dialogs.remove(w.arg)
     }
 
@@ -688,6 +784,9 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
             mediaFlyout -> mediaFlyout = false
             startOpen -> startOpen = false
             standby -> standby = false
+            // Back inside an app window goes to the app, like the phone's own Back.
+            focused?.kind == Builtin.APPWIN && appDisplays[focused!!.id] != null ->
+                runCatching { ShizukuBridge.service?.key(appDisplays[focused!!.id]!!, android.view.KeyEvent.KEYCODE_BACK) }
             focused != null -> close(focused!!)
         }
     }

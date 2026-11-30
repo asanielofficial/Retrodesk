@@ -28,10 +28,15 @@ class MainActivity : ComponentActivity() {
         hideSystemBars()
 
         prefs = Prefs(this)
+        // Theme files first, then the three settings, all before the first frame.
+        Themes.reset()
+        prefs.themeFiles.forEach { ThemeFile.load(it) }
+        Theme.apply(prefs.theme, prefs.darkMode, prefs.colour)
         repo = AppRepo(this, lifecycleScope)
         state = LauncherState(this, repo, prefs)
         state.widgetCtl = WidgetController(this, state)
         repo.start()
+        ShizukuBridge.init(this)
 
         // A launcher never exits on Back; it closes the topmost menu or window instead.
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -42,6 +47,18 @@ class MainActivity : ComponentActivity() {
             // First run: seed the desktop and Start menu once the app list has loaded.
             LaunchedEffect(repo.apps) {
                 if (prefs.firstRun && repo.apps.isNotEmpty()) state.seedDefaults()
+            }
+            // Show what went wrong if the last run crashed, with a way to copy it.
+            LaunchedEffect(Unit) {
+                kotlinx.coroutines.delay(900)
+                RetroApp.takeCrash(this@MainActivity)?.let { report ->
+                    state.msgBox(DialogSpec(
+                        "RetroDesk crashed last time", MsgIcon.ERROR,
+                        report.take(900) + if (report.length > 900) "\n…" else "",
+                        listOf("Copy" to { state.copyText(report) }, "OK" to {}),
+                        width = 340f,
+                    ))
+                }
             }
             LauncherScreen(state)
         }
@@ -64,6 +81,7 @@ class MainActivity : ComponentActivity() {
         state.filesChanged()
         state.freeformOk = Freeform.supported(this)
         state.usageOk = hasUsageAccess(this)
+        ShizukuBridge.refresh()
         state.refreshAndroidWins()
     }
 

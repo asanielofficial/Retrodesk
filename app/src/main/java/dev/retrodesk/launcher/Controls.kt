@@ -53,7 +53,7 @@ val UiFont = FontFamily.SansSerif
 fun T(
     text: String,
     modifier: Modifier = Modifier,
-    color: Color = Color.Black,
+    color: Color = Pal.text,
     size: TextUnit = 14.sp,
     bold: Boolean = false,
     maxLines: Int = Int.MAX_VALUE,
@@ -97,29 +97,14 @@ fun Pressable(
     ) { content(pressed && enabled) }
 }
 
-fun Modifier.skinButton(k: SkinKind, pressed: Boolean): Modifier = when (k) {
-    SkinKind.CLASSIC -> bevel(sunken = pressed)
-    SkinKind.LUNA -> {
-        val sh = RoundedCornerShape(3.dp)
-        background(
-            if (pressed) Brush.verticalGradient(listOf(Color(0xFFE5E4DE), Color(0xFFF2F1EE)))
-            else Brush.verticalGradient(listOf(Color.White, Color(0xFFECEBE6), Color(0xFFD6D0C5))), sh,
-        ).border(1.dp, Color(0xFF003C74), sh)
-    }
-    SkinKind.AERO -> {
-        val sh = RoundedCornerShape(3.dp)
-        background(
-            if (pressed) Brush.verticalGradient(0f to Color(0xFFE5F4FC), 0.5f to Color(0xFFC4E5F6), 1f to Color(0xFF98D1EF))
-            else Brush.verticalGradient(0f to Color(0xFFF2F2F2), 0.5f to Color(0xFFDDDDDD), 1f to Color(0xFFCFCFCF)), sh,
-        ).border(1.dp, if (pressed) Color(0xFF2C628B) else Color(0xFF707070), sh)
-    }
-}
+/** Raised surface per THEMING.md section 4 (see [raised]). */
+fun Modifier.skinButton(k: SkinKind, pressed: Boolean): Modifier = raised(k, pressed)
 
 @Composable
 fun SkinButton(k: SkinKind, text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     Pressable(modifier.defaultMinSize(72.dp, 36.dp), enabled = enabled, onClick = onClick) { p ->
         Box(Modifier.skinButton(k, p).defaultMinSize(72.dp, 36.dp).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-            T(text, color = if (enabled) Color.Black else Color(0xFF8A8A8A), maxLines = 1, softWrap = false)
+            T(text, color = if (enabled) Pal.text else Pal.disabled, maxLines = 1, softWrap = false)
         }
     }
 }
@@ -138,16 +123,15 @@ fun SmallButton(k: SkinKind, text: String, onClick: () -> Unit) {
 /** Radio button and checkbox drawn per skin. */
 @Composable
 fun Choice(k: SkinKind, label: String, checked: Boolean, radio: Boolean, onClick: () -> Unit) {
-    val mark = when (k) { SkinKind.CLASSIC -> Color.Black; SkinKind.LUNA -> Color(0xFF21A121); SkinKind.AERO -> Color(0xFF1C5FA8) }
+    val mark = Pal.mark
     Row(
         Modifier.fillMaxWidth().defaultMinSize(minHeight = 40.dp).clickable(remember { MutableInteractionSource() }, null, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         val box = Modifier.size(18.dp)
         val shaped = when {
-            k == SkinKind.CLASSIC && !radio -> box.bevel(sunken = true, fill = Color.White)
-            radio -> box.background(Color.White, CircleShape).border(1.dp, if (k == SkinKind.CLASSIC) Pal.shadow else Color(0xFF1C5180), CircleShape)
-            else -> box.background(Color.White).border(1.dp, if (k == SkinKind.LUNA) Color(0xFF1C5180) else Color(0xFF8E8F8F))
+            radio -> box.background(Pal.window, CircleShape).border(1.dp, Pal.radioRing, CircleShape)
+            else -> box.sunken(k, Pal.window)
         }
         Canvas(shaped) {
             if (!checked) return@Canvas
@@ -165,18 +149,18 @@ fun Choice(k: SkinKind, label: String, checked: Boolean, radio: Boolean, onClick
 /** Fieldset with a legend sitting on the top edge. */
 @Composable
 fun Group(k: SkinKind, legend: String, content: @Composable ColumnScope.() -> Unit) {
-    val bg = Pal.body(k).let { if (k == SkinKind.CLASSIC) it else Color(0xFFFCFCFE) }
+    val bg = Pal.face
     Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 6.dp)) {
         Column(
             Modifier.fillMaxWidth()
-                .border(1.dp, if (k == SkinKind.CLASSIC) Pal.shadow else Color(0xFFD0D0BF), RoundedCornerShape(if (k == SkinKind.CLASSIC) 0.dp else 4.dp))
+                .border(1.dp, Pal.groupLine, RoundedCornerShape(if (k == SkinKind.CLASSIC) 0.dp else 4.dp))
                 .padding(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 6.dp),
             content = content,
         )
         T(
             legend,
             Modifier.offset(x = 8.dp, y = (-8).dp).background(bg).padding(horizontal = 4.dp),
-            color = when (k) { SkinKind.CLASSIC -> Color.Black; SkinKind.LUNA -> Color(0xFF0046D5); SkinKind.AERO -> Color(0xFF1E3287) },
+            color = Pal.legend,
             size = 13.sp,
         )
     }
@@ -192,12 +176,12 @@ fun Tabs(k: SkinKind, labels: List<String>, current: Int, onPick: (Int) -> Unit)
         labels.forEachIndexed { i, l ->
             val on = i == current
             val sh = RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)
-            val m = Modifier.offset(y = if (on) 1.dp else 0.dp).defaultMinSize(minHeight = if (on) 38.dp else 34.dp)
+            // Front tab in face, back tabs in light and 3 lower; luna and aero add a stripe on the front tab.
+            val m = Modifier.offset(y = if (on) 0.dp else 3.dp).defaultMinSize(minHeight = if (on) 38.dp else 35.dp)
             val styled = when (k) {
-                SkinKind.CLASSIC -> m.bevel()
-                SkinKind.LUNA -> m.background(if (on) Color(0xFFFCFCFE) else Color(0xFFF0EEE6), sh).border(1.dp, Color(0xFF919B9C), sh)
-                    .then(if (on) Modifier.drawTopLine(Color(0xFFE68B2C)) else Modifier)
-                SkinKind.AERO -> m.background(if (on) Color.White else Color(0xFFE8E8E8), sh).border(1.dp, Color(0xFF898C95), sh)
+                SkinKind.CLASSIC -> m.bevel(fill = if (on) Pal.tabFront else Pal.tabBack)
+                else -> m.background(if (on) Pal.tabFront else Pal.tabBack, sh).border(1.dp, Pal.outline, sh)
+                    .then(if (on) Modifier.drawTopLine(Pal.tabStripe) else Modifier)
             }
             Box(styled.clickable { onPick(i) }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { T(l, maxLines = 1) }
         }
@@ -205,7 +189,7 @@ fun Tabs(k: SkinKind, labels: List<String>, current: Int, onPick: (Int) -> Unit)
 }
 
 private fun Modifier.drawTopLine(c: Color) = drawWithContent {
-    drawContent(); drawRect(c, Offset.Zero, Size(size.width, 3.dp.toPx()))
+    drawContent(); drawRect(c, Offset.Zero, Size(size.width, 2.dp.toPx()))
 }
 
 /** Caption button glyphs. */
@@ -230,20 +214,16 @@ fun CapGlyph(cap: Cap, color: Color, size: Dp = 10.dp) {
     }
 }
 
-/** Horizontal usage bar (storage). */
+/** Progress bar: sunken face trough with selection blocks 8 wide, 2 apart, inset 3. */
 @Composable
 fun UsageBar(k: SkinKind, fraction: Float, modifier: Modifier = Modifier) {
-    val base = when (k) {
-        SkinKind.CLASSIC -> modifier.bevel(true, Color.White).padding(2.dp)
-        SkinKind.LUNA -> modifier.background(Color.White).border(1.dp, Color(0xFF7F9DB9)).padding(1.dp)
-        SkinKind.AERO -> modifier.background(Color(0xFFE6E6E6), RoundedCornerShape(2.dp)).border(1.dp, Color(0xFFBCBCBC), RoundedCornerShape(2.dp)).padding(1.dp)
-    }
-    val fill = when (k) {
-        SkinKind.CLASSIC -> Brush.horizontalGradient(listOf(Pal.navy, Pal.navy))
-        SkinKind.LUNA -> Brush.verticalGradient(listOf(Color(0xFF6AA6F2), Color(0xFF2A6FD6)))
-        SkinKind.AERO -> Brush.verticalGradient(listOf(Color(0xFF5FBDF0), Color(0xFF2681C5)))
-    }
-    Canvas(base.fillMaxWidth().height(14.dp)) {
-        drawRect(fill, Offset.Zero, Size(size.width * fraction.coerceIn(0f, 1f), size.height))
+    Canvas(modifier.fillMaxWidth().height(16.dp).sunken(k, Pal.face, if (k == SkinKind.CLASSIC) 0.dp else 2.dp)) {
+        val inset = 3.dp.toPx(); val bw = 8.dp.toPx(); val gap = 2.dp.toPx()
+        val end = inset + (size.width - 2 * inset) * fraction.coerceIn(0f, 1f)
+        var x = inset
+        while (x < end) {
+            drawRect(Pal.selection, Offset(x, inset), Size(minOf(bw, end - x), size.height - 2 * inset))
+            x += bw + gap
+        }
     }
 }

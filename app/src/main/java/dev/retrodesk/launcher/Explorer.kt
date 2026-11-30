@@ -202,8 +202,21 @@ fun Explorer(s: LauncherState, w: Win) {
         when {
             isImage(f) -> s.viewImage(f.path)
             isAudio(f) -> s.playFile(f)
+            isThemeFile(f) -> installTheme(f)
             else -> openWith(f)
         }
+    }
+    /** Theme files (THEMING.md section 7): validated as a whole, then added to Control Panel → Theme. */
+    fun installTheme(f: File) {
+        val text = runCatching { f.readText() }.getOrNull()
+        val err = if (text == null) "Can't read ${f.name}." else s.installThemeFile(text)
+        s.msgBox(
+            if (err == null) DialogSpec(
+                "Theme installed", MsgIcon.INFO, "Themes from ${f.name} are now in Control Panel → Theme.",
+                listOf("Open Control Panel" to { s.open(Builtin.DISPLAY, tab = 0) }, "OK" to {}),
+            )
+            else DialogSpec("Theme file", MsgIcon.ERROR, "${f.name} wasn't installed. Nothing changed.\n\n$err"),
+        )
     }
     fun share(f: File) {
         runCatching {
@@ -249,6 +262,7 @@ fun Explorer(s: LauncherState, w: Win) {
         return buildList {
             if (!many) {
                 add(MenuItem("Open", bold = true) { if (e.dir) go(e.file.path) else openFile(e.file) })
+                if (!e.dir && isThemeFile(e.file)) add(MenuItem("Install theme") { installTheme(e.file) })
                 if (!e.dir && isText(e.file)) add(MenuItem("Edit in Notepad") { editInNotepad(e.file) })
                 if (!e.dir && (isImage(e.file) || isAudio(e.file))) add(MenuItem("Open with…") { openWith(e.file) })
                 if (!e.dir) add(MenuItem("Send to…") { share(e.file) })
@@ -363,11 +377,11 @@ fun Explorer(s: LauncherState, w: Win) {
         }
 
         if (w.selected.isNotEmpty()) Row(
-            Modifier.fillMaxWidth().background(Pal.sel(k)).padding(horizontal = 8.dp, vertical = 2.dp),
+            Modifier.fillMaxWidth().background(Pal.selection).padding(horizontal = 8.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            T("${w.selected.size} selected · long-press for actions", Modifier.weight(1f), color = Color.White, size = 13.sp, maxLines = 1)
-            Pressable(onClick = { w.selected.clear() }) { Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) { T("✕", color = Color.White) } }
+            T("${w.selected.size} selected · long-press for actions", Modifier.weight(1f), color = Pal.selectionText, size = 13.sp, maxLines = 1)
+            Pressable(onClick = { w.selected.clear() }) { Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) { T("✕", color = Pal.selectionText) } }
         }
         Box(Modifier.fillMaxWidth().weight(1f).padding(4.dp).field(k)) {
             when {
@@ -382,8 +396,8 @@ fun Explorer(s: LauncherState, w: Win) {
                 w.path == null -> DriveList(s) { go(it) }
                 else -> {
                     val list = entries
-                    if (list == null) T("Loading…", Modifier.padding(10.dp), color = Pal.muted(k))
-                    else if (list.isEmpty()) T("This folder is empty.", Modifier.padding(10.dp), color = Pal.muted(k))
+                    if (list == null) T("Loading…", Modifier.padding(10.dp), color = Pal.muted)
+                    else if (list.isEmpty()) T("This folder is empty.", Modifier.padding(10.dp), color = Pal.muted)
                     else LazyColumn(Modifier.fillMaxSize()) {
                         items(list, key = { it.file.path }) { e ->
                             val picked = e.file.path in w.selected
@@ -414,7 +428,7 @@ fun Explorer(s: LauncherState, w: Win) {
                 "${l.size} object(s)" + if (bytes > 0) "  ·  ${Files.size(bytes)}" else ""
             } ?: ""
         }
-        T(status, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp), size = 12.sp, color = Pal.muted(k), maxLines = 1)
+        T(status, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp), size = 12.sp, color = Pal.muted, maxLines = 1)
     }
 }
 
@@ -440,7 +454,7 @@ private fun DriveList(s: LauncherState, go: (String) -> Unit) {
     Column(Modifier.fillMaxSize().padding(4.dp)) {
         PlainRow(s, Glyphs.drive, "Internal storage (C:)", Files.size(root.freeSpace) + " free") { go(root.path) }
         if (sd != null) PlainRow(s, Glyphs.sd, "SD card (D:)", Files.size(File(sd).freeSpace) + " free") { go(sd) }
-        Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(Color(0x22000000)))
+        Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(Pal.divider))
         PLACES.forEach { (dir, label) ->
             val f = File(root, dir)
             if (f.exists()) PlainRow(s, Glyphs.folder, label, null) { go(f.path) }
@@ -452,12 +466,12 @@ private fun DriveList(s: LauncherState, go: (String) -> Unit) {
 private fun PlainRow(s: LauncherState, icon: ImageVector, name: String, detail: String?, onClick: () -> Unit) {
     Pressable(Modifier.fillMaxWidth(), onClick = onClick) { p ->
         Row(
-            Modifier.fillMaxWidth().then(if (p) Modifier.background(Pal.sel(s.skin)) else Modifier).height(46.dp).padding(horizontal = 8.dp),
+            Modifier.fillMaxWidth().then(if (p) Modifier.background(Pal.selection) else Modifier).height(46.dp).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Image(icon, null, Modifier.size(30.dp))
-            T(name, Modifier.weight(1f), color = if (p) Color.White else Color.Black, maxLines = 1)
-            detail?.let { T(it, color = if (p) Color.White else Pal.muted(s.skin), size = 12.sp, maxLines = 1) }
+            T(name, Modifier.weight(1f), color = if (p) Pal.selectionText else Pal.text, maxLines = 1)
+            detail?.let { T(it, color = if (p) Pal.selectionText else Pal.muted, size = 12.sp, maxLines = 1) }
         }
     }
 }
@@ -477,7 +491,7 @@ private fun FileRow(s: LauncherState, e: Entry, picked: Boolean, onOpen: () -> U
         onClick = onOpen,
     ) { p ->
         Row(
-            Modifier.fillMaxWidth().then(if (p || picked) Modifier.background(Pal.sel(k)) else Modifier).height(44.dp).padding(horizontal = 8.dp),
+            Modifier.fillMaxWidth().then(if (p || picked) Modifier.background(Pal.selection) else Modifier).height(44.dp).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Image(
@@ -485,11 +499,11 @@ private fun FileRow(s: LauncherState, e: Entry, picked: Boolean, onOpen: () -> U
                 Modifier.size(26.dp), alpha = if (cut) 0.45f else 1f,
             )
             Column(Modifier.weight(1f)) {
-                T(e.file.name, color = if (p || picked) Color.White else Color.Black, maxLines = 1, size = 14.sp)
+                T(e.file.name, color = if (p || picked) Pal.selectionText else Pal.text, maxLines = 1, size = 14.sp)
                 T(
                     (if (e.dir) "File folder" else Files.size(e.size)) + "  ·  " +
                         DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(e.modified)),
-                    color = if (p || picked) Color(0xDDFFFFFF) else Pal.muted(k), size = 11.sp, maxLines = 1,
+                    color = if (p || picked) Pal.selectionMuted else Pal.muted, size = 11.sp, maxLines = 1,
                 )
             }
         }
@@ -505,3 +519,7 @@ private fun ToolButton(s: LauncherState, icon: ImageVector, label: String, enabl
         ) { Image(icon, label, Modifier.size(24.dp), alpha = if (enabled) 1f else 0.35f) }
     }
 }
+
+/** A small .json file shaped like themes.json. */
+private fun isThemeFile(f: File) = f.extension.equals("json", true) && f.length() < 256 * 1024 &&
+    runCatching { ThemeFile.looksLikeThemeFile(f.readText()) }.getOrDefault(false)

@@ -17,34 +17,682 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.sp
 
-/** Palette shared by all three skins. */
-object Pal {
-    val face = Color(0xFFC0C0C0)
-    val hi = Color.White
-    val light = Color(0xFFDFDFDF)
-    val shadow = Color(0xFF808080)
-    val dark = Color(0xFF0A0A0A)
-    val navy = Color(0xFF000080)
-    val navy2 = Color(0xFF1084D0)
-    val teal = Color(0xFF008080)
-    val lunaBody = Color(0xFFECE9D8)
-    val lunaBlue = Color(0xFF0058EE)
-    val lunaSel = Color(0xFF316AC5)
-    val aeroBody = Color(0xFFF0F0F0)
-    val aeroSel = Color(0xFF3399FF)
-    val tooltip = Color(0xFFFFFFE1)
+// ======================================================================================
+// The theme file. Every colour RetroDesk draws comes from here: the 17 tokens of the current
+// palette (THEMING.md section 2, values from themes.json), roles derived from them, and the few
+// fixed values the drawing recipes call for (section 4). Components read Pal.<token> only.
+// ======================================================================================
 
-    fun sel(k: SkinKind) = when (k) { SkinKind.CLASSIC -> navy; SkinKind.LUNA -> lunaSel; SkinKind.AERO -> aeroSel }
-    fun body(k: SkinKind) = when (k) { SkinKind.CLASSIC -> face; SkinKind.LUNA -> lunaBody; SkinKind.AERO -> aeroBody }
-    fun muted(k: SkinKind) = if (k == SkinKind.CLASSIC) Color(0xFF3A3A3A) else Color(0xFF555555)
-    fun edge(k: SkinKind) = when (k) { SkinKind.CLASSIC -> shadow; SkinKind.LUNA -> Color(0xFF919B9C); SkinKind.AERO -> Color(0xFF898C95) }
+/** One theme in one mode: an id, a name, a style ([SkinKind]) and the 17 tokens. */
+data class Palette(
+    val id: String,
+    val name: String,
+    val style: SkinKind,
+    val face: Color, val window: Color, val text: Color, val light: Color,
+    val shadow: Color, val dark: Color, val edge: Color, val border: Color,
+    val selection: Color, val selectionText: Color,
+    val title1: Color, val title2: Color, val titleText: Color,
+    val wave: Color, val buttonTop: Color, val buttonBottom: Color, val hover: Color,
+    // Optional tokens: when set they replace a fixed value from THEMING.md section 4.
+    val buttonOutline: Color? = null, val hoverTop: Color? = null, val hoverBottom: Color? = null,
+    val closeButton: Color? = null, val titleButton: Color? = null, val titleGlyph: Color? = null,
+    val tooltip: Color? = null, val tooltipText: Color? = null, val tooltipOutline: Color? = null,
+) {
+    /** Dark when the face's perceived brightness is under half (THEMING.md section 2). */
+    val isDark: Boolean
+        get() = kotlin.math.sqrt(0.241f * face.red * face.red + 0.691f * face.green * face.green + 0.068f * face.blue * face.blue) < 0.5f
+}
 
-    fun wallColor(w: String): Color? = when (w) {
-        "teal" -> teal; "navy" -> Color(0xFF0A246A); "plum" -> Color(0xFF5B2C6F)
-        "slate" -> Color(0xFF3B4A5A); "forest" -> Color(0xFF2D5A36); else -> null
+private fun c(hex: String) = Color(android.graphics.Color.parseColor(hex))
+
+/** Light palettes, from themes.json. */
+private val LIGHT = listOf(
+    Palette(
+        "classic", "Windows Classic", SkinKind.CLASSIC,
+        face = c("#c0c0c0"),
+        window = c("#ffffff"),
+        text = c("#000000"),
+        light = c("#dfdfdf"),
+        shadow = c("#808080"),
+        dark = c("#000000"),
+        edge = c("#ffffff"),
+        border = c("#808080"),
+        selection = c("#000080"),
+        selectionText = c("#ffffff"),
+        title1 = c("#000080"),
+        title2 = c("#1084d0"),
+        titleText = c("#ffffff"),
+        wave = c("#000080"),
+        buttonTop = c("#c0c0c0"),
+        buttonBottom = c("#c0c0c0"),
+        hover = c("#c0c0c0"),
+    ),
+    Palette(
+        "luna", "Luna (XP style)", SkinKind.LUNA,
+        face = c("#ece9d8"),
+        window = c("#ffffff"),
+        text = c("#000000"),
+        light = c("#f6f5ee"),
+        shadow = c("#aca899"),
+        dark = c("#716f64"),
+        edge = c("#ffffff"),
+        border = c("#7f9db9"),
+        selection = c("#316ac5"),
+        selectionText = c("#ffffff"),
+        title1 = c("#3a93ff"),
+        title2 = c("#0053e1"),
+        titleText = c("#ffffff"),
+        wave = c("#316ac5"),
+        buttonTop = c("#ffffff"),
+        buttonBottom = c("#e3e1d4"),
+        hover = c("#f8b331"),
+    ),
+    Palette(
+        "aero", "Aero (7 style)", SkinKind.AERO,
+        face = c("#f0f0f0"),
+        window = c("#ffffff"),
+        text = c("#000000"),
+        light = c("#e8e8e8"),
+        shadow = c("#c8c8c8"),
+        dark = c("#707070"),
+        edge = c("#ffffff"),
+        border = c("#abadb3"),
+        selection = c("#3399ff"),
+        selectionText = c("#ffffff"),
+        title1 = c("#d6e6f7"),
+        title2 = c("#a9c4e0"),
+        titleText = c("#000000"),
+        wave = c("#2b78c5"),
+        buttonTop = c("#f3f3f3"),
+        buttonBottom = c("#d2d2d2"),
+        hover = c("#3c7fb1"),
+    ),
+)
+
+/** Dark palettes, same order and ids as [LIGHT]. */
+private val DARK = listOf(
+    Palette(
+        "classic", "Windows Classic", SkinKind.CLASSIC,
+        face = c("#3c3c3c"),
+        window = c("#1e1e1e"),
+        text = c("#e4e4e4"),
+        light = c("#4a4a4a"),
+        shadow = c("#1a1a1a"),
+        dark = c("#000000"),
+        edge = c("#707070"),
+        border = c("#707070"),
+        selection = c("#2f62b5"),
+        selectionText = c("#ffffff"),
+        title1 = c("#101850"),
+        title2 = c("#2a5a8a"),
+        titleText = c("#ffffff"),
+        wave = c("#6fb3ff"),
+        buttonTop = c("#3c3c3c"),
+        buttonBottom = c("#3c3c3c"),
+        hover = c("#3c3c3c"),
+    ),
+    Palette(
+        "luna", "Luna (XP style)", SkinKind.LUNA,
+        face = c("#37352e"),
+        window = c("#1f1e1a"),
+        text = c("#ece9dc"),
+        light = c("#45433a"),
+        shadow = c("#1a1916"),
+        dark = c("#8a8674"),
+        edge = c("#5c594d"),
+        border = c("#5d7391"),
+        selection = c("#316ac5"),
+        selectionText = c("#ffffff"),
+        title1 = c("#2468c4"),
+        title2 = c("#0a2f78"),
+        titleText = c("#ffffff"),
+        wave = c("#6ea8ff"),
+        buttonTop = c("#56534a"),
+        buttonBottom = c("#3c3a33"),
+        hover = c("#c98f24"),
+    ),
+    Palette(
+        "aero", "Aero (7 style)", SkinKind.AERO,
+        face = c("#2d2f33"),
+        window = c("#1b1d20"),
+        text = c("#e6e9ee"),
+        light = c("#3a3d42"),
+        shadow = c("#141517"),
+        dark = c("#7a808a"),
+        edge = c("#50545b"),
+        border = c("#4d525a"),
+        selection = c("#2f7fd1"),
+        selectionText = c("#ffffff"),
+        title1 = c("#45596e"),
+        title2 = c("#232f3d"),
+        titleText = c("#ffffff"),
+        wave = c("#62b0f5"),
+        buttonTop = c("#4a4e55"),
+        buttonBottom = c("#33363c"),
+        hover = c("#4f9fd6"),
+    ),
+)
+
+/** Built-in themes plus any loaded from theme files. Light and dark lists stay in the same order. */
+object Themes {
+    const val DEFAULT = "classic"
+    private val light = androidx.compose.runtime.mutableStateListOf(*LIGHT.toTypedArray())
+    private val dark = androidx.compose.runtime.mutableStateListOf(*DARK.toTypedArray())
+    val ids: List<String> get() = light.map { it.id }
+    fun all(darkMode: Boolean): List<Palette> = if (darkMode) dark else light
+    fun contains(id: String?) = light.any { it.id == id }
+    fun builtIn(id: String) = LIGHT.any { it.id == id }
+    /** An unknown id falls back to Windows Classic, keeping the mode. */
+    fun find(id: String?, darkMode: Boolean): Palette = all(darkMode).firstOrNull { it.id == id } ?: all(darkMode).first()
+    /** Adds a theme, or replaces the one with the same id. */
+    fun add(l: Palette, d: Palette) {
+        val i = light.indexOfFirst { it.id == l.id }
+        if (i >= 0) { light[i] = l; dark[i] = d } else { light.add(l); dark.add(d) }
+    }
+    /** Drops loaded themes and colours, restoring the built-in lists. */
+    fun reset() {
+        light.clear(); light.addAll(LIGHT); dark.clear(); dark.addAll(DARK)
+        Colours.reset()
     }
 }
+
+/** The Color setting (THEMING.md section 2, "Color"): recolours any theme, in either mode. */
+class ColourChoice(val id: String, val name: String, val colour: Color?)
+
+object Colours {
+    const val DEFAULT = "default"
+    private val BUILT_IN = listOf(
+        ColourChoice("default", "Default", null),
+        ColourChoice("teal", "Teal", c("#0f7c80")),
+        ColourChoice("green", "Green", c("#3a7d32")),
+        ColourChoice("purple", "Purple", c("#6b3fa0")),
+        ColourChoice("red", "Red", c("#b03038")),
+        ColourChoice("orange", "Orange", c("#b35c00")),
+        ColourChoice("graphite", "Graphite", c("#5f6368")),
+    )
+    private val list = androidx.compose.runtime.mutableStateListOf(*BUILT_IN.toTypedArray())
+    val all: List<ColourChoice> get() = list
+    fun find(id: String?) = list.firstOrNull { it.id == id } ?: list.first()
+    fun add(c: ColourChoice) {
+        if (c.id.isEmpty() || c.id == DEFAULT) return
+        val i = list.indexOfFirst { it.id == c.id }
+        if (i >= 0) list[i] = c else list.add(c)
+    }
+    fun reset() { list.clear(); list.addAll(BUILT_IN) }
+}
+
+/** The palette in use, built from the three settings. Snapshot state, so everything redraws on a switch. */
+object Theme {
+    var themeId by mutableStateOf(Themes.DEFAULT); private set
+    var dark by mutableStateOf(false); private set
+    var colourId by mutableStateOf(Colours.DEFAULT); private set
+    var current by mutableStateOf(Themes.find(Themes.DEFAULT, false)); private set
+
+    /** The palette for all three settings. Unknown ids fall back to classic and default. */
+    fun make(id: String?, darkMode: Boolean, colour: String?): Palette {
+        val base = Themes.find(id, darkMode)
+        val c = Colours.find(colour).colour ?: return base
+        return withColour(base, c)
+    }
+
+    fun apply(id: String?, darkMode: Boolean, colour: String?) {
+        themeId = if (Themes.contains(id)) id!! else Themes.DEFAULT
+        dark = darkMode
+        colourId = Colours.find(colour).id
+        current = make(themeId, dark, colourId)
+    }
+
+    /** Re-applies after themes or colours were loaded or removed. */
+    fun refresh() = apply(themeId, dark, colourId)
+}
+
+/** WCAG contrast ratio, 1 to 21. */
+fun contrastRatio(a: Color, b: Color): Float {
+    fun lin(v: Float) = if (v <= 0.04045f) v / 12.92f else Math.pow(((v + 0.055f) / 1.055f).toDouble(), 2.4).toFloat()
+    fun lum(c: Color) = 0.2126f * lin(c.red) + 0.7152f * lin(c.green) + 0.0722f * lin(c.blue)
+    val x = lum(a); val y = lum(b)
+    return (maxOf(x, y) + 0.05f) / (minOf(x, y) + 0.05f)
+}
+
+/** HSB (hue 0..1) in floats, so the tint search is not quantised to 8 bits. */
+private fun hsb(c: Color): FloatArray {
+    val mx = maxOf(c.red, c.green, c.blue); val mn = minOf(c.red, c.green, c.blue); val d = mx - mn
+    val sat = if (mx <= 0f) 0f else d / mx
+    var h = when {
+        d == 0f -> 0f
+        mx == c.red -> ((c.green - c.blue) / d) / 6f
+        mx == c.green -> ((c.blue - c.red) / d + 2f) / 6f
+        else -> ((c.red - c.green) / d + 4f) / 6f
+    }
+    if (h < 0f) h += 1f
+    return floatArrayOf(h, sat, mx)
+}
+
+private fun fromHsb(h: Float, sat: Float, b: Float, alpha: Float = 1f): Color {
+    val s = sat.coerceIn(0f, 1f); val v = b.coerceIn(0f, 1f)
+    val hh = ((h % 1f + 1f) % 1f) * 6f
+    val i = hh.toInt() % 6; val f = hh - kotlin.math.floor(hh)
+    val p = v * (1 - s); val q = v * (1 - s * f); val t = v * (1 - s * (1 - f))
+    val (r, g, bl) = when (i) { 0 -> Triple(v, t, p); 1 -> Triple(q, v, p); 2 -> Triple(p, v, t); 3 -> Triple(p, q, v); 4 -> Triple(t, p, v); else -> Triple(v, p, q) }
+    return Color(r, g, bl, alpha)
+}
+
+/** [c] with another hue and saturation, at the same luminance. */
+private fun withHueAtSameLuminance(c: Color, hue: Float, saturation: Float): Color {
+    fun lightness(x: Color) = contrastRatio(x, Color.Black)
+    val target = lightness(c)
+    val fade = lightness(fromHsb(hue, saturation, 1f)) < target
+    fun trial(x: Float) = if (fade) fromHsb(hue, saturation * (1f - x), 1f) else fromHsb(hue, saturation, x)
+    var low = 0f; var high = 1f
+    repeat(16) {
+        val mid = (low + high) * 0.5f
+        if (lightness(trial(mid)) < target) low = mid else high = mid
+    }
+    return trial((low + high) * 0.5f).copy(alpha = c.alpha)
+}
+
+/** Black or white, whichever reads better on [bg]. */
+fun bestText(bg: Color) = if (contrastRatio(bg, Color.White) >= contrastRatio(bg, Color.Black)) Color.White else Color.Black
+
+/** Recolours the highlights: selection, its text and wave. */
+fun withAccent(p: Palette, accent: Color): Palette =
+    p.copy(selection = accent, selectionText = bestText(accent), wave = if (p.isDark) brighter(accent, 0.5f) else accent)
+
+/** The Color recipe: title bars and edges take the colour's hue but keep their lightness. */
+fun withColour(o: Palette, colour: Color): Palette {
+    var p = withAccent(o, colour)
+    val ch = hsb(colour)
+    val strength = minOf(1f, ch[1] * 2f)
+    fun tint(c: Color) = withHueAtSameLuminance(c, ch[0], hsb(c)[1] * strength)
+    val dark = o.isDark; val luna = o.style == SkinKind.LUNA; val aero = o.style == SkinKind.AERO
+    p = p.copy(title1 = tint(o.title1), title2 = tint(o.title2), border = tint(o.border))
+    fun worst(t: Color) = minOf(contrastRatio(t, p.title1), contrastRatio(t, p.title2))
+    if (worst(p.titleText) < 3f) p = p.copy(titleText = if (worst(Color.White) >= worst(Color.Black)) Color.White else Color.Black)
+    if (luna || aero) {
+        val outline = if (luna) (if (dark) LUNA_LINE_DARK else LUNA_LINE) else o.dark
+        val button = if (luna) CAP_LUNA else if (dark) CAP_AERO_DARK else CAP_AERO
+        p = p.copy(buttonOutline = tint(o.buttonOutline ?: outline), titleButton = tint(o.titleButton ?: button))
+    }
+    if (aero) p = p.copy(
+        hover = tint(o.hover),
+        hoverTop = tint(o.hoverTop ?: if (dark) AERO_HOVER_TOP_DARK else AERO_HOVER_TOP),
+        hoverBottom = tint(o.hoverBottom ?: if (dark) AERO_HOVER_BOTTOM_DARK else AERO_HOVER_BOTTOM),
+    )
+    return p
+}
+
+/**
+ * Theme files shaped like themes.json (THEMING.md section 7). A theme may name a `base` and override
+ * some colours; `accent` applies first. The whole file is validated before anything changes.
+ * Returns null on success, or what is wrong.
+ */
+object ThemeFile {
+    val TOKENS = listOf(
+        "face", "window", "text", "light", "shadow", "dark", "edge", "border", "selection", "selectionText",
+        "title1", "title2", "titleText", "wave", "buttonTop", "buttonBottom", "hover",
+        "buttonOutline", "hoverTop", "hoverBottom", "closeButton", "titleButton", "titleGlyph",
+        "tooltip", "tooltipText", "tooltipOutline",
+    )
+
+    private fun parse(v: Any?): Color? {
+        val t = v as? String ?: return null
+        if (!t.startsWith("#")) return null
+        val hex = t.substring(1)
+        if ((hex.length != 6 && hex.length != 8) || !hex.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }) return null
+        val n = hex.toLong(16)
+        return Color(if (hex.length == 6) (0xFF000000L or n) else n)
+    }
+
+    private fun set(p: Palette, k: String, c: Color): Palette? = when (k) {
+        "face" -> p.copy(face = c); "window" -> p.copy(window = c); "text" -> p.copy(text = c)
+        "light" -> p.copy(light = c); "shadow" -> p.copy(shadow = c); "dark" -> p.copy(dark = c)
+        "edge" -> p.copy(edge = c); "border" -> p.copy(border = c); "selection" -> p.copy(selection = c)
+        "selectionText" -> p.copy(selectionText = c); "title1" -> p.copy(title1 = c); "title2" -> p.copy(title2 = c)
+        "titleText" -> p.copy(titleText = c); "wave" -> p.copy(wave = c); "buttonTop" -> p.copy(buttonTop = c)
+        "buttonBottom" -> p.copy(buttonBottom = c); "hover" -> p.copy(hover = c)
+        "buttonOutline" -> p.copy(buttonOutline = c); "hoverTop" -> p.copy(hoverTop = c); "hoverBottom" -> p.copy(hoverBottom = c)
+        "closeButton" -> p.copy(closeButton = c); "titleButton" -> p.copy(titleButton = c); "titleGlyph" -> p.copy(titleGlyph = c)
+        "tooltip" -> p.copy(tooltip = c); "tooltipText" -> p.copy(tooltipText = c); "tooltipOutline" -> p.copy(tooltipOutline = c)
+        else -> null
+    }
+
+    /** Quick check used by Explorer before offering "Install theme". */
+    fun looksLikeThemeFile(text: String) = runCatching {
+        val o = org.json.JSONObject(text); o.has("themes") || o.has("colours")
+    }.getOrDefault(false)
+
+    fun load(json: String): String? {
+        val root = try { org.json.JSONObject(json) } catch (e: Exception) { return "Not valid JSON: ${e.message}" }
+        if (root.has("version") && root.optInt("version") != 1) return "Unsupported theme file version"
+        val list = when {
+            root.has("themes") -> root.optJSONArray("themes") ?: return "Expected a \"themes\" array"
+            root.has("colours") -> org.json.JSONArray()
+            else -> return "Expected a \"themes\" array"
+        }
+        val colours = mutableListOf<ColourChoice>()
+        if (root.has("colours")) {
+            val arr = root.optJSONArray("colours") ?: return "\"colours\" must be an array"
+            for (i in 0 until arr.length()) {
+                val e = arr.optJSONObject(i) ?: return "Every colour must be an object"
+                val id = e.optString("id")
+                if (id.isEmpty() || id == Colours.DEFAULT) return "Every colour needs an \"id\" other than \"default\""
+                val col = parse(e.opt("value")) ?: return "$id: expected \"value\": \"#rrggbb\""
+                colours += ColourChoice(id, e.optString("name").ifEmpty { id }, col)
+            }
+        }
+        val loaded = mutableListOf<Pair<Palette, Palette>>()
+        fun lookUp(id: String): Pair<Palette, Palette>? =
+            loaded.lastOrNull { it.first.id == id } ?: if (Themes.contains(id)) Themes.find(id, false) to Themes.find(id, true) else null
+
+        for (i in 0 until list.length()) {
+            val e = list.optJSONObject(i) ?: return "Every theme must be an object"
+            val id = e.optString("id")
+            if (id.isEmpty()) return "Every theme needs an \"id\""
+            val existing = lookUp(id)
+            var (l, d) = if (e.has("base")) lookUp(e.optString("base")) ?: return "$id: unknown base \"${e.optString("base")}\""
+                else existing ?: lookUp(Themes.DEFAULT)!!
+            val name = if (e.has("name")) e.optString("name") else existing?.first?.name ?: id
+            val style = if (e.has("style")) when (e.optString("style")) {
+                "bevel" -> SkinKind.CLASSIC; "luna" -> SkinKind.LUNA; "aero" -> SkinKind.AERO
+                else -> return "$id: style must be bevel, luna or aero"
+            } else l.style
+            l = l.copy(id = id, name = name, style = style); d = d.copy(id = id, name = name, style = style)
+            for (mode in listOf("light", "dark")) {
+                var pal = if (mode == "dark") d else l
+                val obj = if (e.has(mode)) e.optJSONObject(mode) ?: return "$id.$mode must be an object" else null
+                val accent = obj?.opt("accent") ?: e.opt("accent")
+                if (accent != null) pal = withAccent(pal, parse(accent) ?: return "$id: bad accent colour")
+                if (obj != null) for (k in obj.keys()) {
+                    if (k == "accent") continue
+                    val col = parse(obj.opt(k)) ?: return "$id.$mode.$k: expected \"#rrggbb\" or \"#aarrggbb\""
+                    pal = set(pal, k, col) ?: return "$id.$mode: unknown colour \"$k\""
+                }
+                if (mode == "dark") d = pal else l = pal
+            }
+            loaded += l to d
+        }
+        loaded.forEach { Themes.add(it.first, it.second) }
+        colours.forEach { Colours.add(it) }
+        return null
+    }
+}
+
+/** `c / (1 + a)` per channel. */
+fun darker(c: Color, a: Float) = Color(c.red / (1 + a), c.green / (1 + a), c.blue / (1 + a), c.alpha)
+/** `1 - (1 - c) / (1 + a)` per channel. */
+fun brighter(c: Color, a: Float) = Color(1 - (1 - c.red) / (1 + a), 1 - (1 - c.green) / (1 + a), 1 - (1 - c.blue) / (1 + a), c.alpha)
+/** Mixes [c] toward [to] by [t]. */
+fun mix(c: Color, to: Color, t: Float) = lerp(c, to, t)
+/** Inactive title bars keep 30% of each colour's saturation. */
+fun desaturate(c: Color, keep: Float = 0.3f): Color {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(c.toArgb(), hsv)
+    hsv[1] *= keep
+    return Color(android.graphics.Color.HSVToColor(hsv))
+}
+
+/** Token access plus roles derived from tokens. */
+object Pal {
+    private val p get() = Theme.current
+    val style get() = p.style
+    val isDark get() = p.isDark
+
+    // The 17 tokens.
+    val face get() = p.face
+    val window get() = p.window
+    val text get() = p.text
+    val light get() = p.light
+    val shadow get() = p.shadow
+    val dark get() = p.dark
+    val edge get() = p.edge
+    val border get() = p.border
+    val selection get() = p.selection
+    val selectionText get() = p.selectionText
+    val title1 get() = p.title1
+    val title2 get() = p.title2
+    val titleText get() = p.titleText
+    val wave get() = p.wave
+    val buttonTop get() = p.buttonTop
+    val buttonBottom get() = p.buttonBottom
+    val hover get() = p.hover
+
+    // Derived roles.
+    /** Secondary text: captions, dates, hints. */
+    val muted get() = p.text.copy(alpha = 0.62f)
+    val disabled get() = p.text.copy(alpha = 0.45f)
+    /** Thin outline of raised areas (luna, aero); the bevel's mid shade in classic. */
+    val outline get() = p.shadow
+    /** Group box rule. */
+    val groupLine get() = if (p.style == SkinKind.CLASSIC) p.shadow else mix(p.shadow, p.face, 0.35f)
+    /** Group box legend: plain text in classic, the selection blue in the others. */
+    val legend get() = if (p.style == SkinKind.CLASSIC) p.text else if (p.isDark) brighter(p.selection, 0.6f) else darker(p.selection, 0.25f)
+    /** Checkbox tick and radio dot. */
+    val mark get() = p.text
+    /** Radio ring: border, or in bevel shadow mixed 20% toward text. */
+    val radioRing get() = if (p.style == SkinKind.CLASSIC) mix(p.shadow, p.text, 0.2f) else p.border
+    /** Menus: face in bevel, otherwise window. */
+    val menu get() = if (p.style == SkinKind.CLASSIC) p.face else p.window
+    /** Front tab face; back tabs light. */
+    val tabFront get() = p.face
+    val tabBack get() = p.light
+    /** Two-pixel stripe on the front tab: hover in luna, selection in aero. */
+    val tabStripe get() = if (p.style == SkinKind.LUNA) p.hover else p.selection
+    val tooltip get() = p.tooltip ?: if (p.isDark) p.window else TOOLTIP_LIGHT
+    val tooltipBorder get() = p.tooltipOutline ?: if (p.isDark) p.border else Color.Black
+    val tooltipText get() = p.tooltipText ?: p.text
+    /** Pressed or toggled-on raised surface (luna, aero). */
+    val pressedTop get() = darker(p.buttonBottom, 0.08f)
+    val pressedBottom get() = darker(p.buttonTop, 0.08f)
+    /** Luna button outline. */
+    val lunaButtonLine get() = p.buttonOutline ?: if (p.isDark) LUNA_LINE_DARK else LUNA_LINE
+    /** Aero button outline. */
+    val aeroButtonLine get() = p.buttonOutline ?: p.dark
+    /** Aero hover gradient. */
+    val hoverTop get() = p.hoverTop ?: if (p.isDark) AERO_HOVER_TOP_DARK else AERO_HOVER_TOP
+    val hoverBottom get() = p.hoverBottom ?: if (p.isDark) AERO_HOVER_BOTTOM_DARK else AERO_HOVER_BOTTOM
+    /** Window frame behind the client area (luna, aero), active or not. */
+    fun frame(active: Boolean): Color = if (active) p.title2 else desaturate(p.title2)
+
+    /** Title bar gradient: left to right in bevel, top to bottom otherwise. */
+    fun titleBrush(active: Boolean): Brush {
+        val a = if (active) p.title1 else desaturate(p.title1)
+        val b = if (active) p.title2 else desaturate(p.title2)
+        return if (p.style == SkinKind.CLASSIC) Brush.horizontalGradient(listOf(a, b)) else Brush.verticalGradient(listOf(a, b))
+    }
+    /** Aero's glass sheen over the top half of a title bar. */
+    val titleSheen get() = Color.White.copy(alpha = if (p.isDark) 0.08f else 0.35f)
+
+    /** Title button base colours (luna, aero). */
+    fun capBase(close: Boolean): Color = (if (close) p.closeButton else p.titleButton) ?: when (p.style) {
+        SkinKind.LUNA -> if (close) CAP_CLOSE_LUNA else CAP_LUNA
+        else -> if (close) CAP_CLOSE_AERO else if (p.isDark) CAP_AERO_DARK else CAP_AERO
+    }
+    val capOutline get() = Color.White.copy(alpha = 0.8f)
+    /** White glyphs, except black on minimise and maximise in light aero. */
+    fun capGlyph(close: Boolean): Color = if (p.style == SkinKind.CLASSIC) p.text else p.titleGlyph ?: when {
+        p.style == SkinKind.AERO && !p.isDark && !close -> Color.Black
+        else -> Color.White
+    }
+
+    // Shell chrome (taskbar, Start), built from the title colours so it follows theme and mode.
+    fun taskbar(): Brush = when (p.style) {
+        SkinKind.CLASSIC -> SolidColor(p.face)
+        SkinKind.LUNA -> Brush.verticalGradient(0f to brighter(p.title1, 0.15f), 0.12f to p.title2, 0.85f to p.title2, 1f to darker(p.title2, 0.3f))
+        SkinKind.AERO -> Brush.verticalGradient(
+            0f to darker(p.title2, 1.6f).copy(alpha = 0.9f), 0.5f to darker(p.title2, 2.2f).copy(alpha = 0.9f),
+            0.5f to darker(p.title2, 3.2f).copy(alpha = 0.94f), 1f to darker(p.title2, 3.6f).copy(alpha = 0.94f),
+        )
+    }
+    /** Text and glyphs on the taskbar and top bar. */
+    val onTaskbar get() = if (p.style == SkinKind.CLASSIC) p.text else Color.White
+    /** Notification area panel. */
+    fun tray(): Brush = when (p.style) {
+        SkinKind.CLASSIC -> SolidColor(p.face)
+        SkinKind.LUNA -> Brush.verticalGradient(listOf(brighter(p.title1, 0.2f), brighter(p.title1, 0.45f), p.title1, darker(p.title2, 0.1f)))
+        SkinKind.AERO -> SolidColor(Color.Transparent)
+    }
+    val trayEdge get() = darker(p.title2, 0.5f)
+    /** Taskbar button for a window: up, or down when it's the active window. */
+    fun taskButton(down: Boolean): Brush = when (p.style) {
+        SkinKind.CLASSIC -> SolidColor(if (down) p.light else p.face)
+        SkinKind.LUNA -> if (down) SolidColor(darker(p.title2, 0.35f)) else Brush.verticalGradient(listOf(brighter(p.title1, 0.35f), p.title1))
+        SkinKind.AERO -> if (down) Brush.verticalGradient(listOf(p.selection.copy(alpha = 0.55f), p.selection.copy(alpha = 0.3f)))
+        else Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.25f), Color.White.copy(alpha = 0.08f)))
+    }
+    val taskButtonLine get() = if (p.style == SkinKind.AERO) Color.Black.copy(alpha = 0.6f) else darker(p.title2, 0.6f)
+    /** Luna's green Start button; Aero's orb uses the selection colour. */
+    fun startButton(pressed: Boolean): Brush = when (p.style) {
+        SkinKind.LUNA -> {
+            val top = if (p.isDark) darker(LUNA_START_TOP, 0.35f) else LUNA_START_TOP
+            val bottom = if (p.isDark) darker(LUNA_START_BOTTOM, 0.35f) else LUNA_START_BOTTOM
+            Brush.verticalGradient(if (pressed) listOf(bottom, top) else listOf(top, bottom))
+        }
+        SkinKind.AERO -> Brush.radialGradient(listOf(brighter(p.selection, if (pressed) 0.2f else 0.5f), p.selection, darker(p.selection, 1.2f)))
+        SkinKind.CLASSIC -> SolidColor(p.face)
+    }
+    /** Start menu banner (classic side strip, luna and aero header). */
+    fun startBanner(): Brush = when (p.style) {
+        SkinKind.CLASSIC -> Brush.verticalGradient(listOf(p.title2, p.title1))
+        SkinKind.LUNA -> Brush.verticalGradient(listOf(brighter(p.title1, 0.2f), p.title2))
+        SkinKind.AERO -> Brush.verticalGradient(listOf(darker(p.title2, 1.4f), darker(p.title2, 2.6f)))
+    }
+    /** The right-hand column of the luna and aero Start menu. */
+    val startSide get() = if (p.style == SkinKind.LUNA) mix(p.window, p.title1, 0.14f) else mix(p.window, p.title2, 0.18f)
+    /** Start menu body in aero: dark glass. */
+    val startGlass get() = darker(p.title2, 2.4f).copy(alpha = 0.92f)
+
+    // Content that isn't part of the theme: desktop labels on wallpaper, app screens, scrims.
+    val deskLabel get() = Color.White
+    val deskLabelShadow get() = Color.Black
+    val appScreen get() = Color.Black
+    val scrim get() = Color.Black.copy(alpha = 0.35f)
+    /** Status glyph accents: the red cross on network and volume, low battery, the charging bolt. */
+    val alert get() = ALERT
+    val charge get() = CHARGE
+    /** The four-colour mark on the classic Start button; white on luna and aero. */
+    val startMark get() = if (p.style == SkinKind.CLASSIC) START_MARK else Color.White
+    /** Subtle highlight and divider on the taskbar (pressed Quick Launch, separators, top line). */
+    val taskbarHighlight get() = Color.White.copy(alpha = if (p.style == SkinKind.AERO) 0.3f else 0.2f)
+    val taskbarDivider get() = Color.Black.copy(alpha = 0.25f)
+    /** Stand By screen: black in classic, a title-colour backdrop otherwise. */
+    fun standby(): Brush = if (p.style == SkinKind.CLASSIC) SolidColor(Color.Black)
+        else Brush.verticalGradient(listOf(darker(p.title2, 1.5f), p.title1, darker(p.title2, 1.5f)))
+    val standbyText get() = Color.White
+    val standbyClassicText get() = STANDBY_ORANGE
+    /** The rectangles of the open and minimise animation. */
+    val zoomOutline get() = if (p.style == SkinKind.CLASSIC) p.shadow else Color.White.copy(alpha = 0.8f)
+    /** Selected desktop icon: tinted with the selection colour; aero draws a glass box instead. */
+    val iconTint get() = p.selection.copy(alpha = 0.5f)
+    val iconGlass get() = p.selection.copy(alpha = 0.28f)
+    val iconGlassLine get() = brighter(p.selection, 0.6f).copy(alpha = 0.6f)
+    /** Dotted focus rectangle on a selected desktop label (classic). */
+    val focusDots get() = FOCUS_DOTS
+    /** Error text. */
+    val danger get() = if (p.isDark) DANGER_DARK else DANGER
+    /** Media "screen" backdrop. */
+    val mediaScreen get() = darker(p.title2, if (p.isDark) 2.5f else 4f)
+
+    /** Secondary text on a selection highlight. */
+    val selectionMuted get() = p.selectionText.copy(alpha = 0.82f)
+    /** Hairline separators inside lists. */
+    val divider get() = p.text.copy(alpha = 0.14f)
+    /** Granted / success marks. */
+    val ok get() = if (p.isDark) OK_DARK else OK
+    /** Section headings in property sheets. */
+    val heading get() = if (p.style == SkinKind.LUNA) legend else p.text
+    /** Text on the dark media screen. */
+    val mediaScreenText get() = MEDIA_SCREEN_TEXT
+    fun mediaScreenBrush(): Brush = if (p.style == SkinKind.CLASSIC) SolidColor(Color.Black)
+        else Brush.verticalGradient(listOf(darker(p.title2, if (p.isDark) 1.6f else 2.2f), mediaScreen))
+    /** Visualizer bars: phosphor green on Classic, a light tint of the theme elsewhere. */
+    val visualizer get() = if (p.style == SkinKind.CLASSIC) PHOSPHOR else brighter(p.title2, 1.2f)
+    val visualizerCap get() = Color.White.copy(alpha = 0.6f)
+    /** Task Manager graph screen. */
+    val graphScreen get() = Color.Black
+    val graphGrid get() = GRAPH_GRID
+    val graphCpu get() = PHOSPHOR
+    val graphMem get() = GRAPH_MEM
+    /** Slider (Luna/Aero). */
+    val sliderTrack get() = p.window
+    val sliderFill get() = p.selection
+    val sliderLine get() = p.shadow
+    val sliderThumb get() = p.window
+    val sliderThumbRing get() = p.border
+    /** Behind a picture in Image Viewer. */
+    val imageBackdrop get() = if (p.style == SkinKind.CLASSIC) p.shadow else IMAGE_BACKDROP
+    val imageBackdropText get() = Color.White
+    /** Widget frame and grip. */
+    fun widgetFrame(): Brush = when (p.style) {
+        SkinKind.AERO -> SolidColor(startGlass.copy(alpha = 0.6f))
+        else -> SolidColor(p.face)
+    }
+    val widgetFrameLine get() = if (p.style == SkinKind.AERO) Color.White.copy(alpha = 0.4f) else p.title2
+    val widgetGrip get() = when (p.style) { SkinKind.CLASSIC -> p.selection; SkinKind.LUNA -> p.title2; SkinKind.AERO -> Color.White.copy(alpha = 0.2f) }
+    val widgetGripText get() = if (p.style == SkinKind.CLASSIC) p.selectionText else Color.White
+    val resizeGrip get() = p.shadow
+    /** Outline on drawn glyphs such as the Favorites star. */
+    val glyphOutline get() = Color.Black.copy(alpha = 0.45f)
+
+    fun wallColor(w: String): Color? = when (w) {
+        "teal" -> WALL_TEAL; "navy" -> WALL_NAVY; "plum" -> WALL_PLUM
+        "slate" -> WALL_SLATE; "forest" -> WALL_FOREST; else -> null
+    }
+}
+
+// Fixed values from THEMING.md section 4, and the few chrome colours the tokens don't cover.
+private val TOOLTIP_LIGHT = c("#ffffe1")
+private val LUNA_LINE = c("#24518f")
+private val LUNA_LINE_DARK = c("#6d8fc2")
+private val AERO_HOVER_TOP = c("#eaf6fd")
+private val AERO_HOVER_BOTTOM = c("#a7d9f5")
+private val AERO_HOVER_TOP_DARK = c("#40637f")
+private val AERO_HOVER_BOTTOM_DARK = c("#27465f")
+private val CAP_CLOSE_LUNA = c("#e0603c")
+private val CAP_CLOSE_AERO = c("#c75050")
+private val CAP_LUNA = c("#2f6fea")
+private val CAP_AERO = c("#bdd3ea")
+private val CAP_AERO_DARK = c("#46627f")
+private val LUNA_START_TOP = c("#3fa63a")
+private val LUNA_START_BOTTOM = c("#2a7c27")
+private val DANGER = c("#b00020")
+private val ALERT = c("#e53935")
+private val STANDBY_ORANGE = c("#ff8c1a")
+private val FOCUS_DOTS = c("#ffff80")
+private val CHARGE = c("#ffd23f")
+private val START_MARK = c("#c0392b")
+private val DANGER_DARK = c("#ff8a80")
+private val OK = c("#2e7d32")
+private val OK_DARK = c("#81c784")
+private val MEDIA_SCREEN_TEXT = c("#b8c4d0")
+private val PHOSPHOR = c("#39ff14")
+private val GRAPH_GRID = c("#0b5a1e")
+private val GRAPH_MEM = c("#f4d03f")
+private val IMAGE_BACKDROP = c("#2b2f36")
+private val WALL_TEAL = c("#008080")
+private val WALL_NAVY = c("#0a246a")
+private val WALL_PLUM = c("#5b2c6f")
+private val WALL_SLATE = c("#3b4a5a")
+private val WALL_FOREST = c("#2d5a36")
 
 private fun DrawScope.edges(p: Float, inset: Float, tl: Color, br: Color) {
     val w = size.width; val h = size.height
@@ -54,26 +702,70 @@ private fun DrawScope.edges(p: Float, inset: Float, tl: Color, br: Color) {
     drawRect(br, Offset(w - inset - p, inset), Size(p, h - 2 * inset))
 }
 
-/** Classic two-pixel bevel. Raised for buttons and frames, sunken for pressed buttons and fields. */
-fun Modifier.bevel(sunken: Boolean = false, fill: Color = Pal.face) = drawBehind {
+/**
+ * The `bevel` style edge: two 1 px rings. Raised: edge/dark outside, light/shadow inside.
+ * Sunken: shadow/edge outside, dark/light inside.
+ */
+fun Modifier.bevel(sunken: Boolean = false, fill: Color? = null) = drawBehind {
     val p = 1.dp.toPx()
-    drawRect(fill)
-    if (!sunken) { edges(p, 0f, Pal.hi, Pal.dark); edges(p, p, Pal.light, Pal.shadow) }
-    else { edges(p, 0f, Pal.shadow, Pal.hi); edges(p, p, Pal.dark, Pal.light) }
+    drawRect(fill ?: Pal.face)
+    if (!sunken) { edges(p, 0f, Pal.edge, Pal.dark); edges(p, p, Pal.light, Pal.shadow) }
+    else { edges(p, 0f, Pal.shadow, Pal.edge); edges(p, p, Pal.dark, Pal.light) }
 }
 
-/** Text field / list box surface for each skin. */
-fun Modifier.field(k: SkinKind) = when (k) {
-    SkinKind.CLASSIC -> bevel(sunken = true, fill = Color.White)
-    SkinKind.LUNA -> background(Color.White).border(1.dp, Color(0xFF7F9DB9))
-    SkinKind.AERO -> background(Color.White, RoundedCornerShape(2.dp)).border(1.dp, Color(0xFFABADB3), RoundedCornerShape(2.dp))
+/** Sunken edge for any style: bevel rings, or a 1 px border outline. */
+fun Modifier.sunken(k: SkinKind, fill: Color? = null, radius: Dp = 0.dp): Modifier =
+    if (k == SkinKind.CLASSIC) bevel(sunken = true, fill = fill ?: Pal.window)
+    else drawBehind {
+        val r = CornerRadius(radius.toPx())
+        drawRoundRect(fill ?: Pal.window, cornerRadius = r)
+        drawRoundRect(Pal.border, cornerRadius = r, style = Stroke(1.dp.toPx()))
+    }
+
+/**
+ * A raised surface (buttons, thumbs). bevel: face with the raised edge, sunken when pressed.
+ * luna: buttonTop to buttonBottom with the luna outline. aero: the same gradient with a glass split
+ * and a dark outline; hover swaps in the hover gradient. Pressed or on swaps the gradient ends.
+ */
+fun Modifier.raised(k: SkinKind, pressed: Boolean, hovered: Boolean = false): Modifier = when (k) {
+    SkinKind.CLASSIC -> bevel(sunken = pressed)
+    SkinKind.LUNA -> drawBehind {
+        val r = CornerRadius(3.dp.toPx())
+        val top = if (pressed) Pal.pressedTop else Pal.buttonTop
+        val bottom = if (pressed) Pal.pressedBottom else Pal.buttonBottom
+        drawRoundRect(Brush.verticalGradient(listOf(top, bottom)), cornerRadius = r)
+        drawRoundRect(Pal.lunaButtonLine, cornerRadius = r, style = Stroke(1.dp.toPx()))
+        if (hovered && !pressed) {
+            val i = 1.5f.dp.toPx()
+            drawRoundRect(Pal.hover, Offset(i, i), Size(size.width - 2 * i, size.height - 2 * i), CornerRadius(2.dp.toPx()), style = Stroke(i))
+        }
+    }
+    SkinKind.AERO -> drawBehind {
+        val r = CornerRadius(3.dp.toPx())
+        val (top, bottom) = when {
+            hovered -> Pal.hoverTop to Pal.hoverBottom
+            pressed -> Pal.pressedTop to Pal.pressedBottom
+            else -> Pal.buttonTop to Pal.buttonBottom
+        }
+        drawRoundRect(
+            Brush.verticalGradient(0f to top, 0.48f to darker(top, 0.03f), 0.52f to brighter(bottom, 0.05f), 1f to bottom),
+            cornerRadius = r,
+        )
+        drawRoundRect(if (hovered) Pal.hover else Pal.aeroButtonLine, cornerRadius = r, style = Stroke(1.dp.toPx()))
+    }
 }
 
-/** Panel with a thin edge, used for group boxes, list items and tab panels. */
+/** Fields, lists and trees are sunken, on the window colour. */
+fun Modifier.field(k: SkinKind) = sunken(k, Pal.window, if (k == SkinKind.AERO) 2.dp else 0.dp)
+
+/** Menus, dialogs, group panels and tab pages are raised, on the face colour. */
 fun Modifier.panel(k: SkinKind) = when (k) {
     SkinKind.CLASSIC -> bevel()
-    SkinKind.LUNA -> background(Color(0xFFFCFCFE), RoundedCornerShape(3.dp)).border(1.dp, Pal.edge(k), RoundedCornerShape(3.dp))
-    SkinKind.AERO -> background(Color.White, RoundedCornerShape(3.dp)).border(1.dp, Pal.edge(k), RoundedCornerShape(3.dp))
+    else -> drawBehind {
+        val r = CornerRadius(3.dp.toPx())
+        drawRoundRect(Pal.face, cornerRadius = r)
+        drawRoundRect(Pal.outline, cornerRadius = r, style = Stroke(1.dp.toPx()))
+    }
 }
 
 /** Draws a wallpaper clipped to its own bounds (the hills and light streaks overshoot on purpose). */
@@ -83,7 +775,7 @@ private fun DrawScope.drawWallpaperUnclipped(k: SkinKind, wall: String) {
     val w = size.width; val h = size.height
     Pal.wallColor(wall)?.let { drawRect(it); return }
     when (k) {
-        SkinKind.CLASSIC -> drawRect(Pal.teal)
+        SkinKind.CLASSIC -> drawRect(WALL_TEAL)
         SkinKind.LUNA -> {
             drawRect(Brush.verticalGradient(listOf(Color(0xFF2C6BD0), Color(0xFF5A98E5), Color(0xFFA8CFF2), Color(0xFFD4E9F6))))
             drawOval(Color(0x55FFFFFF), Offset(w * 0.12f, h * 0.48f), Size(w * 0.36f, h * 0.05f))
@@ -126,4 +818,97 @@ fun Wallpaper(k: SkinKind, wall: String, modifier: Modifier = Modifier, preview:
         return
     }
     Canvas(modifier.fillMaxSize().clipToBounds()) { drawWallpaper(k, wall) }
+}
+
+// ---------- Live preview (THEMING.md section 5) ----------
+// Drawn from a Palette passed in, not from Theme.current, so the Themes tab can show a choice
+// before it is applied. Same recipes as the real controls.
+
+private fun DrawScope.raisedFor(pp: Palette) {
+    val p = 1.dp.toPx()
+    when (pp.style) {
+        SkinKind.CLASSIC -> { drawRect(pp.face); edges(p, 0f, pp.edge, pp.dark); edges(p, p, pp.light, pp.shadow) }
+        SkinKind.LUNA -> {
+            val r = CornerRadius(3.dp.toPx())
+            drawRoundRect(Brush.verticalGradient(listOf(pp.buttonTop, pp.buttonBottom)), cornerRadius = r)
+            drawRoundRect(pp.buttonOutline ?: if (pp.isDark) LUNA_LINE_DARK else LUNA_LINE, cornerRadius = r, style = Stroke(p))
+        }
+        SkinKind.AERO -> {
+            val r = CornerRadius(3.dp.toPx())
+            drawRoundRect(
+                Brush.verticalGradient(0f to pp.buttonTop, 0.48f to darker(pp.buttonTop, 0.03f), 0.52f to brighter(pp.buttonBottom, 0.05f), 1f to pp.buttonBottom),
+                cornerRadius = r,
+            )
+            drawRoundRect(pp.buttonOutline ?: pp.dark, cornerRadius = r, style = Stroke(p))
+        }
+    }
+}
+
+private fun DrawScope.sunkenFor(pp: Palette) {
+    val p = 1.dp.toPx()
+    if (pp.style == SkinKind.CLASSIC) { drawRect(pp.window); edges(p, 0f, pp.shadow, pp.edge); edges(p, p, pp.dark, pp.light) }
+    else {
+        val r = CornerRadius(if (pp.style == SkinKind.AERO) 2.dp.toPx() else 0f)
+        drawRoundRect(pp.window, cornerRadius = r)
+        drawRoundRect(pp.border, cornerRadius = r, style = Stroke(p))
+    }
+}
+
+/** Title bar, a list with one selected row and a button, in [pp]. */
+@Composable
+fun ThemePreview(pp: Palette, modifier: Modifier = Modifier) {
+    val classic = pp.style == SkinKind.CLASSIC
+    val aero = pp.style == SkinKind.AERO
+    val title = if (classic) Brush.horizontalGradient(listOf(pp.title1, pp.title2)) else Brush.verticalGradient(listOf(pp.title1, pp.title2))
+    val topShape = if (classic) RoundedCornerShape(0.dp) else RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp)
+    Column(
+        modifier.drawBehind {
+            if (classic) { val p = 1.dp.toPx(); drawRect(pp.face); edges(p, 0f, pp.light, pp.dark); edges(p, p, pp.edge, pp.shadow) }
+            else {
+                val r = CornerRadius(6.dp.toPx())
+                drawRoundRect(pp.title2, cornerRadius = r)
+                drawRoundRect(pp.shadow, cornerRadius = r, style = Stroke(1.dp.toPx()))
+            }
+        }.padding(if (classic) 3.dp else 3.dp),
+    ) {
+        // Title bar with a close button.
+        Row(
+            Modifier.fillMaxWidth().height(26.dp).background(title, topShape).drawBehind {
+                if (aero) drawRect(Color.White.copy(alpha = if (pp.isDark) 0.08f else 0.35f), size = Size(size.width, size.height / 2))
+            }.padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            T(pp.name, Modifier.weight(1f), color = pp.titleText, bold = true, size = 13.sp, maxLines = 1)
+            val closeBase = pp.closeButton ?: when (pp.style) {
+                SkinKind.LUNA -> CAP_CLOSE_LUNA; SkinKind.AERO -> CAP_CLOSE_AERO; SkinKind.CLASSIC -> pp.face
+            }
+            val glyph = if (classic) pp.text else pp.titleGlyph ?: Color.White
+            Box(
+                Modifier.size(if (classic) 18.dp else 21.dp, if (classic) 16.dp else 19.dp).drawBehind {
+                    if (classic) raisedFor(pp)
+                    else {
+                        val r = CornerRadius(3.dp.toPx())
+                        drawRoundRect(closeBase, cornerRadius = r)
+                        drawRoundRect(Color.White.copy(alpha = 0.8f), cornerRadius = r, style = Stroke(1.dp.toPx()))
+                    }
+                },
+                contentAlignment = Alignment.Center,
+            ) { T("✕", color = glyph, size = 10.sp, bold = true) }
+        }
+        Column(Modifier.fillMaxWidth().background(pp.face).padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth().drawBehind { sunkenFor(pp) }.padding(2.dp)) {
+                listOf("Documents", "Pictures", "Music").forEachIndexed { i, n ->
+                    val sel = i == 1
+                    Box(Modifier.fillMaxWidth().then(if (sel) Modifier.background(pp.selection) else Modifier).padding(horizontal = 6.dp, vertical = 3.dp)) {
+                        T(n, color = if (sel) pp.selectionText else pp.text, size = 13.sp, maxLines = 1)
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Box(Modifier.size(76.dp, 28.dp).drawBehind { raisedFor(pp) }, contentAlignment = Alignment.Center) {
+                    T("OK", color = pp.text, size = 13.sp)
+                }
+            }
+        }
+    }
 }

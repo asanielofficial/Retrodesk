@@ -51,9 +51,25 @@ class Prefs(ctx: Context) {
         return true
     }
 
-    var skin: SkinKind
-        get() = runCatching { SkinKind.valueOf(p.getString("skin", null) ?: "CLASSIC") }.getOrDefault(SkinKind.CLASSIC)
-        set(v) = p.edit { putString("skin", v.name) }
+    /** Theme id (THEMING.md section 5). Migrates the old "skin" enum the first time. */
+    var theme: String
+        get() = p.getString("theme", null)
+            ?: p.getString("skin", null)?.lowercase()?.takeIf { it in listOf("classic", "luna", "aero") }
+            ?: "classic"
+        set(v) = p.edit { putString("theme", v) }
+    var darkMode: Boolean
+        get() = p.getBoolean("darkMode", false)
+        set(v) = p.edit { putBoolean("darkMode", v) }
+    var colour: String
+        get() = p.getString("colour", null) ?: "default"
+        set(v) = p.edit { putString("colour", v) }
+    /** Installed theme files, as their JSON text, in install order. */
+    var themeFiles: List<String>
+        get() = runCatching {
+            val a = org.json.JSONArray(p.getString("themeFiles", "[]"))
+            (0 until a.length()).map { a.getString(it) }
+        }.getOrDefault(emptyList())
+        set(v) = p.edit { putString("themeFiles", org.json.JSONArray(v).toString()) }
 
     var wall: String
         get() = p.getString("wall", "default") ?: "default"
@@ -110,14 +126,19 @@ class Prefs(ctx: Context) {
         set(v) = p.edit { putBoolean("quiet", v) }
 
     /** Tray and clock in a bar across the status-bar strip instead of the taskbar. */
+    /** Widgets line up with the desktop icon grid when dropped or resized. */
+    var widgetSnap: Boolean
+        get() = p.getBoolean("widgetSnap", true)
+        set(v) = p.edit { putBoolean("widgetSnap", v) }
     var topBar: Boolean
         get() = p.getBoolean("topBar", true)
         set(v) = p.edit { putBoolean("topBar", v) }
 
     /** Open Android apps in freeform windows when the phone supports them. */
-    var appWindows: Boolean
-        get() = p.getBoolean("appWindows", true)
-        set(v) = p.edit { putBoolean("appWindows", v) }
+    /** How Android apps open: 0 full screen, 1 in RetroDesk windows (Shizuku), 2 in Android's floating windows. */
+    var appWinMode: Int
+        get() = p.getInt("appWinMode", 1)
+        set(v) = p.edit { putInt("appWinMode", v) }
 
     var pixelIcons: Boolean
         get() = p.getBoolean("pixelIcons", false)

@@ -99,7 +99,7 @@ fun ImageViewer(s: LauncherState, w: Win) {
     val path = w.path
     if (path == null) {
         Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            T("Open a picture from File Explorer.", color = Pal.muted(k))
+            T("Open a picture from File Explorer.", color = Pal.muted)
             SkinButton(k, "Pictures…") { s.openExplorer(android.os.Environment.getExternalStorageDirectory().path + "/" + android.os.Environment.DIRECTORY_PICTURES) }
         }
         return
@@ -137,7 +137,7 @@ fun ImageViewer(s: LauncherState, w: Win) {
 
     Column(Modifier.fillMaxSize()) {
         Box(
-            Modifier.fillMaxWidth().weight(1f).background(if (k == SkinKind.CLASSIC) Color(0xFF808080) else Color(0xFF2B2F36)).clipToBounds()
+            Modifier.fillMaxWidth().weight(1f).background(Pal.imageBackdrop).clipToBounds()
                 .onSizeChanged { box = it }
                 .pointerInput(path) { detectTapGestures(onDoubleTap = { if (scale > 1.01f) { scale = 1f; offset = Offset.Zero } else { scale = 2.5f } }) }
                 .pointerInput(path) {
@@ -164,12 +164,12 @@ fun ImageViewer(s: LauncherState, w: Win) {
                         scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y; rotationZ = turn * 90f
                     }, contentScale = ContentScale.Fit)
                 }
-                else -> T(if (res.first) "Can't show this picture." else "Loading…", color = Color.White)
+                else -> T(if (res.first) "Can't show this picture." else "Loading…", color = Pal.imageBackdropText)
             }
         }
         // Toolbar, Picture-and-Fax-Viewer style.
         Row(
-            Modifier.fillMaxWidth().background(Pal.body(k)).horizontalScroll(rememberScrollState()).padding(6.dp),
+            Modifier.fillMaxWidth().background(Pal.face).horizontalScroll(rememberScrollState()).padding(6.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
             SmallButton(k, "◀") { show(-1) }
@@ -221,8 +221,8 @@ fun ImageViewer(s: LauncherState, w: Win) {
                 DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(file.lastModified())),
                 if (scale > 1.01f) "${(scale * 100).toInt()}%" else null,
             ).joinToString("  ·  "),
-            Modifier.fillMaxWidth().background(Pal.body(k)).padding(horizontal = 8.dp, vertical = 4.dp),
-            size = 11.sp, color = Pal.muted(k), maxLines = 1,
+            Modifier.fillMaxWidth().background(Pal.face).padding(horizontal = 8.dp, vertical = 4.dp),
+            size = 11.sp, color = Pal.muted, maxLines = 1,
         )
     }
 }

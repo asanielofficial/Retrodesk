@@ -8,6 +8,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -84,7 +87,7 @@ fun LauncherScreen(s: LauncherState) {
     val barH = if (s.topBar) max(cutTop.value, 26f).dp else 0.dp
     val insets = if (s.topBar) WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom) else WindowInsets.displayCutout
     BoxWithConstraints(
-        Modifier.fillMaxSize().background(if (s.wall == SYSTEM_WALL) Color.Transparent else Color.Black).windowInsetsPadding(insets)
+        Modifier.fillMaxSize().background(if (s.wall == SYSTEM_WALL) Color.Transparent else Pal.appScreen).windowInsetsPadding(insets)
             .onGloballyPositioned { origin = it.positionInRoot() },
     ) {
         val screenH = maxHeight
@@ -143,11 +146,29 @@ private fun Scrim(onTap: () -> Unit) {
 
 @Composable
 private fun ContextMenu(s: LauncherState, m: MenuSpec, origin: Offset) {
+    // A submenu opens beside its row; the parent stays visible underneath it.
+    var sub by remember(m) { mutableStateOf<MenuSpec?>(null) }
+    MenuPanel(s, m, origin, onSub = { sub = it })
+    sub?.let { MenuPanel(s, it, origin, onSub = { }) }
+}
+
+@Composable
+private fun MenuPanel(s: LauncherState, m: MenuSpec, origin: Offset, onSub: (MenuSpec) -> Unit) {
     val k = s.skin
+    val gutter = 30.dp
     val look = when (k) {
-        SkinKind.CLASSIC -> Modifier.bevel().padding(3.dp)
-        SkinKind.LUNA -> Modifier.shadow(4.dp).background(Color.White).border(1.dp, Color(0xFFACA899)).padding(2.dp)
-        SkinKind.AERO -> Modifier.shadow(5.dp).background(Color(0xFFF0F0F0)).border(1.dp, Color(0xFF979797)).padding(2.dp)
+        SkinKind.CLASSIC -> Modifier.bevel(fill = Pal.menu).padding(3.dp)
+        SkinKind.LUNA -> Modifier.shadow(4.dp).background(Pal.menu).border(1.dp, Pal.outline).padding(2.dp)
+        SkinKind.AERO -> Modifier.shadow(6.dp, RoundedCornerShape(4.dp)).background(Pal.menu, RoundedCornerShape(4.dp))
+            .border(1.dp, Pal.outline, RoundedCornerShape(4.dp))
+            .drawBehind {
+                // Icon gutter: a pale strip with a hairline, as in Windows 7.
+                val g = (gutter + 2.dp).toPx()
+                drawRect(Pal.face.copy(alpha = 0.6f), Offset(2.dp.toPx(), 2.dp.toPx()), Size(g - 2.dp.toPx(), size.height - 4.dp.toPx()))
+                drawLine(Pal.groupLine, Offset(g, 2.dp.toPx()), Offset(g, size.height - 2.dp.toPx()), 1.dp.toPx())
+                drawLine(Pal.light, Offset(g + 1.dp.toPx(), 2.dp.toPx()), Offset(g + 1.dp.toPx(), size.height - 2.dp.toPx()), 1.dp.toPx())
+            }
+            .padding(2.dp)
     }
     Column(
         Modifier
@@ -166,20 +187,44 @@ private fun ContextMenu(s: LauncherState, m: MenuSpec, origin: Offset) {
     ) {
         m.items.forEach { item ->
             if (item.label == "-") {
-                Box(Modifier.fillMaxWidth().padding(vertical = 3.dp).height(1.dp).background(if (k == SkinKind.CLASSIC) Pal.shadow else Color(0xFFD8D8D8)))
+                // Classic etches the line (shadow over edge); the others start it after the gutter.
+                val start = if (k == SkinKind.AERO) gutter + 4.dp else if (k == SkinKind.LUNA) 4.dp else 0.dp
+                Column(Modifier.fillMaxWidth().padding(start = start, top = 3.dp, bottom = 3.dp)) {
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(if (k == SkinKind.AERO) Pal.groupLine else Pal.shadow))
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(if (k == SkinKind.LUNA) Pal.menu else Pal.edge))
+                }
             } else {
-                Pressable(Modifier.fillMaxWidth(), enabled = item.enabled, onClick = { s.menu = null; item.action() }) { p ->
+                var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                Pressable(
+                    Modifier.fillMaxWidth().onGloballyPositioned { coords = it },
+                    enabled = item.enabled,
+                    onClick = {
+                        val subItems = item.sub
+                        if (subItems != null) {
+                            val c = coords
+                            val at = c?.localToRoot(Offset(c.size.width.toFloat() - 12f, 0f)) ?: Offset(m.x, m.y)
+                            onSub(MenuSpec(at.x, at.y, subItems))
+                        } else { s.menu = null; item.action() }
+                    },
+                ) { p ->
                     val hl = when {
                         !p -> Modifier
-                        k == SkinKind.CLASSIC -> Modifier.background(Pal.navy)
-                        k == SkinKind.LUNA -> Modifier.background(Pal.lunaSel)
-                        else -> Modifier.background(Brush.verticalGradient(listOf(Color(0xFFF2F9FD), Color(0xFFD6ECFA))), RoundedCornerShape(3.dp))
+                        k == SkinKind.AERO -> Modifier
+                            .background(Brush.verticalGradient(listOf(Pal.hoverTop, Pal.hoverBottom)), RoundedCornerShape(3.dp))
+                            .border(1.dp, Pal.hover, RoundedCornerShape(3.dp))
+                        else -> Modifier.background(Pal.selection)
                     }
-                    Box(hl.fillMaxWidth().height(42.dp).padding(start = 26.dp, end = 16.dp), contentAlignment = Alignment.CenterStart) {
-                        T(
-                            item.label, bold = item.bold, maxLines = 1,
-                            color = when { !item.enabled -> Color(0xFF8A8A8A); p && k != SkinKind.AERO -> Color.White; else -> Color.Black },
-                        )
+                    // Aero's glass hover is light, so its text stays in the text colour.
+                    val fg = when { !item.enabled -> Pal.disabled; p && k != SkinKind.AERO -> Pal.selectionText; else -> Pal.text }
+                    Row(hl.fillMaxWidth().height(42.dp).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.width(gutter), contentAlignment = Alignment.Center) {
+                            if (item.checked == true) {
+                                if (item.radio) Box(Modifier.size(7.dp).background(fg, androidx.compose.foundation.shape.CircleShape))
+                                else T("✓", color = fg, bold = true, size = 14.sp)
+                            }
+                        }
+                        T(item.label, Modifier.weight(1f).padding(start = 4.dp), bold = item.bold, maxLines = 1, color = fg)
+                        if (item.sub != null) T("▸", color = fg, size = 12.sp)
                     }
                 }
             }
@@ -191,13 +236,9 @@ private fun ContextMenu(s: LauncherState, m: MenuSpec, origin: Offset) {
 private fun Balloon(s: LauncherState, n: TrayNotif, modifier: Modifier) {
     val k = s.skin
     LaunchedEffect(n.key) { delay(7000); if (s.balloon?.key == n.key) s.balloon = null }
-    val look = when (k) {
-        SkinKind.CLASSIC -> Modifier.background(Pal.tooltip).border(1.dp, Color.Black)
-        SkinKind.LUNA -> Modifier.background(Pal.tooltip, RoundedCornerShape(8.dp)).border(1.dp, Color.Black, RoundedCornerShape(8.dp))
-        SkinKind.AERO -> Modifier.shadow(6.dp, RoundedCornerShape(4.dp))
-            .background(Brush.verticalGradient(listOf(Color.White, Color(0xFFE4E5F0))), RoundedCornerShape(4.dp))
-            .border(1.dp, Color(0xFF767676), RoundedCornerShape(4.dp))
-    }
+    // Tooltip recipe: pale yellow with a black outline in light modes, window with a border in dark.
+    val sh = RoundedCornerShape(if (k == SkinKind.CLASSIC) 0.dp else if (k == SkinKind.LUNA) 8.dp else 4.dp)
+    val look = Modifier.shadow(if (k == SkinKind.CLASSIC) 0.dp else 4.dp, sh).background(Pal.tooltip, sh).border(1.dp, Pal.tooltipBorder, sh)
     val app = s.repo.byPackage(n.pkg)
     Pressable(modifier.widthIn(max = 290.dp), onClick = { s.balloon = null; s.open(Builtin.NOTIFDETAIL, arg = n.key) }) {
         Row(look.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -215,21 +256,17 @@ private fun Balloon(s: LauncherState, n: TrayNotif, modifier: Modifier) {
 private fun StandBy(s: LauncherState) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000 - now % 1000) } }
-    val bg = when (s.skin) {
-        SkinKind.CLASSIC -> Modifier.background(Color.Black)
-        SkinKind.LUNA -> Modifier.background(Brush.verticalGradient(listOf(Color(0xFF00309C), Color(0xFF5A7EDC), Color(0xFF00309C))))
-        SkinKind.AERO -> Modifier.background(Brush.linearGradient(listOf(Color(0xFF031D45), Color(0xFF0B4B8B), Color(0xFF08294F))))
-    }
+    val bg = Modifier.background(Pal.standby())
     Box(
         bg.fillMaxSize().pointerInput(Unit) { detectTapGestures { s.standby = false } },
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (s.skin == SkinKind.CLASSIC) {
-                T("It's now safe to turn off\nyour phone.", color = Color(0xFFFF8C1A), size = 22.sp, align = TextAlign.Center)
+                T("It's now safe to turn off\nyour phone.", color = Pal.standbyClassicText, size = 22.sp, align = TextAlign.Center)
             } else {
-                T(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(now)), color = Color.White, size = 60.sp)
-                T(DateFormat.getDateInstance(DateFormat.FULL).format(Date(now)), color = Color(0xCCFFFFFF), size = 16.sp)
+                T(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(now)), color = Pal.standbyText, size = 60.sp)
+                T(DateFormat.getDateInstance(DateFormat.FULL).format(Date(now)), color = Pal.standbyText.copy(alpha = 0.8f), size = 16.sp)
             }
         }
     }
@@ -246,7 +283,7 @@ private fun ZoomOutline(s: LauncherState, z: ZoomSpec, origin: Offset) {
         try { t.animateTo(1f, tween(240, easing = LinearEasing)) }
         finally { z.onDone(); if (s.zoom === z) s.zoom = null }
     }
-    val color = if (s.skin == SkinKind.CLASSIC) Color(0xFF808080) else Color(0xCCFFFFFF)
+    val color = Pal.zoomOutline
     Canvas(Modifier.fillMaxSize()) {
         val stroke = Stroke(2.dp.toPx())
         // Draw a short trail of frames behind the leading one.
@@ -269,13 +306,8 @@ private fun lerpRect(a: Rect, b: Rect, f: Float) = Rect(
 private fun Tooltip(s: LauncherState, tip: Tip, origin: Offset) {
     LaunchedEffect(Unit) { delay(2500); if (s.tip === tip) s.tip = null }
     val k = s.skin
-    val look = when (k) {
-        SkinKind.CLASSIC -> Modifier.background(Pal.tooltip).border(1.dp, Color.Black)
-        SkinKind.LUNA -> Modifier.shadow(2.dp).background(Pal.tooltip).border(1.dp, Color.Black)
-        SkinKind.AERO -> Modifier.shadow(3.dp, RoundedCornerShape(2.dp))
-            .background(Brush.verticalGradient(listOf(Color.White, Color(0xFFE4E5F0))), RoundedCornerShape(2.dp))
-            .border(1.dp, Color(0xFF767676), RoundedCornerShape(2.dp))
-    }
+    val sh = RoundedCornerShape(if (k == SkinKind.AERO) 2.dp else 0.dp)
+    val look = Modifier.shadow(if (k == SkinKind.CLASSIC) 0.dp else 2.dp, sh).background(Pal.tooltip, sh).border(1.dp, Pal.tooltipBorder, sh)
     Box(
         Modifier.layout { measurable, c ->
             val p = measurable.measure(c.copy(minWidth = 0, minHeight = 0))
@@ -287,5 +319,5 @@ private fun Tooltip(s: LauncherState, tip: Tip, origin: Offset) {
                 p.place(x, y)
             }
         }.widthIn(max = 260.dp).then(look).padding(horizontal = 6.dp, vertical = 3.dp),
-    ) { T(tip.text, size = 12.sp, color = if (k == SkinKind.AERO) Color(0xFF575757) else Color.Black) }
+    ) { T(tip.text, size = 12.sp, color = Pal.tooltipText) }
 }

@@ -168,7 +168,7 @@ object Glyphs {
         addPath(
             pathData = PathParser().parsePathString("M16 2.5l3.4 10.1L29.5 16l-10.1 3.4L16 29.5l-3.4-10.1L2.5 16l10.1-3.4z").toNodes(),
             fill = SolidColor(color),
-            stroke = SolidColor(Color(0x73000000)),
+            stroke = SolidColor(Pal.glyphOutline),
             strokeLineWidth = 1f,
         )
     }.build()
@@ -207,6 +207,7 @@ object Glyphs {
         Builtin.MSGBOX -> msgInfo
         Builtin.NOTIFDETAIL -> bell
         Builtin.APPPROPS -> gear
+        Builtin.APPWIN -> gadget
         Builtin.TASKMGR -> taskmgr
         Builtin.SHUTDOWN -> power
     }

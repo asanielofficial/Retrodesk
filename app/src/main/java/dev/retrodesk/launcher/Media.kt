@@ -352,7 +352,7 @@ fun TransportButton(k: SkinKind, icon: MediaIcon, big: Boolean = false, on: Bool
     Pressable(enabled = enabled, onClick = onClick) { p ->
         val sz = if (big) 46.dp else 38.dp
         Box(Modifier.size(sz).skinButton(k, p || on), contentAlignment = Alignment.Center) {
-            MediaGlyph(icon, when { !enabled -> Color(0xFF9A9A9A); on -> Pal.sel(k); else -> Color(0xFF1E1E1E) }, if (big) 22.dp else 17.dp)
+            MediaGlyph(icon, when { !enabled -> Pal.disabled; on -> Pal.selection; else -> Pal.text }, if (big) 22.dp else 17.dp)
         }
     }
 }
@@ -381,23 +381,23 @@ fun SkinSlider(k: SkinKind, value: Float, modifier: Modifier = Modifier, enabled
                 // Sunken groove with a raised rectangular thumb.
                 drawRect(Pal.shadow, Offset(0f, cy - 2 * p), Size(size.width, p))
                 drawRect(Pal.dark, Offset(p, cy - p), Size(size.width - 2 * p, p))
-                drawRect(Pal.hi, Offset(0f, cy + p), Size(size.width, p))
+                drawRect(Pal.edge, Offset(0f, cy + p), Size(size.width, p))
                 val tw = 11 * p; val th = 21 * p
                 val l = (x - tw / 2).coerceIn(0f, size.width - tw); val t = cy - th / 2
                 drawRect(Pal.face, Offset(l, t), Size(tw, th))
-                drawRect(Pal.hi, Offset(l, t), Size(tw, p)); drawRect(Pal.hi, Offset(l, t), Size(p, th))
+                drawRect(Pal.edge, Offset(l, t), Size(tw, p)); drawRect(Pal.edge, Offset(l, t), Size(p, th))
                 drawRect(Pal.dark, Offset(l, t + th - p), Size(tw, p)); drawRect(Pal.dark, Offset(l + tw - p, t), Size(p, th))
                 drawRect(Pal.shadow, Offset(l + p, t + th - 2 * p), Size(tw - 2 * p, p)); drawRect(Pal.shadow, Offset(l + tw - 2 * p, t + p), Size(p, th - 2 * p))
             }
             else -> {
-                val fill = if (k == SkinKind.LUNA) Color(0xFF3D95FF) else Color(0xFF2E8BE6)
-                drawRoundRect(Color(0xFFD7DCE3), Offset(0f, cy - 2.5f * p), Size(size.width, 5 * p), CornerRadius(2.5f * p))
+                val fill = Pal.sliderFill
+                drawRoundRect(Pal.sliderTrack, Offset(0f, cy - 2.5f * p), Size(size.width, 5 * p), CornerRadius(2.5f * p))
                 drawRoundRect(fill, Offset(0f, cy - 2.5f * p), Size(x, 5 * p), CornerRadius(2.5f * p))
-                drawRoundRect(Color(0xFF8A96A3), Offset(0f, cy - 2.5f * p), Size(size.width, 5 * p), CornerRadius(2.5f * p), style = Stroke(p))
+                drawRoundRect(Pal.sliderLine, Offset(0f, cy - 2.5f * p), Size(size.width, 5 * p), CornerRadius(2.5f * p), style = Stroke(p))
                 val r = 8 * p
                 val cx = x.coerceIn(r, size.width - r)
-                drawCircle(Color.White, r, Offset(cx, cy))
-                drawCircle(if (k == SkinKind.LUNA) Color(0xFF3C8D2F) else Color(0xFF3A6EA5), r, Offset(cx, cy), style = Stroke(1.5f * p))
+                drawCircle(Pal.sliderThumb, r, Offset(cx, cy))
+                drawCircle(Pal.sliderThumbRing, r, Offset(cx, cy), style = Stroke(1.5f * p))
                 drawCircle(fill.copy(alpha = 0.35f), r - 3 * p, Offset(cx, cy))
             }
         }
@@ -415,7 +415,7 @@ fun SeekRow(k: SkinKind, pos: Long, dur: Long, enabled: Boolean, onSeek: (Long) 
 
 @Composable
 private fun ArtBox(art: ImageBitmap?, size: Dp, k: SkinKind) {
-    Box(Modifier.size(size).background(Color(0xFF1B1F24)).border(1.dp, Pal.edge(k)), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(size).background(Pal.mediaScreen).border(1.dp, Pal.outline), contentAlignment = Alignment.Center) {
         if (art != null) Image(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Image(Glyphs.media, null, Modifier.size(size * 0.6f))
     }
@@ -453,7 +453,7 @@ fun MiniPlayer(s: LauncherState, c: MediaController, modifier: Modifier = Modifi
                 Pressable(onClick = { app?.let { s.launch(it.key) } }) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (app != null) Image(app.icon, null, Modifier.size(14.dp))
-                        T(app?.label ?: c.packageName, size = 11.sp, color = Pal.muted(k), maxLines = 1)
+                        T(app?.label ?: c.packageName, size = 11.sp, color = Pal.muted, maxLines = 1)
                     }
                 }
             }
@@ -483,7 +483,7 @@ fun LocalMiniPlayer(s: LauncherState, modifier: Modifier = Modifier) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     T(t.title, bold = true, maxLines = 1)
                     if (t.artist.isNotBlank()) T(t.artist, size = 13.sp, maxLines = 1)
-                    T("Media Player", size = 11.sp, color = Pal.muted(k), maxLines = 1)
+                    T("Media Player", size = 11.sp, color = Pal.muted, maxLines = 1)
                 }
             }
         }
@@ -502,13 +502,12 @@ fun MediaFlyout(s: LauncherState, modifier: Modifier = Modifier) {
     val k = s.skin
     val look = when (k) {
         SkinKind.CLASSIC -> Modifier.bevel().padding(4.dp)
-        SkinKind.LUNA -> Modifier.background(Pal.lunaBody, RoundedCornerShape(6.dp)).border(1.dp, Color(0xFF0831D9), RoundedCornerShape(6.dp)).padding(6.dp)
-        SkinKind.AERO -> Modifier.background(Color(0xF2F0F4F9), RoundedCornerShape(6.dp)).border(1.dp, Color(0xFF6D7A8C), RoundedCornerShape(6.dp)).padding(6.dp)
+        else -> Modifier.background(Pal.menu, RoundedCornerShape(6.dp)).border(1.dp, Pal.border, RoundedCornerShape(6.dp)).padding(6.dp)
     }
     Column(modifier.width(300.dp).then(look), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         LocalMiniPlayer(s)
         MediaHub.sessions.take(2).forEach { c -> MiniPlayer(s, c) }
-        if (Player.current == null && MediaHub.sessions.isEmpty()) T("Nothing is playing.", Modifier.padding(8.dp), color = Pal.muted(k))
+        if (Player.current == null && MediaHub.sessions.isEmpty()) T("Nothing is playing.", Modifier.padding(8.dp), color = Pal.muted)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             SmallButton(k, "Media Player") { s.mediaFlyout = false; s.open(Builtin.MEDIA) }
         }
@@ -520,7 +519,7 @@ fun MediaFlyout(s: LauncherState, modifier: Modifier = Modifier) {
 fun Visualizer(k: SkinKind, playing: Boolean, modifier: Modifier = Modifier) {
     var phase by remember { mutableLongStateOf(0L) }
     LaunchedEffect(playing) { while (playing) { phase += 1; delay(70) } }
-    val bar = when (k) { SkinKind.CLASSIC -> Color(0xFF39FF14); SkinKind.LUNA -> Color(0xFF6CB4FF); SkinKind.AERO -> Color(0xFF7FE3FF) }
+    val bar = Pal.visualizer
     Canvas(modifier) {
         val n = 24
         val gap = size.width / n
@@ -532,7 +531,7 @@ fun Visualizer(k: SkinKind, playing: Boolean, modifier: Modifier = Modifier) {
             }
             val bh = h * size.height * 0.9f
             drawRect(bar, Offset(i * gap + gap * 0.15f, size.height - bh), Size(gap * 0.7f, bh))
-            drawRect(Color.White.copy(alpha = 0.6f), Offset(i * gap + gap * 0.15f, size.height - bh), Size(gap * 0.7f, 2.dp.toPx()))
+            drawRect(Pal.visualizerCap, Offset(i * gap + gap * 0.15f, size.height - bh), Size(gap * 0.7f, 2.dp.toPx()))
         }
     }
 }
