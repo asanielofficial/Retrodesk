@@ -554,9 +554,9 @@ private fun SystemTab(s: LauncherState, ctx: android.content.Context) {
         AccessRow(s, "Usage access (app windows on the taskbar)", s.usageOk) { s.openIntent(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
     }
     Group(k, "Android apps open") {
-        Choice(k, "Full screen", s.appWinMode == 0) { s.appWinMode = 0; s.saveSettings() }
-        Choice(k, "In RetroDesk windows (Shizuku)", s.appWinMode == 1) { s.appWinMode = 1; s.saveSettings() }
-        Choice(k, "In Android floating windows", s.appWinMode == 2) { s.appWinMode = 2; s.saveSettings() }
+        Choice(k, "Full screen", s.appWinMode == 0, radio = true) { s.appWinMode = 0; s.saveSettings() }
+        Choice(k, "In RetroDesk windows (Shizuku)", s.appWinMode == 1, radio = true) { s.appWinMode = 1; s.saveSettings() }
+        Choice(k, "In Android floating windows", s.appWinMode == 2, radio = true) { s.appWinMode = 2; s.saveSettings() }
         if (s.appWinMode == 1) {
             val st = ShizukuBridge.status
             T(ShizukuBridge.describe(st) + if (st != ShizukuBridge.Status.READY) " Until then, apps open full screen." else "",
