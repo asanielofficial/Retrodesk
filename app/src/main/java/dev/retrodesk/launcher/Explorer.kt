@@ -197,15 +197,6 @@ fun Explorer(s: LauncherState, w: Win) {
             s.openIntent(Intent.createChooser(view, f.name).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
         }
     }
-    /** Pictures and music open in RetroDesk's own viewers; everything else goes to Android. */
-    fun openFile(f: File) {
-        when {
-            isImage(f) -> s.viewImage(f.path)
-            isAudio(f) -> s.playFile(f)
-            isThemeFile(f) -> installTheme(f)
-            else -> openWith(f)
-        }
-    }
     /** Theme files (THEMING.md section 7): validated as a whole, then added to Control Panel → Theme. */
     fun installTheme(f: File) {
         val text = runCatching { f.readText() }.getOrNull()
@@ -217,6 +208,15 @@ fun Explorer(s: LauncherState, w: Win) {
             )
             else DialogSpec("Theme file", MsgIcon.ERROR, "${f.name} wasn't installed. Nothing changed.\n\n$err"),
         )
+    }
+    /** Pictures and music open in RetroDesk's own viewers; everything else goes to Android. */
+    fun openFile(f: File) {
+        when {
+            isImage(f) -> s.viewImage(f.path)
+            isAudio(f) -> s.playFile(f)
+            isThemeFile(f) -> installTheme(f)
+            else -> openWith(f)
+        }
     }
     fun share(f: File) {
         runCatching {

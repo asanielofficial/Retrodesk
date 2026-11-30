@@ -125,7 +125,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     var widgetSnap by mutableStateOf(prefs.widgetSnap)
     var appWinMode by mutableIntStateOf(prefs.appWinMode)
     /** Virtual display behind each RetroDesk app window, by window id. Kept while minimized. */
-    val appDisplays = HashMap<Int, Int>()
+    val appDisplays = HashMap<String, Int>()
     /** Refreshed on resume: whether freeform windows work, and whether usage access is granted. */
     var freeformOk by mutableStateOf(false)
     var usageOk by mutableStateOf(false)
