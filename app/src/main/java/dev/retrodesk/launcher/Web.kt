@@ -77,6 +77,8 @@ class WebPage(ctx: Context, private val s: LauncherState, private val w: Win) {
     /** Full-screen video from the page. */
     var custom by mutableStateOf<View?>(null)
     private var customCb: WebChromeClient.CustomViewCallback? = null
+    /** This page, named so the WebView setup below doesn't confuse it with the WebView's own url/title/progress. */
+    private val page get() = this
 
     val view: WebView = WebView(ctx).apply {
         settings.apply {
@@ -95,21 +97,21 @@ class WebPage(ctx: Context, private val s: LauncherState, private val w: Win) {
         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean = external(r.url)
-            override fun onPageStarted(v: WebView, u: String, icon: Bitmap?) { loading = true; url = u; error = null; sync() }
+            override fun onPageStarted(v: WebView, u: String, icon: Bitmap?) { page.loading = true; page.url = u; page.error = null; sync() }
             override fun onPageFinished(v: WebView, u: String) {
-                loading = false; url = u; sync()
+                page.loading = false; page.url = u; sync()
                 if (u.startsWith("http")) addHistory(v.title ?: u, u)
             }
-            override fun doUpdateVisitedHistory(v: WebView, u: String, isReload: Boolean) { url = u; sync() }
+            override fun doUpdateVisitedHistory(v: WebView, u: String, isReload: Boolean) { page.url = u; sync() }
             override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) {
-                if (r.isForMainFrame) { error = e.description?.toString() ?: "Unknown error"; loading = false }
+                if (r.isForMainFrame) { page.error = e.description?.toString() ?: "Unknown error"; page.loading = false }
             }
         }
         webChromeClient = object : WebChromeClient() {
-            override fun onProgressChanged(v: WebView, p: Int) { progress = p }
-            override fun onReceivedTitle(v: WebView, t: String?) { title = t.orEmpty(); w.caption = t }
-            override fun onShowCustomView(v: View, cb: CustomViewCallback) { custom = v; customCb = cb }
-            override fun onHideCustomView() { custom = null; customCb = null }
+            override fun onProgressChanged(v: WebView, p: Int) { page.progress = p }
+            override fun onReceivedTitle(v: WebView, t: String?) { page.title = t.orEmpty(); w.caption = t }
+            override fun onShowCustomView(v: View, cb: CustomViewCallback) { page.custom = v; page.customCb = cb }
+            override fun onHideCustomView() { page.custom = null; page.customCb = null }
             override fun onShowFileChooser(v: WebView, cb: ValueCallback<Array<Uri>>, p: FileChooserParams): Boolean {
                 val pick = runCatching { p.createIntent() }.getOrNull() ?: Intent(Intent.ACTION_GET_CONTENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE)
                 s.requestDocument(pick) { uri -> cb.onReceiveValue(uri?.let { arrayOf(it) }) }
@@ -229,7 +231,7 @@ fun WebExplorer(s: LauncherState, w: Win) {
             Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp).height(36.dp).field(k).padding(start = 6.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Image(if (secure) Glyphs.lock else Glyphs.web, if (secure) "Secure" else null, Modifier.size(18.dp))
+            Image(if (secure) Glyphs.padlock else Glyphs.web, if (secure) "Secure" else null, Modifier.size(18.dp))
             BasicTextField(
                 address, { address = it },
                 Modifier.weight(1f).onFocusChanged { editing = it.isFocused },
@@ -302,7 +304,7 @@ fun WebExplorer(s: LauncherState, w: Win) {
                 Modifier.weight(1f), color = Pal.muted, size = 12.sp, maxLines = 1,
             )
             if (page.loading) UsageBar(k, page.progress / 100f, Modifier.width(90.dp))
-            if (secure) Image(Glyphs.lock, "Secure", Modifier.size(14.dp))
+            if (secure) Image(Glyphs.padlock, "Secure", Modifier.size(14.dp))
         }
     }
 }

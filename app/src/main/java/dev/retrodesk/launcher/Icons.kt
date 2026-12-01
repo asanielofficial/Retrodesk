@@ -139,8 +139,8 @@ object Glyphs {
         P("M20 7h3v5l-3-3z", 0xFF9C5A23))
     val navStar = vec("navstar",
         P("M16 3l3.9 8.3 9.1 1.1-6.7 6.2 1.8 9L16 23.2 7.9 27.6l1.8-9L3 12.4l9.1-1.1z", 0xFFF6C342, 0xFF9A6A00, 1.2f))
-    /** Padlock for secure pages. */
-    val lock = vec("lock",
+    /** Padlock for secure pages (the existing lock glyph is a tile-style icon). */
+    val padlock = vec("padlock",
         P("M10 14v-3a6 6 0 0 1 12 0v3", null, 0xFF6B5A2A, 2.6f),
         P("M7 14h18v13H7z", 0xFFF2C144, 0xFF8A6A12, 1.2f),
         P("M16 18.5v4", null, 0xFF6B5A2A, 2.4f, round = true))
