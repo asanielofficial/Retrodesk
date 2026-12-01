@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -85,8 +86,11 @@ fun WindowContent(s: LauncherState, w: Win) {
         Builtin.MEDIA -> MediaPlayerWin(s, w)
         Builtin.NOTIFDETAIL -> NotifDetail(s, w)
         Builtin.APPPROPS -> AppProps(s, w)
+        Builtin.APPWIN -> AppWindow(s, w)
         Builtin.TASKMGR -> TaskManager(s, w)
         Builtin.SHUTDOWN -> ShutDown(s, w)
+        Builtin.WEB -> WebExplorer(s, w)
+        Builtin.SWITCHER -> {}
     }
 }
 
@@ -101,8 +105,8 @@ private fun Pad(scroll: Boolean = true, content: @Composable ColumnScope.() -> U
 @Composable
 private fun Section(k: SkinKind, title: String) {
     Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-        T(title, bold = true, color = if (k == SkinKind.LUNA) Color(0xFF0046D5) else Color.Black)
-        Box(Modifier.padding(top = 3.dp).fillMaxWidth().height(1.dp).background(Pal.edge(k)))
+        T(title, bold = true, color = Pal.heading)
+        Box(Modifier.padding(top = 3.dp).fillMaxWidth().height(1.dp).background(Pal.outline))
     }
 }
 
@@ -127,7 +131,7 @@ private fun MyPhone(s: LauncherState, w: Win) {
                         Image(Glyphs.myPhone, null, Modifier.size(56.dp))
                         Column {
                             T(info.device, bold = true, maxLines = 2)
-                            T(info.manufacturer, color = Pal.muted(k), size = 13.sp)
+                            T(info.manufacturer, color = Pal.muted, size = 13.sp)
                         }
                     }
                     Section(k, "System")
@@ -187,7 +191,7 @@ private fun Drive(s: LauncherState, icon: androidx.compose.ui.graphics.vector.Im
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 T(name, bold = true, maxLines = 1)
                 UsageBar(s.skin, if (total > 0) used.toFloat() / total else 0f)
-                T("${gb(used)} used of ${gb(total)}", color = Pal.muted(s.skin), size = 12.sp)
+                T("${gb(used)} used of ${gb(total)}", color = Pal.muted, size = 12.sp)
             }
         }
     }
@@ -196,7 +200,7 @@ private fun Drive(s: LauncherState, icon: androidx.compose.ui.graphics.vector.Im
 @Composable
 private fun KV(key: String, value: String) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        T(key, Modifier.weight(0.35f), color = Color(0xFF555555))
+        T(key, Modifier.weight(0.35f), color = Pal.muted)
         T(value, Modifier.weight(0.65f))
     }
 }
@@ -206,7 +210,7 @@ private fun KV(key: String, value: String) {
 private fun RecycleBin(s: LauncherState) {
     val k = s.skin
     if (s.bin.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { T("Empty", color = Pal.muted(k)) }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { T("Empty", color = Pal.muted) }
         return
     }
     Pad {
@@ -286,7 +290,7 @@ private fun Notepad(s: LauncherState) {
                 BasicTextField(
                     value = q, onValueChange = { find = it; status = null }, singleLine = true,
                     modifier = Modifier.weight(1f).height(32.dp).field(k).padding(horizontal = 6.dp, vertical = 7.dp),
-                    textStyle = TextStyle(fontSize = 14.sp, color = Color.Black),
+                    textStyle = TextStyle(fontSize = 14.sp, color = Pal.text),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { findNext(q) }),
                 )
@@ -302,7 +306,7 @@ private fun Notepad(s: LauncherState) {
                 modifier = Modifier.fillMaxSize()
                     .then(if (s.noteWrap) Modifier else Modifier.horizontalScroll(hs).widthIn(min = maxWidth))
                     .padding(8.dp),
-                textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = s.noteFont.sp, color = Color.Black),
+                textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = s.noteFont.sp, color = Pal.text),
             )
         }
         // Status bar: line and column, like Notepad's.
@@ -311,8 +315,8 @@ private fun Notepad(s: LauncherState) {
         val ln = before.count { it == '\n' } + 1
         val col = pos - (before.lastIndexOf('\n') + 1) + 1
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp)) {
-            T(status ?: "${tv.text.length} chars", Modifier.weight(1f), size = 12.sp, color = Pal.muted(k), maxLines = 1)
-            T("Ln $ln, Col $col", size = 12.sp, color = Pal.muted(k))
+            T(status ?: "${tv.text.length} chars", Modifier.weight(1f), size = 12.sp, color = Pal.muted, maxLines = 1)
+            T("Ln $ln, Col $col", size = 12.sp, color = Pal.muted)
         }
     }
 }
@@ -332,10 +336,10 @@ fun MenuBarItem(s: LauncherState, label: String, items: () -> List<MenuItem>) {
     ) { p ->
         val hl = when {
             !p -> Modifier
-            s.skin == SkinKind.CLASSIC -> Modifier.background(Pal.navy)
-            else -> Modifier.background(Pal.sel(s.skin))
+            s.skin == SkinKind.CLASSIC -> Modifier.background(Pal.selection)
+            else -> Modifier.background(Pal.selection)
         }
-        T(label, hl.padding(horizontal = 10.dp, vertical = 6.dp), color = if (p) Color.White else Color.Black, size = 14.sp)
+        T(label, hl.padding(horizontal = 10.dp, vertical = 6.dp), color = if (p) Pal.selectionText else Pal.text, size = 14.sp)
     }
 }
 
@@ -379,7 +383,7 @@ private fun Calculator(k: SkinKind) {
                     val isOp = key in listOf("÷", "×", "−", "+", "=")
                     Pressable(Modifier.weight(1f).fillMaxSize(), onClick = { press(key) }) { p ->
                         Box(Modifier.fillMaxSize().skinButton(k, p), contentAlignment = Alignment.Center) {
-                            T(key, size = 17.sp, bold = isOp, color = if (isOp) Color(0xFFB00000) else Color.Black)
+                            T(key, size = 17.sp, bold = isOp, color = if (isOp) Pal.danger else Pal.text)
                         }
                     }
                 }
@@ -393,25 +397,12 @@ private fun Calculator(k: SkinKind) {
 private fun DisplayProps(s: LauncherState, w: Win) {
     val k = s.skin
     val ctx = LocalContext.current
+    val pend = remember(w.id) { PendingTheme() }
     Pad {
         Tabs(k, listOf("Theme", "Desktop", "Behavior", "System"), w.tab) { w.tab = it }
         Column(Modifier.fillMaxWidth().panel(k).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             when (w.tab) {
-                0 -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SkinKind.entries.forEach { sk ->
-                        val on = sk == s.skin
-                        Pressable(Modifier.weight(1f), onClick = { s.skin = sk; s.saveSettings() }) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                ThemeThumb(sk, Modifier.fillMaxWidth().aspectRatio(0.78f).then(if (on) Modifier.border(2.dp, Pal.sel(k)) else Modifier).padding(3.dp))
-                                T(
-                                    sk.name.lowercase().replaceFirstChar { it.uppercase() },
-                                    if (on) Modifier.background(Pal.sel(k)).padding(horizontal = 4.dp) else Modifier.padding(horizontal = 4.dp),
-                                    color = if (on) Color.White else Color.Black, size = 13.sp,
-                                )
-                            }
-                        }
-                    }
-                }
+                0 -> ThemesTab(s, pend)
                 1 -> {
                     Group(k, "Wallpaper") {
                         Column(Modifier.fillMaxWidth().field(k).padding(2.dp)) {
@@ -419,11 +410,11 @@ private fun DisplayProps(s: LauncherState, w: Win) {
                                 val on = s.wall == id
                                 Pressable(Modifier.fillMaxWidth(), onClick = { s.wall = id; s.saveSettings() }) {
                                     Row(
-                                        Modifier.fillMaxWidth().then(if (on) Modifier.background(Pal.sel(k)) else Modifier).padding(horizontal = 8.dp).height(38.dp),
+                                        Modifier.fillMaxWidth().then(if (on) Modifier.background(Pal.selection) else Modifier).padding(horizontal = 8.dp).height(38.dp),
                                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
-                                        Wallpaper(s.skin, id, Modifier.size(26.dp, 18.dp).border(1.dp, Color.Black), preview = true)
-                                        T(label, color = if (on) Color.White else Color.Black)
+                                        Wallpaper(s.skin, id, Modifier.size(26.dp, 18.dp).border(1.dp, Pal.dark), preview = true)
+                                        T(label, color = if (on) Pal.selectionText else Pal.text)
                                     }
                                 }
                             }
@@ -435,8 +426,16 @@ private fun DisplayProps(s: LauncherState, w: Win) {
                         }
                     }
                     Group(k, "Icon size") {
-                        Choice(k, "Large, 4 per row", s.iconLarge, radio = true) { s.iconLarge = true; s.saveSettings(); s.normalize() }
-                        Choice(k, "Small, 5 per row", !s.iconLarge, radio = true) { s.iconLarge = false; s.saveSettings(); s.normalize() }
+                        Choice(k, "Large, 4 per row", s.iconLarge, radio = true) { s.iconLarge = true; s.saveSettings(); s.normalize(); if (s.widgetSnap) s.snapAllWidgets() }
+                        Choice(k, "Small, 5 per row", !s.iconLarge, radio = true) { s.iconLarge = false; s.saveSettings(); s.normalize(); if (s.widgetSnap) s.snapAllWidgets() }
+                    }
+                    Group(k, "Widgets") {
+                        Choice(k, "Snap widgets to the icon grid", s.widgetSnap, radio = false) {
+                            s.widgetSnap = !s.widgetSnap; s.saveSettings(); if (s.widgetSnap) s.snapAllWidgets()
+                        }
+                        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
+                            SkinButton(k, "Add a widget…") { s.open(Builtin.GADGETS) }
+                        }
                     }
                 }
                 2 -> {
@@ -456,11 +455,90 @@ private fun DisplayProps(s: LauncherState, w: Win) {
                 else -> SystemTab(s, ctx)
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { SkinButton(k, "OK") { s.close(w) } }
+        // Theme choices wait for OK or Apply; Cancel drops them. Other tabs apply as you go.
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
+            SkinButton(k, "OK") { pend.commit(s); s.close(w) }
+            SkinButton(k, "Cancel") { s.close(w) }
+            SkinButton(k, "Apply", enabled = pend.changed) { pend.commit(s) }
+        }
     }
 }
 
-/** Mini preview of a skin: wallpaper, a window and a taskbar. */
+/** Themes tab choices not yet applied. */
+private class PendingTheme {
+    var id by mutableStateOf(Theme.themeId)
+    var dark by mutableStateOf(Theme.dark)
+    var colour by mutableStateOf(Theme.colourId)
+    val changed get() = id != Theme.themeId || dark != Theme.dark || colour != Theme.colourId
+    fun commit(s: LauncherState) { if (changed) s.setTheme(id, dark, colour) }
+}
+
+@Composable
+private fun ThemesTab(s: LauncherState, pend: PendingTheme) {
+    val k = s.skin
+    val ctx = LocalContext.current
+    Group(k, "Mode") {
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Box(Modifier.weight(1f)) { Choice(k, "Light", !pend.dark, radio = true) { pend.dark = false } }
+            Box(Modifier.weight(1f)) { Choice(k, "Dark", pend.dark, radio = true) { pend.dark = true } }
+        }
+    }
+    Group(k, "Theme") {
+        Column(Modifier.fillMaxWidth().field(k).padding(2.dp)) {
+            Themes.all(pend.dark).forEach { t ->
+                val on = pend.id == t.id
+                Pressable(Modifier.fillMaxWidth(), onClick = { pend.id = t.id }) {
+                    Row(
+                        Modifier.fillMaxWidth().then(if (on) Modifier.background(Pal.selection) else Modifier).padding(horizontal = 8.dp).height(36.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        T(t.name, Modifier.weight(1f), color = if (on) Pal.selectionText else Pal.text, maxLines = 1)
+                        if (!Themes.builtIn(t.id)) T("file", color = if (on) Pal.selectionMuted else Pal.muted, size = 11.sp)
+                    }
+                }
+            }
+        }
+    }
+    Group(k, "Color") {
+        // Swatches show the colour as it lands on the chosen theme's title bar.
+        Colours.all.chunked(4).forEach { row ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { c ->
+                    val on = pend.colour == c.id
+                    val sw = Theme.make(pend.id, pend.dark, c.id)
+                    Pressable(Modifier.weight(1f), onClick = { pend.colour = c.id }) {
+                        Column(
+                            Modifier.fillMaxWidth().then(if (on) Modifier.border(2.dp, Pal.selection) else Modifier).padding(3.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Box(Modifier.fillMaxWidth().height(18.dp).background(Brush.horizontalGradient(listOf(sw.title1, sw.title2))).border(1.dp, Pal.outline))
+                            T(c.name, color = Pal.text, size = 11.sp, maxLines = 1)
+                        }
+                    }
+                }
+                repeat(4 - row.size) { Box(Modifier.weight(1f)) }
+            }
+        }
+    }
+    Group(k, "Preview") {
+        ThemePreview(Theme.make(pend.id, pend.dark, pend.colour), Modifier.fillMaxWidth())
+    }
+    Group(k, "Theme files") {
+        T(
+            if (s.themeFiles.isEmpty()) "Open a theme .json file in My Computer to install it."
+            else "${s.themeFiles.size} installed. Open another .json file in My Computer to add more.",
+            color = Pal.muted, size = 12.sp,
+        )
+        if (s.themeFiles.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
+            SkinButton(k, "Remove all") {
+                s.clearThemeFiles()
+                if (!Themes.contains(pend.id)) pend.id = Theme.themeId
+                if (Colours.all.none { it.id == pend.colour }) pend.colour = Theme.colourId
+            }
+        }
+    }
+}
+
 /** Control Panel → System: RetroDesk's own Android settings, permissions, shortcuts and backup. */
 @Composable
 private fun SystemTab(s: LauncherState, ctx: android.content.Context) {
@@ -477,24 +555,43 @@ private fun SystemTab(s: LauncherState, ctx: android.content.Context) {
         AccessRow(s, "Files for File Explorer", s.filesAccess) { s.requestFilesAccess() }
         AccessRow(s, "Usage access (app windows on the taskbar)", s.usageOk) { s.openIntent(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
     }
-    Group(k, "App windows") {
-        Choice(k, "Open Android apps in windows", s.appWindows, radio = false) { s.appWindows = !s.appWindows; s.saveSettings() }
-        val dev = remember(s.freeformOk) { Freeform.devOption(ctx) }
-        val resizable = remember(s.freeformOk) { Freeform.forceResizable(ctx) }
-        T(
-            when {
-                s.freeformOk && resizable -> "Freeform windows are on."
-                s.freeformOk -> "Freeform windows are on. Turn on \u201CForce activities to be resizable\u201D too, or some apps will still open full screen."
-                dev -> "Freeform is switched on but needs a restart of the phone."
-                else -> "This phone needs freeform windows switched on. In Developer options, turn on \u201CEnable freeform windows\u201D and \u201CForce activities to be resizable\u201D, then restart the phone."
-            },
-            Modifier.padding(horizontal = 6.dp, vertical = 4.dp), size = 12.sp, color = Pal.muted(k),
-        )
-        if (!s.freeformOk || !resizable) {
-            LinkRow(s, Glyphs.gear, "Developer options", "Not listed? Tap Build number 7 times in About phone") {
-                runCatching {
-                    ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }.onFailure { s.openIntent(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)) }
+    Group(k, "Android apps open") {
+        Choice(k, "Full screen", s.appWinMode == 0, radio = true) { s.appWinMode = 0; s.saveSettings() }
+        Choice(k, "In RetroDesk windows (Shizuku)", s.appWinMode == 1, radio = true) { s.appWinMode = 1; s.saveSettings() }
+        Choice(k, "In Android floating windows", s.appWinMode == 2, radio = true) { s.appWinMode = 2; s.saveSettings() }
+        if (s.appWinMode == 1) {
+            val st = ShizukuBridge.status
+            T(ShizukuBridge.describe(st) + if (st != ShizukuBridge.Status.READY) " Until then, apps open full screen." else "",
+                Modifier.padding(horizontal = 6.dp, vertical = 4.dp), size = 12.sp, color = Pal.muted)
+            when (st) {
+                ShizukuBridge.Status.NO_PERMISSION -> SkinButton(k, "Allow RetroDesk") { ShizukuBridge.requestPermission() }
+                ShizukuBridge.Status.NOT_RUNNING -> LinkRow(s, Glyphs.gear, "Open Shizuku", "Start it, then come back") {
+                    ctx.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")?.let { s.openIntent(it) }
+                }
+                ShizukuBridge.Status.NOT_INSTALLED, ShizukuBridge.Status.UNSUPPORTED -> LinkRow(s, Glyphs.gear, "Get Shizuku", "shizuku.rikka.app") {
+                    s.openIntent(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://shizuku.rikka.app/download/")))
+                }
+                else -> {}
+            }
+        }
+        if (s.appWinMode == 2) {
+            val dev = remember(s.freeformOk) { Freeform.devOption(ctx) }
+            val resizable = remember(s.freeformOk) { Freeform.forceResizable(ctx) }
+            T(
+                when {
+                    s.freeformOk && resizable -> "Freeform windows are on."
+                    s.freeformOk -> "Freeform windows are on. Turn on \u201CForce activities to be resizable\u201D too, or some apps will still open full screen."
+                    dev -> "Freeform is switched on but needs a restart of the phone."
+                    else -> "In Developer options, turn on \u201CEnable freeform windows\u201D and \u201CForce activities to be resizable\u201D, then restart the phone."
+                },
+                Modifier.padding(horizontal = 6.dp, vertical = 4.dp), size = 12.sp, color = Pal.muted,
+            )
+            if (!s.freeformOk || !resizable) {
+                LinkRow(s, Glyphs.gear, "Developer options", "Not listed? Tap Build number 7 times in About phone") {
+                    runCatching {
+                        ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }.onFailure { s.openIntent(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)) }
+                }
             }
         }
     }
@@ -513,9 +610,24 @@ private fun SystemTab(s: LauncherState, ctx: android.content.Context) {
         LinkRow(s, Glyphs.drive, "Restore settings…", "From a RetroDesk backup file") {
             s.restoreSettings { s.error("Restore settings", "That file isn't a RetroDesk backup.") }
         }
+        Choice(k, "Keep a daily backup in Documents/RetroDesk", s.autoBackup, radio = false) {
+            s.autoBackup = !s.autoBackup; s.saveSettings()
+            if (s.autoBackup) { if (!s.filesAccess) s.requestFilesAccess(); s.autoBackupNow(force = true) }
+        }
+        if (s.autoBackup) {
+            val last = s.prefs.lastAutoBackup
+            T(
+                when {
+                    !s.filesAccess -> "Needs file access to write the backup."
+                    last > 0 -> "Last saved " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(last)) + ". Open it in My Computer to restore."
+                    else -> "Saves when you leave the home screen."
+                },
+                Modifier.padding(start = 30.dp), color = Pal.muted, size = 12.sp,
+            )
+        }
     }
     val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "" }
-    T("RetroDesk $version", Modifier.fillMaxWidth().padding(top = 4.dp), color = Pal.muted(k), size = 12.sp, align = TextAlign.Center)
+    T("RetroDesk $version", Modifier.fillMaxWidth().padding(top = 4.dp), color = Pal.muted, size = 12.sp, align = TextAlign.Center)
 }
 
 @Composable
@@ -523,15 +635,15 @@ private fun LinkRow(s: LauncherState, icon: androidx.compose.ui.graphics.vector.
     val k = s.skin
     Pressable(Modifier.fillMaxWidth(), onClick = onClick) { p ->
         Row(
-            Modifier.fillMaxWidth().then(if (p) Modifier.background(Pal.sel(k)) else Modifier).defaultMinSize(minHeight = 40.dp).padding(horizontal = 6.dp, vertical = 4.dp),
+            Modifier.fillMaxWidth().then(if (p) Modifier.background(Pal.selection) else Modifier).defaultMinSize(minHeight = 40.dp).padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Image(icon, null, Modifier.size(22.dp))
             Column(Modifier.weight(1f)) {
-                T(label, color = if (p) Color.White else Color.Black, maxLines = 1)
-                detail?.let { T(it, color = if (p) Color(0xDDFFFFFF) else Pal.muted(k), size = 11.sp, maxLines = 2) }
+                T(label, color = if (p) Pal.selectionText else Pal.text, maxLines = 1)
+                detail?.let { T(it, color = if (p) Pal.selectionMuted else Pal.muted, size = 11.sp, maxLines = 2) }
             }
-            T("›", color = if (p) Color.White else Pal.muted(k), size = 18.sp)
+            T("›", color = if (p) Pal.selectionText else Pal.muted, size = 18.sp)
         }
     }
 }
@@ -542,39 +654,9 @@ private fun AccessRow(s: LauncherState, label: String, granted: Boolean, onAllow
         Modifier.fillMaxWidth().defaultMinSize(minHeight = 40.dp).padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        T(if (granted) "✓" else "✕", color = if (granted) Color(0xFF2E8B2E) else Color(0xFFC0392B), bold = true)
+        T(if (granted) "✓" else "✕", color = if (granted) Pal.ok else Pal.danger, bold = true)
         T(label, Modifier.weight(1f), maxLines = 2)
         if (!granted) SkinButton(s.skin, "Allow") { onAllow() }
-    }
-}
-
-@Composable
-private fun ThemeThumb(sk: SkinKind, modifier: Modifier) {
-    // clipToBounds: the Luna hills are drawn larger than the thumbnail and spilled onto its neighbours.
-    androidx.compose.foundation.Canvas(modifier.border(1.dp, Color.Black).clipToBounds()) {
-        drawWallpaper(sk, "default")
-        val w = size.width; val h = size.height
-        val wx = w * 0.14f; val wy = h * 0.16f; val ww = w * 0.64f; val wh = h * 0.42f
-        val bar = h * 0.1f
-        when (sk) {
-            SkinKind.CLASSIC -> {
-                drawRect(Pal.face, androidx.compose.ui.geometry.Offset(wx, wy), androidx.compose.ui.geometry.Size(ww, wh))
-                drawRect(Pal.navy, androidx.compose.ui.geometry.Offset(wx + 2, wy + 2), androidx.compose.ui.geometry.Size(ww - 4, h * 0.07f))
-                drawRect(Pal.face, androidx.compose.ui.geometry.Offset(0f, h - bar), androidx.compose.ui.geometry.Size(w, bar))
-            }
-            SkinKind.LUNA -> {
-                drawRect(Pal.lunaBlue, androidx.compose.ui.geometry.Offset(wx, wy), androidx.compose.ui.geometry.Size(ww, wh))
-                drawRect(Pal.lunaBody, androidx.compose.ui.geometry.Offset(wx + 3, wy + h * 0.08f), androidx.compose.ui.geometry.Size(ww - 6, wh - h * 0.08f - 3))
-                drawRect(Color(0xFF245DDB), androidx.compose.ui.geometry.Offset(0f, h - bar), androidx.compose.ui.geometry.Size(w, bar))
-                drawRect(Color(0xFF3C9A3C), androidx.compose.ui.geometry.Offset(0f, h - bar), androidx.compose.ui.geometry.Size(w * 0.26f, bar))
-            }
-            SkinKind.AERO -> {
-                drawRect(Color(0x99B4D2F0), androidx.compose.ui.geometry.Offset(wx, wy), androidx.compose.ui.geometry.Size(ww, wh))
-                drawRect(Color.White, androidx.compose.ui.geometry.Offset(wx + 3, wy + h * 0.08f), androidx.compose.ui.geometry.Size(ww - 6, wh - h * 0.08f - 3))
-                drawRect(Color(0xCC0C1626), androidx.compose.ui.geometry.Offset(0f, h - bar), androidx.compose.ui.geometry.Size(w, bar))
-                drawCircle(Color(0xFF3AA0EE), bar * 0.4f, androidx.compose.ui.geometry.Offset(bar * 0.6f, h - bar / 2))
-            }
-        }
     }
 }
 
@@ -602,8 +684,8 @@ private fun DateTime(s: LauncherState, w: Win) {
                 Row(Modifier.fillMaxWidth()) {
                     row.forEach { c ->
                         val on = isThisMonth && ri > 0 && c == today.get(Calendar.DAY_OF_MONTH).toString()
-                        Box(Modifier.weight(1f).height(34.dp).then(if (on) Modifier.background(Pal.sel(k)) else Modifier), contentAlignment = Alignment.Center) {
-                            T(c, color = if (on) Color.White else if (ri == 0) Pal.muted(k) else Color.Black, bold = ri == 0)
+                        Box(Modifier.weight(1f).height(34.dp).then(if (on) Modifier.background(Pal.selection) else Modifier), contentAlignment = Alignment.Center) {
+                            T(c, color = if (on) Pal.selectionText else if (ri == 0) Pal.muted else Pal.text, bold = ri == 0)
                         }
                     }
                     repeat(7 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -623,7 +705,7 @@ private fun Notifications(s: LauncherState, w: Win) {
     val k = s.skin
     if (!s.notifAccess) {
         Pad {
-            T("Notification access is off.", color = Pal.muted(k))
+            T("Notification access is off.", color = Pal.muted)
             SkinButton(k, "Allow") { s.openNotifAccess() }
         }
         return
@@ -638,13 +720,13 @@ private fun Notifications(s: LauncherState, w: Win) {
             val items = (if (w.tab == 0) NotifHub.items else NotifHub.history)
                 .filter { n -> !n.media || MediaHub.sessions.none { it.packageName == n.pkg } }
             if (w.tab == 0) MediaHub.sessions.forEach { c -> MiniPlayer(s, c) }
-            if (items.isEmpty() && (w.tab == 1 || MediaHub.sessions.isEmpty())) T(if (w.tab == 0) "No notifications" else "Nothing dismissed yet", Modifier.padding(10.dp), color = Pal.muted(k))
+            if (items.isEmpty() && (w.tab == 1 || MediaHub.sessions.isEmpty())) T(if (w.tab == 0) "No notifications" else "Nothing dismissed yet", Modifier.padding(10.dp), color = Pal.muted)
             // Grouped by app, apps ordered by their newest notification.
             items.groupBy { it.pkg }.forEach { (pkg, group) ->
                 val app = s.repo.byPackage(pkg)
                 val open = pkg !in collapsed
                 Row(
-                    Modifier.fillMaxWidth().background(Pal.sel(k).copy(alpha = 0.12f)).padding(horizontal = 6.dp, vertical = 4.dp),
+                    Modifier.fillMaxWidth().background(Pal.selection.copy(alpha = 0.12f)).padding(horizontal = 6.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Pressable(Modifier.weight(1f), onClick = { if (open) collapsed.add(pkg) else collapsed.remove(pkg) }) {
@@ -687,11 +769,11 @@ private fun NotifCard(s: LauncherState, n: TrayNotif, app: AppInfo?, live: Boole
             if (live && n.clearable) SmallButton(k, "✕") { NotifHub.dismiss(n.key) }
         }
         n.picture?.let { pic ->
-            Image(pic, null, Modifier.fillMaxWidth().heightIn(max = 140.dp).border(1.dp, Pal.edge(k)), contentScale = ContentScale.Fit)
+            Image(pic, null, Modifier.fillMaxWidth().heightIn(max = 140.dp).border(1.dp, Pal.outline), contentScale = ContentScale.Fit)
         }
-        n.progress?.let { p -> if (p < 0f) T("Working…", color = Pal.muted(k), size = 12.sp) else UsageBar(k, p.coerceIn(0f, 1f)) }
+        n.progress?.let { p -> if (p < 0f) T("Working…", color = Pal.muted, size = 12.sp) else UsageBar(k, p.coerceIn(0f, 1f)) }
         if (live) NotifActions(s, n)
-        T(notifMeta(app, n), color = Pal.muted(k), size = 11.sp, maxLines = 1)
+        T(notifMeta(app, n), color = Pal.muted, size = 11.sp, maxLines = 1)
     }
 }
 
@@ -718,7 +800,7 @@ private fun NotifActions(s: LauncherState, n: TrayNotif, onDone: () -> Unit = {}
             BasicTextField(
                 value = reply, onValueChange = { reply = it },
                 modifier = Modifier.weight(1f).heightIn(min = 34.dp).field(k).padding(horizontal = 6.dp, vertical = 8.dp),
-                textStyle = TextStyle(fontSize = 14.sp, color = Color.Black),
+                textStyle = TextStyle(fontSize = 14.sp, color = Pal.text),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { send(a) }),
             )
@@ -732,7 +814,7 @@ private fun NotifActions(s: LauncherState, n: TrayNotif, onDone: () -> Unit = {}
 private fun NotifDetail(s: LauncherState, w: Win) {
     val k = s.skin
     val n = NotifHub.find(w.arg)
-    if (n == null) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { T("This notification is gone.", color = Pal.muted(k)) }; return }
+    if (n == null) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { T("This notification is gone.", color = Pal.muted) }; return }
     val live = NotifHub.items.any { it.key == n.key }
     val app = s.repo.byPackage(n.pkg)
     Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -742,7 +824,7 @@ private fun NotifDetail(s: LauncherState, w: Win) {
                 T(app?.label ?: n.pkg, bold = true, maxLines = 1)
                 T(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(n.time)) +
                     (if (n.subText.isNotBlank()) " · ${n.subText}" else "") + if (!live) " · dismissed" else "",
-                    color = Pal.muted(k), size = 12.sp, maxLines = 2)
+                    color = Pal.muted, size = 12.sp, maxLines = 2)
             }
         }
         Column(
@@ -752,10 +834,10 @@ private fun NotifDetail(s: LauncherState, w: Win) {
             if (n.title.isNotBlank()) T(n.title, bold = true, size = 15.sp)
             val body = n.bigText.ifBlank { n.text }
             if (body.isNotBlank()) T(body, size = 14.sp)
-            n.picture?.let { Image(it, null, Modifier.fillMaxWidth().border(1.dp, Pal.edge(k)), contentScale = ContentScale.FillWidth) }
+            n.picture?.let { Image(it, null, Modifier.fillMaxWidth().border(1.dp, Pal.outline), contentScale = ContentScale.FillWidth) }
             n.progress?.let { p ->
-                if (p < 0f) T("Working…", color = Pal.muted(k), size = 12.sp)
-                else { UsageBar(k, p.coerceIn(0f, 1f)); T("${(p * 100).toInt()}%", color = Pal.muted(k), size = 12.sp) }
+                if (p < 0f) T("Working…", color = Pal.muted, size = 12.sp)
+                else { UsageBar(k, p.coerceIn(0f, 1f)); T("${(p * 100).toInt()}%", color = Pal.muted, size = 12.sp) }
             }
         }
         val player = if (n.media && live) MediaHub.sessions.firstOrNull { it.packageName == n.pkg } else null
@@ -782,11 +864,11 @@ private fun Search(s: LauncherState, w: Win) {
     fun go(key: String) { s.close(w); s.launch(key) }
     Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.fillMaxWidth().height(40.dp).field(k).padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
-            if (q.isEmpty()) T("Search apps", color = Color(0xFF888888))
+            if (q.isEmpty()) T("Search apps", color = Pal.muted)
             BasicTextField(
                 value = q, onValueChange = { q = it }, singleLine = true,
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                textStyle = TextStyle(fontSize = 15.sp, color = Color.Black),
+                textStyle = TextStyle(fontSize = 15.sp, color = Pal.text),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = {
                     val m = matches.firstOrNull()
@@ -795,16 +877,16 @@ private fun Search(s: LauncherState, w: Win) {
             )
         }
         Column(Modifier.fillMaxWidth().weight(1f).field(k).padding(2.dp).verticalScroll(rememberScrollState())) {
-            if (matches.isEmpty() && q.isBlank()) T("No matches", Modifier.padding(10.dp), color = Pal.muted(k))
+            if (matches.isEmpty() && q.isBlank()) T("No matches", Modifier.padding(10.dp), color = Pal.muted)
             matches.forEach { key -> SearchRow(s, key, onOpen = { go(key) }) }
             if (q.isNotBlank()) {
                 Pressable(Modifier.fillMaxWidth(), onClick = { s.close(w); s.webSearch(q.trim()) }) { p ->
                     Row(
-                        Modifier.fillMaxWidth().then(if (p) Modifier.background(Pal.sel(k)) else Modifier).height(42.dp).padding(horizontal = 8.dp),
+                        Modifier.fillMaxWidth().then(if (p) Modifier.background(Pal.selection) else Modifier).height(42.dp).padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Image(Glyphs.search, null, Modifier.size(26.dp))
-                        T("Search the web for \u201C${q.trim()}\u201D", color = if (p) Color.White else Color.Black, maxLines = 1)
+                        T("Search the web for \u201C${q.trim()}\u201D", color = if (p) Pal.selectionText else Pal.text, maxLines = 1)
                     }
                 }
             }
@@ -827,11 +909,11 @@ private fun SearchRow(s: LauncherState, key: String, onOpen: () -> Unit) {
         onClick = onOpen,
     ) { p ->
         Row(
-            Modifier.fillMaxWidth().then(if (p) Modifier.background(Pal.sel(k)) else Modifier).height(42.dp).padding(horizontal = 8.dp),
+            Modifier.fillMaxWidth().then(if (p) Modifier.background(Pal.selection) else Modifier).height(42.dp).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             EntryIcon(s, key, 26.dp)
-            T(s.label(key), color = if (p) Color.White else Color.Black, maxLines = 1)
+            T(s.label(key), color = if (p) Pal.selectionText else Pal.text, maxLines = 1)
         }
     }
 }
@@ -839,6 +921,11 @@ private fun SearchRow(s: LauncherState, key: String, onOpen: () -> Unit) {
 /** Context menu for any launchable entry outside the desktop. */
 fun entryMenu(s: LauncherState, key: String, onOpen: () -> Unit): List<MenuItem> = buildList {
     add(MenuItem("Open", bold = true) { onOpen() })
+    val a = if (Builtin.of(key) == null) s.repo.find(key) else null
+    if (a != null && ShizukuBridge.status == ShizukuBridge.Status.READY) {
+        if (s.appWinMode == 1) add(MenuItem("Open full screen") { s.repo.launch(a) })
+        else add(MenuItem("Open in window") { s.open(Builtin.APPWIN, arg = a.key) })
+    }
     add(MenuItem("-"))
     val onDesk = s.desk.any { it.key == key }
     add(MenuItem(if (onDesk) "On desktop" else "Add to desktop", enabled = !onDesk) { s.addToDesktop(key) })
@@ -860,11 +947,11 @@ fun entryMenu(s: LauncherState, key: String, onOpen: () -> Unit): List<MenuItem>
 private fun FolderView(s: LauncherState, w: Win) {
     val k = s.skin
     val f = s.folders.firstOrNull { it.id == w.arg }
-    if (f == null) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { T("Folder not found", color = Pal.muted(k)) }; return }
+    if (f == null) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { T("Folder not found", color = Pal.muted) }; return }
     val items = f.items.filter { s.exists(it) }
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxWidth().weight(1f).padding(4.dp).field(k).verticalScroll(rememberScrollState())) {
-            if (items.isEmpty()) T("This folder is empty. Drag desktop icons onto it.", Modifier.padding(12.dp), color = Pal.muted(k))
+            if (items.isEmpty()) T("This folder is empty. Drag desktop icons onto it.", Modifier.padding(12.dp), color = Pal.muted)
             items.chunked(4).forEach { row ->
                 Row(Modifier.fillMaxWidth()) {
                     row.forEach { key -> FolderIcon(s, f, key, Modifier.weight(1f)) }
@@ -873,7 +960,7 @@ private fun FolderView(s: LauncherState, w: Win) {
             }
         }
         // Status bar, as in Explorer.
-        T("${items.size} object(s)", Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp), size = 12.sp, color = Pal.muted(k))
+        T("${items.size} object(s)", Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp), size = 12.sp, color = Pal.muted)
     }
 }
 
@@ -894,7 +981,7 @@ private fun FolderIcon(s: LauncherState, f: Folder, key: String, modifier: Modif
         onClick = { s.launch(key) },
     ) { p ->
         Column(
-            Modifier.padding(vertical = 8.dp, horizontal = 2.dp).then(if (p) Modifier.background(Pal.sel(s.skin).copy(alpha = 0.25f)) else Modifier),
+            Modifier.padding(vertical = 8.dp, horizontal = 2.dp).then(if (p) Modifier.background(Pal.selection.copy(alpha = 0.25f)) else Modifier),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             EntryIcon(s, key, 36.dp)
@@ -936,11 +1023,11 @@ private fun RenameDialog(s: LauncherState, w: Win) {
         BasicTextField(
             value = tv, onValueChange = { tv = it; error = null }, singleLine = true,
             modifier = Modifier.fillMaxWidth().height(36.dp).field(k).padding(horizontal = 6.dp, vertical = 8.dp).focusRequester(focus),
-            textStyle = TextStyle(fontSize = 15.sp, color = Color.Black),
+            textStyle = TextStyle(fontSize = 15.sp, color = Pal.text),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { ok() }),
         )
-        error?.let { T(it, color = Color(0xFFC0392B), size = 12.sp) }
+        error?.let { T(it, color = Pal.danger, size = 12.sp) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
             SkinButton(k, "OK") { ok() }
             SkinButton(k, "Cancel") { s.close(w) }

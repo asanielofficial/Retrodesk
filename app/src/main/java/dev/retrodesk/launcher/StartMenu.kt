@@ -43,6 +43,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.toArgb
 
 private val RIGHT = listOf(Builtin.MY_PHONE, Builtin.DISPLAY, Builtin.NOTIFY, Builtin.SEARCH, Builtin.BIN).map { it.key }
 
@@ -53,10 +54,10 @@ fun StartMenu(s: LauncherState, maxHeight: Dp) {
     val outer = when (k) {
         SkinKind.CLASSIC -> Modifier.width(250.dp).bevel().padding(3.dp)
         SkinKind.LUNA -> Modifier.width(310.dp).shadow(8.dp, RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
-            .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)).background(Color.White)
-            .border(1.dp, Color(0xFF0B48B8), RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
+            .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)).background(Pal.window)
+            .border(1.dp, Pal.title2, RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
         SkinKind.AERO -> Modifier.padding(start = 4.dp, bottom = 4.dp).width(310.dp).shadow(10.dp, RoundedCornerShape(8.dp))
-            .background(Color(0xE0142438), RoundedCornerShape(8.dp)).border(1.dp, Color(0xB3000000), RoundedCornerShape(8.dp)).padding(8.dp)
+            .background(Pal.startGlass, RoundedCornerShape(8.dp)).border(1.dp, Pal.taskButtonLine, RoundedCornerShape(8.dp)).padding(8.dp)
     }
     Row(outer.heightIn(max = maxHeight)) {
         Column(if (k == SkinKind.CLASSIC) Modifier.classicBanner() else Modifier) {
@@ -70,21 +71,21 @@ fun StartMenu(s: LauncherState, maxHeight: Dp) {
                     }
                 } else {
                     Row(Modifier.height(IntrinsicSize.Min)) {
-                        val leftBg = if (k == SkinKind.LUNA) Modifier.background(Color.White).padding(vertical = 6.dp)
-                        else Modifier.background(Color.White, RoundedCornerShape(4.dp)).border(1.dp, Color(0x99000000), RoundedCornerShape(4.dp)).padding(4.dp)
+                        val leftBg = if (k == SkinKind.LUNA) Modifier.background(Pal.window).padding(vertical = 6.dp)
+                        else Modifier.background(Pal.window, RoundedCornerShape(4.dp)).border(1.dp, Pal.outline, RoundedCornerShape(4.dp)).padding(4.dp)
                         Column(leftBg.weight(1.15f).fillMaxHeight()) {
                             pinned.take(6).forEach { MenuRow(s, it, bold = true) }
                             val freq = s.frequent(5).filter { it !in pinned }
                             if (freq.isNotEmpty()) {
-                                Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).height(1.dp).background(Color(0x22000000)))
+                                Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).height(1.dp).background(Pal.groupLine))
                                 freq.forEach { MenuRow(s, it) }
                             }
                             Spacer(Modifier.weight(1f))
-                            Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).height(1.dp).background(Color(0x22000000)))
+                            Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).height(1.dp).background(Pal.groupLine))
                             MenuRow(s, null, "All Programs", arrow = true, center = k == SkinKind.LUNA) { s.allPrograms = true }
                         }
-                        val rightBg = if (k == SkinKind.LUNA) Modifier.background(Color(0xFFD3E5FA)).drawBehind {
-                            drawRect(Color(0xFF95BDEE), Offset.Zero, Size(1.dp.toPx(), size.height))
+                        val rightBg = if (k == SkinKind.LUNA) Modifier.background(Pal.startSide).drawBehind {
+                            drawRect(Pal.border, Offset.Zero, Size(1.dp.toPx(), size.height))
                         }.padding(vertical = 6.dp) else Modifier.padding(start = 6.dp)
                         Column(rightBg.weight(1f).fillMaxHeight()) { RIGHT.forEach { MenuRow(s, it, light = k == SkinKind.AERO) } }
                     }
@@ -98,9 +99,9 @@ fun StartMenu(s: LauncherState, maxHeight: Dp) {
 /** Classic's vertical "Retrodesk" strip, drawn behind the menu's left edge. */
 private fun Modifier.classicBanner() = drawBehind {
     val w = 30.dp.toPx()
-    drawRect(Brush.verticalGradient(listOf(Pal.navy2, Pal.navy)), Offset.Zero, Size(w, size.height))
+    drawRect(Pal.startBanner(), Offset.Zero, Size(w, size.height))
     val paint = android.graphics.Paint().apply {
-        isAntiAlias = true; color = android.graphics.Color.WHITE; textSize = 18.sp.toPx()
+        isAntiAlias = true; color = Pal.titleText.toArgb(); textSize = 18.sp.toPx()
         typeface = android.graphics.Typeface.DEFAULT_BOLD
     }
     val x = w / 2f; val y = size.height - 10.dp.toPx()
@@ -112,15 +113,15 @@ private fun Modifier.classicBanner() = drawBehind {
 @Composable
 private fun UserHeader(k: SkinKind) {
     val m = if (k == SkinKind.LUNA) Modifier.fillMaxWidth().height(60.dp)
-        .background(Brush.verticalGradient(listOf(Color(0xFF1868CE), Color(0xFF0E60CB), Color(0xFF1D65CC), Color(0xFF0F5AC3))))
-        .drawBehind { drawRect(Color(0xFFF09A3E), Offset(0f, size.height - 2.dp.toPx()), Size(size.width, 2.dp.toPx())) }
+        .background(Pal.startBanner())
+        .drawBehind { drawRect(Pal.hover, Offset(0f, size.height - 2.dp.toPx()), Size(size.width, 2.dp.toPx())) }
         .padding(horizontal = 10.dp)
     else Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 8.dp)
     Row(m, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.size(44.dp).clip(RoundedCornerShape(4.dp)).background(if (k == SkinKind.LUNA) Color(0xFFF6D363) else Color(0xFFCFE7F7)).border(2.dp, Color(0xCCFFFFFF), RoundedCornerShape(4.dp)).padding(4.dp)) {
+        Box(Modifier.size(44.dp).clip(RoundedCornerShape(4.dp)).background(if (k == SkinKind.LUNA) Pal.hover else Pal.light).border(2.dp, Pal.capOutline, RoundedCornerShape(4.dp)).padding(4.dp)) {
             Image(Glyphs.user, null)
         }
-        T("Owner", color = Color.White, size = 15.sp, bold = true, shadow = Shadow(Color(0x88000000), Offset(1f, 1f), 2f))
+        T("Owner", color = if (k == SkinKind.LUNA) Pal.titleText else Pal.onTaskbar, size = 15.sp, bold = true, shadow = Shadow(Pal.taskbarDivider, Offset(1f, 1f), 2f))
     }
 }
 
@@ -129,8 +130,8 @@ private fun AllPrograms(s: LauncherState) {
     val k = s.skin
     val bg = when (k) {
         SkinKind.CLASSIC -> Modifier
-        SkinKind.LUNA -> Modifier.background(Color.White).padding(vertical = 6.dp)
-        SkinKind.AERO -> Modifier.background(Color.White, RoundedCornerShape(4.dp)).border(1.dp, Color(0x99000000), RoundedCornerShape(4.dp)).padding(4.dp)
+        SkinKind.LUNA -> Modifier.background(Pal.window).padding(vertical = 6.dp)
+        SkinKind.AERO -> Modifier.background(Pal.window, RoundedCornerShape(4.dp)).border(1.dp, Pal.outline, RoundedCornerShape(4.dp)).padding(4.dp)
     }
     Column(bg.fillMaxWidth().verticalScroll(rememberScrollState())) {
         MenuRow(s, null, "Back", iconOverride = { T("◀", size = 12.sp) }) { s.allPrograms = false }
@@ -144,9 +145,9 @@ private fun Footer(s: LauncherState) {
     val m = when (k) {
         SkinKind.CLASSIC -> Modifier.fillMaxWidth().drawBehind {
             drawRect(Pal.shadow, Offset.Zero, Size(size.width, 1.dp.toPx()))
-            drawRect(Pal.hi, Offset(0f, 1.dp.toPx()), Size(size.width, 1.dp.toPx()))
+            drawRect(Pal.edge, Offset(0f, 1.dp.toPx()), Size(size.width, 1.dp.toPx()))
         }.padding(top = 3.dp)
-        SkinKind.LUNA -> Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xFF4282D6), Color(0xFF2E7EE1), Color(0xFF2272D9), Color(0xFF1260D2)))).padding(6.dp)
+        SkinKind.LUNA -> Modifier.fillMaxWidth().background(Pal.startBanner()).padding(6.dp)
         SkinKind.AERO -> Modifier.fillMaxWidth().padding(top = 8.dp)
     }
     if (k == SkinKind.CLASSIC) {
@@ -167,15 +168,15 @@ private fun FootButton(k: SkinKind, icon: androidx.compose.ui.graphics.vector.Im
     Pressable(onClick = onClick) { p ->
         val sh = RoundedCornerShape(3.dp)
         val m = if (k == SkinKind.AERO) Modifier.background(
-            if (red) Brush.verticalGradient(0f to Color(0xFFEAA595), 0.5f to Color(0xFFD6705A), 0.5f to Color(0xFFC2351A), 1f to Color(0xFFD9724F))
-            else Brush.verticalGradient(listOf(Color(0x4DFFFFFF), Color(0x14FFFFFF))), sh,
-        ).border(1.dp, Color(0x99000000), sh) else Modifier
+            if (red) Brush.verticalGradient(listOf(brighter(Pal.capBase(true), 0.25f), Pal.capBase(true)))
+            else Pal.taskButton(false), sh,
+        ).border(1.dp, Pal.taskButtonLine, sh) else Modifier
         Row(
-            m.defaultMinSize(minHeight = 38.dp).padding(horizontal = 8.dp).then(if (p) Modifier.background(Color(0x22FFFFFF)) else Modifier),
+            m.defaultMinSize(minHeight = 38.dp).padding(horizontal = 8.dp).then(if (p) Modifier.background(Pal.taskbarHighlight) else Modifier),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (k == SkinKind.LUNA) Image(icon, null, Modifier.size(26.dp))
-            T(label, color = Color.White, size = 13.sp, maxLines = 1)
+            T(label, color = Pal.onTaskbar, size = 13.sp, maxLines = 1)
         }
     }
 }
@@ -218,17 +219,14 @@ fun MenuRow(
     ) { p ->
         val hl = when {
             !p -> Modifier
-            k == SkinKind.CLASSIC -> Modifier.background(Pal.navy)
-            k == SkinKind.LUNA -> Modifier.background(Color(0xFF2F71CD))
-            light -> Modifier.background(Color(0x26FFFFFF), RoundedCornerShape(3.dp))
-            else -> Modifier.background(Brush.verticalGradient(listOf(Color(0xFFF2F9FD), Color(0xFFD6ECFA))), RoundedCornerShape(3.dp))
-                .border(1.dp, Color(0xFF9CCBEC), RoundedCornerShape(3.dp))
+            light -> Modifier.background(Pal.taskbarHighlight, RoundedCornerShape(3.dp))
+            k == SkinKind.CLASSIC -> Modifier.background(Pal.selection)
+            else -> Modifier.background(Pal.selection, RoundedCornerShape(if (k == SkinKind.AERO) 3.dp else 0.dp))
         }
         val fg = when {
-            p && (k == SkinKind.CLASSIC || k == SkinKind.LUNA) -> Color.White
-            light -> Color.White
-            k == SkinKind.LUNA && key != null && key in RIGHT -> Color(0xFF00136B)
-            else -> Color.Black
+            light -> Pal.onTaskbar
+            p -> Pal.selectionText
+            else -> Pal.text
         }
         Row(
             hl.fillMaxWidth().defaultMinSize(minHeight = 44.dp).padding(horizontal = 10.dp, vertical = 4.dp),
@@ -241,9 +239,9 @@ fun MenuRow(
             }
             T(
                 text ?: s.label(key ?: ""), modifier = if (center) Modifier else Modifier.weight(1f), color = fg, maxLines = 1,
-                bold = center || bold, shadow = if (light) Shadow(Color(0xB3000000), Offset(0f, 0f), 4f) else null,
+                bold = center || bold, shadow = if (light) Shadow(Pal.taskbarDivider, Offset(0f, 0f), 4f) else null,
             )
-            if (arrow) T("▶", color = if (k == SkinKind.LUNA) Color(0xFF3C9A3C) else fg, size = 11.sp)
+            if (arrow) T("▶", color = fg, size = 11.sp)
         }
     }
 }

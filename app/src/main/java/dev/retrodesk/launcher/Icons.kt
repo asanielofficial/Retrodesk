@@ -107,6 +107,43 @@ object Glyphs {
         P("M6 9h12v9H6z", 0xFFFFFFFF, 0xFF555555, 0.8f),
         P("M6 9h12v2H6z", 0xFF0A3F9E),
         P("M10 26h12M16 23v3", null, 0xFF4A4F57, 2f))
+    /** Two overlapping windows: the window switcher. */
+    val switcher = vec("switcher",
+        P("M3 5h18v13H3z", 0xFFD6E0E9, 0xFF3F5366),
+        P("M3 5h18v3H3z", 0xFF2E86DE),
+        P("M11 13h18v14H11z", 0xFFFFFFFF, 0xFF3F5366),
+        P("M11 13h18v3H11z", 0xFF0A3F9E))
+    /** A globe with meridians: Web Explorer. */
+    val web = vec("web",
+        P(circle(16f, 16f, 12.5f), 0xFF3C8FE0, 0xFF0E3D73, 1.2f),
+        P("M16 3.5c-4 3.3-6 7.5-6 12.5s2 9.2 6 12.5c4-3.3 6-7.5 6-12.5s-2-9.2-6-12.5z", null, 0xFFCFE6FF, 1.1f),
+        P("M3.5 16h25M5.5 9.5h21M5.5 22.5h21M16 3.5v25", null, 0xFFCFE6FF, 1.1f),
+        P("M8 8.5c2.5 1.2 3 3.5 2 5.5s-3.5 1.6-4.4 4.2", 0xFF5DBB4A, null),
+        P("M20 19c2-.6 4 .2 4.6 2.6-.8 2-2.4 3.6-4.4 4.6-1.4-1.8-1.8-4.6-.2-7.2z", 0xFF5DBB4A, null))
+    val navBack = vec("navback",
+        P(circle(16f, 16f, 12f), 0xFF3FA34D, 0xFF1F5E27, 1.2f),
+        P("M18.5 9.5L12 16l6.5 6.5", null, 0xFFFFFFFF, 3f, round = true))
+    val navForward = vec("navfwd",
+        P(circle(16f, 16f, 12f), 0xFF3FA34D, 0xFF1F5E27, 1.2f),
+        P("M13.5 9.5L20 16l-6.5 6.5", null, 0xFFFFFFFF, 3f, round = true))
+    val navRefresh = vec("navrefresh",
+        P("M24 11a9.5 9.5 0 1 0 1.5 7", null, 0xFF2E7D32, 3f, round = true),
+        P("M25.5 5v7h-7z", 0xFF2E7D32, 0xFF2E7D32, 1f))
+    val navStop = vec("navstop",
+        P("M11 3h10l8 8v10l-8 8H11l-8-8V11z", 0xFFD9363E, 0xFF7A1418, 1.2f),
+        P("M11.5 11.5l9 9M20.5 11.5l-9 9", null, 0xFFFFFFFF, 3f, round = true))
+    val navHome = vec("navhome",
+        P("M4 16L16 5l12 11", null, 0xFF7A3B12, 2.6f, round = true),
+        P("M8 14v13h16V14L16 7z", 0xFFF2E3C2, 0xFF7A5A2A, 1f),
+        P("M14 20h4v7h-4z", 0xFF9C5A23),
+        P("M20 7h3v5l-3-3z", 0xFF9C5A23))
+    val navStar = vec("navstar",
+        P("M16 3l3.9 8.3 9.1 1.1-6.7 6.2 1.8 9L16 23.2 7.9 27.6l1.8-9L3 12.4l9.1-1.1z", 0xFFF6C342, 0xFF9A6A00, 1.2f))
+    /** Padlock for secure pages. */
+    val lock = vec("lock",
+        P("M10 14v-3a6 6 0 0 1 12 0v3", null, 0xFF6B5A2A, 2.6f),
+        P("M7 14h18v13H7z", 0xFFF2C144, 0xFF8A6A12, 1.2f),
+        P("M16 18.5v4", null, 0xFF6B5A2A, 2.4f, round = true))
     val explorer = vec("explorer",
         P("M3 8a1.5 1.5 0 0 1 1.5-1.5h7l2.5 2.5h13.5A1.5 1.5 0 0 1 29 10.5v15a1.5 1.5 0 0 1-1.5 1.5h-23A1.5 1.5 0 0 1 3 25.5z", 0xFFF2C144, 0xFF9A7313),
         P(circle(20f, 18f, 5f), 0xFFD8ECFF, 0xFF2A4A6E, 1.8f),
@@ -168,7 +205,7 @@ object Glyphs {
         addPath(
             pathData = PathParser().parsePathString("M16 2.5l3.4 10.1L29.5 16l-10.1 3.4L16 29.5l-3.4-10.1L2.5 16l10.1-3.4z").toNodes(),
             fill = SolidColor(color),
-            stroke = SolidColor(Color(0x73000000)),
+            stroke = SolidColor(Pal.glyphOutline),
             strokeLineWidth = 1f,
         )
     }.build()
@@ -207,8 +244,11 @@ object Glyphs {
         Builtin.MSGBOX -> msgInfo
         Builtin.NOTIFDETAIL -> bell
         Builtin.APPPROPS -> gear
+        Builtin.APPWIN -> gadget
         Builtin.TASKMGR -> taskmgr
         Builtin.SHUTDOWN -> power
+        Builtin.SWITCHER -> switcher
+        Builtin.WEB -> web
     }
 
     /** Icon for a file by extension. */

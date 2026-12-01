@@ -65,27 +65,23 @@ private fun NowPlaying(s: LauncherState, w: Win) {
     var pos by remember { mutableLongStateOf(0L) }
     LaunchedEffect(t, Player.playing) { while (true) { pos = Player.position(); delay(300) } }
     val art by produceState<ImageBitmap?>(null, t?.uri) { value = t?.let { Library.art(ctx, it.uri) } }
-    val screen = when (k) {
-        SkinKind.CLASSIC -> Modifier.background(Color.Black)
-        SkinKind.LUNA -> Modifier.background(Brush.verticalGradient(listOf(Color(0xFF0B2A6B), Color(0xFF040E26))))
-        SkinKind.AERO -> Modifier.background(Brush.verticalGradient(listOf(Color(0xFF1B2733), Color(0xFF05090D))))
-    }
+    val screen = Modifier.background(Pal.mediaScreenBrush())
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // The "screen": cover art, or bars while playing a song without one.
-        Box(Modifier.fillMaxWidth().weight(1f).heightIn(min = 90.dp).then(screen).border(1.dp, Pal.edge(k)), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().weight(1f).heightIn(min = 90.dp).then(screen).border(1.dp, Pal.outline), contentAlignment = Alignment.Center) {
             when {
                 art != null -> Image(art!!, null, Modifier.fillMaxSize().padding(8.dp), contentScale = ContentScale.Fit)
                 t != null -> Visualizer(k, Player.playing, Modifier.fillMaxSize().padding(10.dp))
                 else -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    T("Nothing queued", color = Color(0xFFB8C4D0))
+                    T("Nothing queued", color = Pal.mediaScreenText)
                     SmallButton(k, "Open Library") { w.tab = 1 }
                 }
             }
         }
         T(t?.title ?: "Media Player", Modifier.fillMaxWidth(), bold = true, maxLines = 1, align = TextAlign.Center)
         val sub = listOfNotNull(t?.artist?.ifBlank { null }, t?.album?.ifBlank { null }).joinToString(" — ")
-        if (sub.isNotBlank()) T(sub, Modifier.fillMaxWidth(), size = 12.sp, color = Pal.muted(k), maxLines = 1, align = TextAlign.Center)
-        Player.error?.let { T(it, Modifier.fillMaxWidth(), size = 12.sp, color = Color(0xFFB00020), maxLines = 2, align = TextAlign.Center) }
+        if (sub.isNotBlank()) T(sub, Modifier.fillMaxWidth(), size = 12.sp, color = Pal.muted, maxLines = 1, align = TextAlign.Center)
+        Player.error?.let { T(it, Modifier.fillMaxWidth(), size = 12.sp, color = Pal.danger, maxLines = 2, align = TextAlign.Center) }
         SeekRow(k, pos, Player.duration, t != null) { Player.seek(it); pos = it }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
             TransportButton(k, MediaIcon.SHUFFLE, on = Player.shuffle) { Player.shuffle = !Player.shuffle }
@@ -95,7 +91,7 @@ private fun NowPlaying(s: LauncherState, w: Win) {
             TransportButton(k, MediaIcon.NEXT, enabled = t != null) { Player.next() }
             Box {
                 TransportButton(k, MediaIcon.REPEAT, on = Player.repeat > 0) { Player.repeat = (Player.repeat + 1) % 3 }
-                if (Player.repeat == 2) T("1", Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 1.dp), size = 10.sp, bold = true, color = Pal.sel(k))
+                if (Player.repeat == 2) T("1", Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 1.dp), size = 10.sp, bold = true, color = Pal.selection)
             }
         }
         // Up next.
@@ -113,12 +109,12 @@ private fun NowPlaying(s: LauncherState, w: Win) {
 private fun TrackRow(s: LauncherState, t: Track, current: Boolean, onClick: () -> Unit) {
     val k = s.skin
     Pressable(Modifier.fillMaxWidth(), onClick = onClick) { p ->
-        val hl = if (current || p) Modifier.background(Pal.sel(k)) else Modifier
-        val fg = if (current || p) Color.White else Color.Black
+        val hl = if (current || p) Modifier.background(Pal.selection) else Modifier
+        val fg = if (current || p) Pal.selectionText else Pal.text
         Row(hl.fillMaxWidth().padding(horizontal = 6.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {
                 T(t.title, color = fg, bold = current, maxLines = 1, size = 13.sp)
-                if (t.artist.isNotBlank()) T(t.artist, color = if (current || p) Color(0xFFDDE6F5) else Pal.muted(k), maxLines = 1, size = 11.sp)
+                if (t.artist.isNotBlank()) T(t.artist, color = if (current || p) Pal.selectionMuted else Pal.muted, maxLines = 1, size = 11.sp)
             }
             if (t.duration > 0) T(fmtTime(t.duration), color = fg, size = 11.sp, maxLines = 1, softWrap = false)
         }
@@ -132,10 +128,10 @@ private fun LibraryTab(s: LauncherState) {
     val tracks by produceState<List<Track>?>(null, s.fsTick, s.filesAccess) { value = Library.load(ctx) }
     var q by remember { mutableStateOf("") }
     val all = tracks
-    if (all == null) { T("Looking for music…", Modifier.padding(8.dp), color = Pal.muted(k)); return }
+    if (all == null) { T("Looking for music…", Modifier.padding(8.dp), color = Pal.muted); return }
     if (all.isEmpty()) {
         Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            T(if (s.filesAccess) "No music found on this phone." else "Media Player needs file access to find your music.", color = Pal.muted(k))
+            T(if (s.filesAccess) "No music found on this phone." else "Media Player needs file access to find your music.", color = Pal.muted)
             if (!s.filesAccess) SkinButton(k, "Allow access") { s.requestFilesAccess() }
             SkinButton(k, "Browse files…") { s.openExplorer(android.os.Environment.getExternalStorageDirectory().path + "/Music") }
         }
@@ -146,13 +142,13 @@ private fun LibraryTab(s: LauncherState) {
     }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.fillMaxWidth().height(36.dp).field(k).padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
-            if (q.isEmpty()) T("Search ${all.size} songs", color = Color(0xFF888888))
-            BasicTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, textStyle = TextStyle(fontSize = 14.sp, color = Color.Black))
+            if (q.isEmpty()) T("Search ${all.size} songs", color = Pal.muted)
+            BasicTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, textStyle = TextStyle(fontSize = 14.sp, color = Pal.text))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             SmallButton(k, "Play all") { Player.shuffle = false; Player.play(ctx, shown, 0) }
             SmallButton(k, "Shuffle") { Player.shuffle = true; if (shown.isNotEmpty()) Player.play(ctx, shown, shown.indices.random()) }
-            T("${shown.size} songs", size = 12.sp, color = Pal.muted(k), maxLines = 1)
+            T("${shown.size} songs", size = 12.sp, color = Pal.muted, maxLines = 1)
         }
         val cur = Player.current?.uri
         LazyColumn(Modifier.fillMaxWidth().weight(1f).field(k)) {
@@ -167,10 +163,10 @@ private fun OtherApps(s: LauncherState) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         when {
             !s.notifAccess -> {
-                T("Controlling other apps' players needs notification access.", Modifier.padding(4.dp), color = Pal.muted(k))
+                T("Controlling other apps' players needs notification access.", Modifier.padding(4.dp), color = Pal.muted)
                 SkinButton(k, "Allow") { s.openNotifAccess() }
             }
-            MediaHub.sessions.isEmpty() -> T("No other app is playing anything.", Modifier.padding(8.dp), color = Pal.muted(k))
+            MediaHub.sessions.isEmpty() -> T("No other app is playing anything.", Modifier.padding(8.dp), color = Pal.muted)
             else -> MediaHub.sessions.forEach { c -> MiniPlayer(s, c) }
         }
     }

@@ -9,6 +9,8 @@ data class DeskItem(val key: String, val c: Int, val r: Int)
 
 data class Folder(val id: String, val name: String, val items: List<String>) { val key get() = "f:$id" }
 
+const val WEB_DEFAULT_HOME = "https://www.google.com/"
+
 data class WidgetItem(val id: Int, val x: Float, val y: Float, val w: Float, val h: Float)
 
 /** Small settings store. Lists are kept as delimited strings; keys never contain '|' or '@'. */
@@ -17,8 +19,8 @@ class Prefs(ctx: Context) {
 
     val firstRun: Boolean get() = !p.contains("desk")
 
-    /** Every setting as JSON, for Control Panel's backup. */
-    fun export(): String {
+    /** Every setting as JSON, for Control Panel's backup. [version] and the time go in a header. */
+    fun export(version: String = ""): String {
         val o = org.json.JSONObject()
         p.all.forEach { (k, v) ->
             when (v) {
@@ -29,8 +31,71 @@ class Prefs(ctx: Context) {
                 is String -> o.put(k, org.json.JSONObject().put("s", v))
             }
         }
-        return org.json.JSONObject().put("retrodesk", 1).put("prefs", o).toString(2)
+        return org.json.JSONObject().put("retrodesk", 1).put("app", version).put("saved", System.currentTimeMillis())
+            .put("prefs", o).toString(2)
     }
+
+    /** What a backup holds, for the confirm box; null if it isn't one. */
+    fun describe(json: String): String? = runCatching {
+        val root = org.json.JSONObject(json)
+        if (!root.has("retrodesk")) return null
+        val o = root.getJSONObject("prefs")
+        val saved = root.optLong("saved", 0L)
+        val desk = o.optJSONObject("desk")?.optString("s").orEmpty().split('|').count { it.isNotBlank() }
+        val widgets = o.optJSONObject("widgets")?.optString("s").orEmpty().split('|').count { it.isNotBlank() }
+        buildString {
+            if (saved > 0) append("Saved ").append(java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(saved)))
+            root.optString("app").takeIf { it.isNotBlank() }?.let { append(" from RetroDesk ").append(it) }
+            if (isNotEmpty()) append(".\n")
+            append("$desk desktop icons, $widgets widgets.")
+        }
+    }.getOrNull()
+
+    /** Widget providers by widget id, so widgets can be re-attached after a restore on a fresh install. */
+    var widgetProviders: Map<Int, String>
+        get() = (p.getString("widgetProviders", "") ?: "").split('|').mapNotNull { e ->
+            val i = e.indexOf('='); if (i <= 0) null else e.substring(0, i).toIntOrNull()?.let { it to e.substring(i + 1) }
+        }.toMap()
+        set(v) = p.edit { putString("widgetProviders", v.entries.joinToString("|") { "${it.key}=${it.value}" }) }
+
+    // Web Explorer.
+    var webHome: String
+        get() = p.getString("webHome", null) ?: WEB_DEFAULT_HOME
+        set(v) = p.edit { putString("webHome", v) }
+    var webDesktop: Boolean
+        get() = p.getBoolean("webDesktop", false)
+        set(v) = p.edit { putBoolean("webDesktop", v) }
+    /** Favorites and recent pages as title/url pairs, newest history first. */
+    var webFavorites: List<Pair<String, String>>
+        get() = pairs("webFavorites")
+        set(v) = setPairs("webFavorites", v)
+    var webHistory: List<Pair<String, String>>
+        get() = pairs("webHistory")
+        set(v) = setPairs("webHistory", v.take(80))
+
+    private fun pairs(key: String): List<Pair<String, String>> = runCatching {
+        val a = org.json.JSONArray(p.getString(key, "[]"))
+        (0 until a.length()).map { val o = a.getJSONObject(it); o.optString("t") to o.optString("u") }.filter { it.second.isNotBlank() }
+    }.getOrDefault(emptyList())
+
+    private fun setPairs(key: String, v: List<Pair<String, String>>) {
+        val a = org.json.JSONArray()
+        v.forEach { a.put(org.json.JSONObject().put("t", it.first).put("u", it.second)) }
+        p.edit { putString(key, a.toString()) }
+    }
+
+    /** Set once Web Explorer has been put on the desktop for people upgrading. */
+    var seededWeb: Boolean
+        get() = p.getBoolean("seededWeb", false)
+        set(v) = p.edit { putBoolean("seededWeb", v) }
+
+    /** Daily copy of the backup in Documents/RetroDesk. */
+    var autoBackup: Boolean
+        get() = p.getBoolean("autoBackup", false)
+        set(v) = p.edit { putBoolean("autoBackup", v) }
+    var lastAutoBackup: Long
+        get() = p.getLong("lastAutoBackup", 0L)
+        set(v) = p.edit { putLong("lastAutoBackup", v) }
 
     /** Replaces every setting from a backup. Returns false if the text isn't a RetroDesk backup. */
     fun import(json: String): Boolean {
@@ -51,9 +116,25 @@ class Prefs(ctx: Context) {
         return true
     }
 
-    var skin: SkinKind
-        get() = runCatching { SkinKind.valueOf(p.getString("skin", null) ?: "CLASSIC") }.getOrDefault(SkinKind.CLASSIC)
-        set(v) = p.edit { putString("skin", v.name) }
+    /** Theme id (THEMING.md section 5). Migrates the old "skin" enum the first time. */
+    var theme: String
+        get() = p.getString("theme", null)
+            ?: p.getString("skin", null)?.lowercase()?.takeIf { it in listOf("classic", "luna", "aero") }
+            ?: "classic"
+        set(v) = p.edit { putString("theme", v) }
+    var darkMode: Boolean
+        get() = p.getBoolean("darkMode", false)
+        set(v) = p.edit { putBoolean("darkMode", v) }
+    var colour: String
+        get() = p.getString("colour", null) ?: "default"
+        set(v) = p.edit { putString("colour", v) }
+    /** Installed theme files, as their JSON text, in install order. */
+    var themeFiles: List<String>
+        get() = runCatching {
+            val a = org.json.JSONArray(p.getString("themeFiles", "[]"))
+            (0 until a.length()).map { a.getString(it) }
+        }.getOrDefault(emptyList())
+        set(v) = p.edit { putString("themeFiles", org.json.JSONArray(v).toString()) }
 
     var wall: String
         get() = p.getString("wall", "default") ?: "default"
@@ -110,14 +191,19 @@ class Prefs(ctx: Context) {
         set(v) = p.edit { putBoolean("quiet", v) }
 
     /** Tray and clock in a bar across the status-bar strip instead of the taskbar. */
+    /** Widgets line up with the desktop icon grid when dropped or resized. */
+    var widgetSnap: Boolean
+        get() = p.getBoolean("widgetSnap", true)
+        set(v) = p.edit { putBoolean("widgetSnap", v) }
     var topBar: Boolean
         get() = p.getBoolean("topBar", true)
         set(v) = p.edit { putBoolean("topBar", v) }
 
     /** Open Android apps in freeform windows when the phone supports them. */
-    var appWindows: Boolean
-        get() = p.getBoolean("appWindows", true)
-        set(v) = p.edit { putBoolean("appWindows", v) }
+    /** How Android apps open: 0 full screen, 1 in RetroDesk windows (Shizuku), 2 in Android's floating windows. */
+    var appWinMode: Int
+        get() = p.getInt("appWinMode", 1)
+        set(v) = p.edit { putInt("appWinMode", v) }
 
     var pixelIcons: Boolean
         get() = p.getBoolean("pixelIcons", false)

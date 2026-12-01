@@ -28,10 +28,15 @@ class MainActivity : ComponentActivity() {
         hideSystemBars()
 
         prefs = Prefs(this)
+        // Theme files first, then the three settings, all before the first frame.
+        Themes.reset()
+        prefs.themeFiles.forEach { ThemeFile.load(it) }
+        Theme.apply(prefs.theme, prefs.darkMode, prefs.colour)
         repo = AppRepo(this, lifecycleScope)
         state = LauncherState(this, repo, prefs)
         state.widgetCtl = WidgetController(this, state)
         repo.start()
+        ShizukuBridge.init(this)
 
         // A launcher never exits on Back; it closes the topmost menu or window instead.
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -41,7 +46,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             // First run: seed the desktop and Start menu once the app list has loaded.
             LaunchedEffect(repo.apps) {
-                if (prefs.firstRun && repo.apps.isNotEmpty()) state.seedDefaults()
+                if (prefs.firstRun && repo.apps.isNotEmpty()) { state.seedDefaults(); prefs.seededWeb = true }
+                else if (repo.apps.isNotEmpty()) state.seedWebOnce()
             }
             // Show what went wrong if the last run crashed, with a way to copy it.
             LaunchedEffect(Unit) {
@@ -62,9 +68,12 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         state.widgetCtl?.start()
+        // Re-attach widgets restored from a backup, and note where current ones come from.
+        state.widgetCtl?.repair()
     }
 
     override fun onStop() {
+        state.autoBackupNow()
         state.widgetCtl?.stop()
         super.onStop()
     }
@@ -76,6 +85,7 @@ class MainActivity : ComponentActivity() {
         state.filesChanged()
         state.freeformOk = Freeform.supported(this)
         state.usageOk = hasUsageAccess(this)
+        ShizukuBridge.refresh()
         state.refreshAndroidWins()
     }
 

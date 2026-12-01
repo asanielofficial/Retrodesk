@@ -76,6 +76,15 @@ fun DesktopBackground(s: LauncherState) {
                             MenuItem("Add a widget…") { s.open(Builtin.GADGETS) },
                             MenuItem("Wallpaper…") { s.open(Builtin.DISPLAY, tab = 1) },
                             MenuItem("-"),
+                            // Menu choices apply at once (THEMING.md section 5).
+                            MenuItem("Theme", sub = Themes.all(Theme.dark).map { t ->
+                                MenuItem(t.name, checked = t.id == Theme.themeId, radio = true) { s.setTheme(id = t.id) }
+                            }),
+                            MenuItem("Color", sub = Colours.all.map { c ->
+                                MenuItem(c.name, checked = c.id == Theme.colourId, radio = true) { s.setTheme(colour = c.id) }
+                            }),
+                            MenuItem("Dark Mode", checked = Theme.dark) { s.setTheme(dark = !Theme.dark) },
+                            MenuItem("-"),
                             MenuItem("Properties") { s.open(Builtin.DISPLAY, tab = 0) },
                         ))
                     },
@@ -169,27 +178,27 @@ private fun DeskIcon(s: LauncherState, item: DeskItem, cellW: Float, cellH: Floa
     ) {
         val iconSize = if (s.iconLarge) 48.dp else 38.dp
         val iconBox = if (sel && k == SkinKind.AERO)
-            Modifier.background(Color(0x47A0D2FF), RoundedCornerShape(4.dp)).border(1.dp, Color(0x99C8E6FF), RoundedCornerShape(4.dp)).padding(3.dp)
+            Modifier.background(Pal.iconGlass, RoundedCornerShape(4.dp)).border(1.dp, Pal.iconGlassLine, RoundedCornerShape(4.dp)).padding(3.dp)
         else Modifier.padding(3.dp)
         // Classic and Luna shade a selected icon with the highlight colour, as Explorer did.
-        val tint = if (sel && k != SkinKind.AERO) Color(0x80000080) else null
+        val tint = if (sel && k != SkinKind.AERO) Pal.iconTint else null
         Box(iconBox) { EntryIcon(s, item.key, iconSize, tint = tint) }
         val labelBg = when {
             !sel -> Modifier
-            k == SkinKind.CLASSIC -> Modifier.background(Pal.navy).drawBehind {
+            k == SkinKind.CLASSIC -> Modifier.background(Pal.selection).drawBehind {
                 // Dotted focus rectangle.
                 drawRect(
-                    Color(0xFFFFFF80), style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(1.dp.toPx(), 1.dp.toPx()))),
+                    Pal.focusDots, style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(1.dp.toPx(), 1.dp.toPx()))),
                 )
             }
-            k == SkinKind.LUNA -> Modifier.background(Pal.lunaSel, RoundedCornerShape(2.dp))
+            k == SkinKind.LUNA -> Modifier.background(Pal.selection, RoundedCornerShape(2.dp))
             else -> Modifier
         }
         T(
             s.label(item.key),
             labelBg.padding(horizontal = 4.dp, vertical = 1.dp),
-            color = Color.White, size = 12.sp, maxLines = 2, align = TextAlign.Center,
-            shadow = if ((k == SkinKind.CLASSIC && (sel || s.wall != SYSTEM_WALL)) || (sel && k == SkinKind.LUNA)) null else Shadow(Color.Black, Offset(2f, 2f), 4f),
+            color = if (sel && k != SkinKind.AERO) Pal.selectionText else Pal.deskLabel, size = 12.sp, maxLines = 2, align = TextAlign.Center,
+            shadow = if ((k == SkinKind.CLASSIC && (sel || s.wall != SYSTEM_WALL)) || (sel && k == SkinKind.LUNA)) null else Shadow(Pal.deskLabelShadow, Offset(2f, 2f), 4f),
         )
     }
 }

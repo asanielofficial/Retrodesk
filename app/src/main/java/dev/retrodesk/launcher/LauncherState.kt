@@ -37,8 +37,12 @@ enum class Builtin(val id: String, val label: String, val w: Float, val h: Float
     MEDIA("media", "Media Player", 350f, 520f),
     NOTIFDETAIL("notifdetail", "Notification", 330f, 420f),
     APPPROPS("appprops", "Properties", 340f, 470f),
+    APPWIN("appwin", "App", 340f, 540f),
     TASKMGR("taskmgr", "Task Manager", 350f, 480f),
-    SHUTDOWN("shutdown", "Shut Down", 280f, 220f, dialog = true);
+    SHUTDOWN("shutdown", "Shut Down", 280f, 220f, dialog = true),
+    /** Not a window: the Quick Launch entry for the window switcher. */
+    SWITCHER("switcher", "Switch between windows", 0f, 0f),
+    WEB("web", "Web Explorer", 360f, 560f);
 
     val key get() = "b:$id"
 
@@ -70,7 +74,21 @@ class Win(val kind: Builtin, x: Float, y: Float, val arg: String? = null) {
     /** Hidden while the opening zoom plays. */
     var appearing by mutableStateOf(false)
     var wrap by mutableStateOf(true)
+    /** Edge snap in effect, and the size and place to go back to when it's dragged away. */
+    var snap by mutableStateOf<SnapZone?>(null)
+    /** Extra title text a window sets for itself (Web Explorer's page title). */
+    var caption by mutableStateOf<String?>(null)
+    var preSnap: FloatArray? = null
 }
+
+/** Where a dragged window lands: a half of the desktop, or maximised. */
+enum class SnapZone(val label: String) { LEFT("Left half"), RIGHT("Right half"), TOP("Top half"), BOTTOM("Bottom half"), MAX("Maximize") }
+
+/** A taskbar button held down: its window and the button's root-pixel bounds. */
+class TaskPreview(val w: Win, val at: Rect)
+
+/** A window's last drawn frame, for the switcher and taskbar previews. */
+class WinShot(val layer: androidx.compose.ui.graphics.layer.GraphicsLayer) { var w = 0f; var h = 0f }
 
 /** Outline that zooms between two root-pixel rectangles, like the classic window animation. */
 class ZoomSpec(val from: Rect, val to: Rect, val onDone: () -> Unit = {}) { val id = System.nanoTime() }
@@ -92,7 +110,19 @@ class DialogSpec(
 class Tip(val text: String, val x: Float, val y: Float, val below: Boolean = false) { val id = System.nanoTime() }
 
 /** A menu row; label "-" draws a separator. x/y are root pixels. */
-class MenuItem(val label: String, val bold: Boolean = false, val enabled: Boolean = true, val action: () -> Unit = {})
+/**
+ * One menu row. "-" is a separator. [checked] draws a check (or a dot when [radio]) in the gutter;
+ * [sub] makes it open a cascading submenu instead of running [action].
+ */
+class MenuItem(
+    val label: String,
+    val bold: Boolean = false,
+    val enabled: Boolean = true,
+    val checked: Boolean? = null,
+    val radio: Boolean = false,
+    val sub: List<MenuItem>? = null,
+    val action: () -> Unit = {},
+)
 class MenuSpec(val x: Float, val y: Float, val items: List<MenuItem>)
 
 /** "system" shows the phone's own Android wallpaper (including live wallpapers) behind the desktop. */
@@ -100,15 +130,19 @@ const val SYSTEM_WALL = "system"
 
 val WALLS = listOf("default" to "Theme default", SYSTEM_WALL to "Phone wallpaper", "teal" to "Teal", "navy" to "Navy", "plum" to "Plum", "slate" to "Slate", "forest" to "Forest")
 
-class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Prefs) {
-    var skin by mutableStateOf(prefs.skin)
+class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
+    /** Drawing style of the current theme; the palette itself is [Theme.current]. */
+    val skin: SkinKind get() = Theme.current.style
     var wall by mutableStateOf(prefs.wall)
     var iconLarge by mutableStateOf(prefs.iconLarge)
     var tapDouble by mutableStateOf(prefs.tapDouble)
     var seconds by mutableStateOf(prefs.seconds)
     var trayIcons by mutableStateOf(prefs.trayIcons)
     var topBar by mutableStateOf(prefs.topBar)
-    var appWindows by mutableStateOf(prefs.appWindows)
+    var widgetSnap by mutableStateOf(prefs.widgetSnap)
+    var appWinMode by mutableIntStateOf(prefs.appWinMode)
+    /** Virtual display behind each RetroDesk app window, by window id. Kept while minimized. */
+    val appDisplays = HashMap<String, Int>()
     /** Refreshed on resume: whether freeform windows work, and whether usage access is granted. */
     var freeformOk by mutableStateOf(false)
     var usageOk by mutableStateOf(false)
@@ -143,6 +177,16 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     var selected by mutableStateOf<String?>(null)
     var notifAccess by mutableStateOf(false)
     var zoom by mutableStateOf<ZoomSpec?>(null)
+    /** Window being dragged into a snap zone, and the zone's rectangle in desktop dp. */
+    var snapPreview by mutableStateOf<Pair<Win, Rect>?>(null)
+    /** Window switcher open. */
+    var switcher by mutableStateOf(false)
+    /** Show Desktop held: windows fade to outlines. */
+    var peek by mutableStateOf(false)
+    var taskPreview by mutableStateOf<TaskPreview?>(null)
+    val winShots = HashMap<String, WinShot>()
+    /** Web Explorer pages by window id; they outlive minimising and are destroyed on close. */
+    val webPages = HashMap<String, WebPage>()
     var tip by mutableStateOf<Tip?>(null)
     var pixelIcons by mutableStateOf(prefs.pixelIcons)
     var quiet by mutableStateOf(prefs.quiet)
@@ -178,9 +222,32 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
 
     // ---------- settings ----------
     fun saveSettings() {
-        prefs.skin = skin; prefs.wall = wall; prefs.iconLarge = iconLarge
-        prefs.tapDouble = tapDouble; prefs.seconds = seconds; prefs.trayIcons = trayIcons; prefs.pixelIcons = pixelIcons; prefs.quiet = quiet; prefs.topBar = topBar; prefs.appWindows = appWindows
+        prefs.wall = wall; prefs.iconLarge = iconLarge
+        prefs.tapDouble = tapDouble; prefs.seconds = seconds; prefs.trayIcons = trayIcons; prefs.pixelIcons = pixelIcons; prefs.quiet = quiet; prefs.topBar = topBar; prefs.widgetSnap = widgetSnap; prefs.autoBackup = autoBackup; prefs.appWinMode = appWinMode
     }
+    /** Applies and saves the three theme settings; every window, menu and dialog redraws at once. */
+    fun setTheme(id: String = Theme.themeId, dark: Boolean = Theme.dark, colour: String = Theme.colourId) {
+        Theme.apply(id, dark, colour)
+        prefs.theme = Theme.themeId; prefs.darkMode = Theme.dark; prefs.colour = Theme.colourId
+    }
+
+    val themeFiles get() = prefs.themeFiles
+
+    /** Installs a theme file. Returns null on success or the problem, changing nothing on error. */
+    fun installThemeFile(json: String): String? {
+        ThemeFile.load(json)?.let { return it }
+        prefs.themeFiles = prefs.themeFiles + json
+        Theme.refresh()
+        return null
+    }
+
+    /** Removes every installed theme file and falls back to a built-in theme if needed. */
+    fun clearThemeFiles() {
+        prefs.themeFiles = emptyList()
+        Themes.reset()
+        setTheme(Theme.themeId, Theme.dark, Theme.colourId)
+    }
+
     fun saveNotes(v: String) {
         if (v == notes) return
         notes = v
@@ -263,13 +330,16 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     }
 
     // ---------- settings backup ----------
+    val appVersion: String get() = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: ""
+    var autoBackup by mutableStateOf(prefs.autoBackup)
+
     fun backupSettings() {
-        saveSettings(); saveDesk(); saveWidgets()
+        saveSettings(); saveDesk(); saveWidgets(); widgetCtl?.recordProviders()
         val pick = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
             .putExtra(Intent.EXTRA_TITLE, "retrodesk-backup.json")
         requestDocument(pick) { uri ->
             if (uri != null) runCatching {
-                ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(prefs.export().toByteArray()) }
+                ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(prefs.export(appVersion).toByteArray()) }
             }
         }
     }
@@ -279,8 +349,35 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
         requestDocument(pick) { uri ->
             if (uri == null) return@requestDocument
             val text = runCatching { ctx.contentResolver.openInputStream(uri)!!.use { String(it.readBytes()) } }.getOrNull()
+            if (text == null || !confirmRestore(text)) onError()
+        }
+    }
+
+    /** Asks before replacing everything. Returns false if [text] isn't a backup. */
+    fun confirmRestore(text: String): Boolean {
+        val about = prefs.describe(text) ?: return false
+        confirm(
+            "Restore settings",
+            "$about\n\nThis replaces your desktop, Start menu, widgets, theme and options. Widgets may need their settings again.",
+            "Restore",
+        ) {
             // Rebuild everything from the restored settings by restarting the activity.
-            if (text != null && prefs.import(text)) (ctx as? android.app.Activity)?.recreate() else onError()
+            if (prefs.import(text)) (ctx as? android.app.Activity)?.recreate()
+            else error("Restore settings", "That file isn't a RetroDesk backup.")
+        }
+        return true
+    }
+
+    /** Writes Documents/RetroDesk/retrodesk-autobackup.json at most once a day, when turned on and allowed. */
+    fun autoBackupNow(force: Boolean = false) {
+        if (!prefs.autoBackup) return
+        if (!force && System.currentTimeMillis() - prefs.lastAutoBackup < 20L * 3600_000L) return
+        runCatching {
+            saveSettings(); saveDesk(); saveWidgets(); widgetCtl?.recordProviders()
+            val dir = java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS), "RetroDesk")
+            dir.mkdirs()
+            java.io.File(dir, AUTO_BACKUP).writeText(prefs.export(appVersion))
+            prefs.lastAutoBackup = System.currentTimeMillis()
         }
     }
     private fun saveDesk() {
@@ -301,20 +398,22 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
         Builtin.MSGBOX -> dialogs[w.arg]?.title ?: "Message"
         Builtin.NOTIFDETAIL -> NotifHub.find(w.arg)?.let { n -> repo.byPackage(n.pkg)?.label } ?: "Notification"
         Builtin.APPPROPS -> (repo.find(w.arg ?: "")?.label ?: "App") + " Properties"
+        Builtin.APPWIN -> repo.find(w.arg ?: "")?.label ?: "App"
         Builtin.IMAGES -> (w.path?.let { java.io.File(it).name + " - " } ?: "") + "Image Viewer"
         Builtin.NOTEPAD -> (if (noteDirty) "*" else "") + (noteName ?: "Untitled") + " - Notepad"
+        Builtin.WEB -> (w.caption?.takeIf { it.isNotBlank() }?.let { "$it - " } ?: "") + "Web Explorer"
         else -> w.kind.label
     }
 
     /** Everything that can be launched, for All Programs and Search. */
     fun allEntries(): List<String> {
-        val b = listOf(Builtin.MY_PHONE, Builtin.EXPLORER, Builtin.NOTEPAD, Builtin.CALC, Builtin.MEDIA, Builtin.IMAGES, Builtin.TASKMGR, Builtin.DISPLAY, Builtin.CALENDAR).map { it.key }
+        val b = listOf(Builtin.MY_PHONE, Builtin.EXPLORER, Builtin.NOTEPAD, Builtin.CALC, Builtin.MEDIA, Builtin.IMAGES, Builtin.TASKMGR, Builtin.DISPLAY, Builtin.CALENDAR, Builtin.WEB).map { it.key }
         return (b + repo.apps.map { it.key }).sortedBy { label(it).lowercase() }
     }
 
     fun seedDefaults() {
         val apps = repo.defaultPackages().mapNotNull { repo.byPackage(it)?.key }
-        val keys = listOf(Builtin.MY_PHONE.key, Builtin.BIN.key, Builtin.EXPLORER.key, Builtin.NOTEPAD.key, Builtin.CALC.key) + apps
+        val keys = listOf(Builtin.MY_PHONE.key, Builtin.BIN.key, Builtin.EXPLORER.key, Builtin.WEB.key, Builtin.NOTEPAD.key, Builtin.CALC.key) + apps
         desk.clear()
         keys.forEachIndexed { i, k -> desk.add(DeskItem(k, i % 4, i / 4)) }
         pinned.clear(); pinned.addAll(apps)
@@ -327,7 +426,8 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     fun normalize() {
         if (deskH <= 0f) return
         desk.removeAll { !exists(it.key) && repo.apps.isNotEmpty() }
-        val taken = HashSet<Pair<Int, Int>>()
+        // Cells under widgets count as taken, so icons move out from beneath them.
+        val taken = HashSet<Pair<Int, Int>>(widgetCells())
         val fixed = desk.map { it ->
             val cell = it.c to it.r
             if (it.c < cols && it.r < rows && taken.add(cell)) it else null
@@ -339,12 +439,41 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     }
 
     private fun freeCell(taken: Set<Pair<Int, Int>>): Pair<Int, Int> {
-        for (r in 0 until rows) for (c in 0 until cols) if ((c to r) !in taken) return c to r
+        val blocked = taken + widgetCells()
+        for (r in 0 until rows) for (c in 0 until cols) if ((c to r) !in blocked) return c to r
+        // Grid full: fall back to any cell not under a widget, then to the corner.
+        for (r in 0 until rows) for (c in 0 until cols) if ((c to r) !in widgetCells()) return c to r
         return 0 to 0
     }
 
+    /** Icon cells whose centre lies under a widget. */
+    fun widgetCells(): Set<Pair<Int, Int>> {
+        if (deskW <= 0f || deskH <= 0f) return emptySet()
+        val cw = cellW; val ch = cellH
+        val out = HashSet<Pair<Int, Int>>()
+        for (wi in widgets) for (r in 0 until rows) for (c in 0 until cols) {
+            val cx = c * cw + cw / 2; val cy = r * ch + ch / 2
+            if (cx >= wi.x && cx <= wi.x + wi.w && cy >= wi.y && cy <= wi.y + wi.h) out.add(c to r)
+        }
+        return out
+    }
+
+    /** Nearest cell to [c], [r] that is not under a widget. */
+    private fun nearestOpen(c: Int, r: Int): Pair<Int, Int> {
+        val blocked = widgetCells()
+        if ((c to r) !in blocked) return c to r
+        var best = c to r; var bd = Int.MAX_VALUE
+        for (rr in 0 until rows) for (cc in 0 until cols) {
+            if ((cc to rr) in blocked) continue
+            val d = (cc - c) * (cc - c) + (rr - r) * (rr - r)
+            if (d < bd) { bd = d; best = cc to rr }
+        }
+        return best
+    }
+
     fun drop(key: String, c: Int, r: Int) {
-        val cc = c.coerceIn(0, cols - 1); val rr = r.coerceIn(0, rows - 1)
+        // An icon dropped on a widget lands in the nearest open cell instead.
+        val (cc, rr) = nearestOpen(c.coerceIn(0, cols - 1), r.coerceIn(0, rows - 1))
         val i = desk.indexOfFirst { it.key == key }; if (i < 0) return
         val me = desk[i]
         val j = desk.indexOfFirst { it.key != key && it.c == cc && it.r == rr }
@@ -421,8 +550,55 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     fun placeWidget(id: Int, wDp: Float, hDp: Float) {
         val w = wDp.coerceIn(120f, max(120f, deskW - 16f)); val h = hDp.coerceIn(60f, max(60f, deskH - 16f))
         val n = widgets.size % 4
-        widgets.add(WidgetItem(id, max(4f, (deskW - w) / 2 + n * 10f), 16f + n * 16f, w, h))
+        val item = WidgetItem(id, max(4f, (deskW - w) / 2 + n * 10f), 16f + n * 16f, w, h)
+        widgets.add(if (widgetSnap) snapped(item) else item)
         prefs.widgets = widgets.toList()
+        normalize()
+    }
+
+    // Widget grid: the desktop icon cells, with a small gap so neighbours don't touch.
+    val cellW get() = if (cols > 0 && deskW > 0f) deskW / cols else 80f
+    private val GAP = 4f
+
+    /** Where [it] lands on the icon grid: corners on cell lines, size in whole cells. */
+    fun snapped(it: WidgetItem): WidgetItem {
+        val cw = cellW; val ch = cellH
+        val cx = max(1, kotlin.math.round((it.w + 2 * GAP) / cw).toInt()).coerceAtMost(cols)
+        val cy = max(1, kotlin.math.round((it.h + 2 * GAP) / ch).toInt()).coerceAtMost(max(1, rows))
+        val w = cx * cw - 2 * GAP; val h = cy * ch - 2 * GAP
+        val c = kotlin.math.round(it.x / cw).toInt().coerceIn(0, max(0, cols - cx))
+        val r = kotlin.math.round(it.y / ch).toInt().coerceIn(0, max(0, rows - cy))
+        return it.copy(x = c * cw + GAP, y = r * ch + GAP, w = w, h = h)
+    }
+
+    /** Size of [it] in grid cells, for menus and the picker. */
+    fun cellsFor(wDp: Float, hDp: Float): Pair<Int, Int> =
+        max(1, kotlin.math.ceil((wDp + 2 * GAP) / cellW).toInt()) to max(1, kotlin.math.ceil((hDp + 2 * GAP) / cellH).toInt())
+
+    /** Drop or resize finished: line up with the grid if snapping is on, then save. */
+    fun settleWidget(id: Int) {
+        if (widgetSnap) { val i = widgets.indexOfFirst { it.id == id }; if (i >= 0) widgets[i] = snapped(widgets[i]) }
+        saveWidgets()
+        normalize()
+    }
+
+    /** Draws this widget above the others. */
+    fun widgetToFront(id: Int) {
+        val i = widgets.indexOfFirst { it.id == id }
+        if (i in 0 until widgets.lastIndex) { val w = widgets.removeAt(i); widgets.add(w); saveWidgets() }
+    }
+
+    /** Resizes to [cx] × [cy] cells, keeping the top-left corner. */
+    fun resizeWidgetCells(id: Int, cx: Int, cy: Int) {
+        updateWidget(id) { it.copy(w = cx * cellW - 2 * GAP, h = cy * cellH - 2 * GAP) }
+        settleWidget(id)
+    }
+
+    /** Lines every widget up with the grid at once. */
+    fun snapAllWidgets() {
+        for (i in widgets.indices) widgets[i] = snapped(widgets[i])
+        saveWidgets()
+        normalize()
     }
 
     fun updateWidget(id: Int, change: (WidgetItem) -> WidgetItem) {
@@ -430,11 +606,17 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
         val c = change(widgets[i])
         widgets[i] = c.copy(
             x = c.x.coerceIn(-c.w + 60f, max(0f, deskW - 60f)), y = c.y.coerceIn(0f, max(0f, deskH - 30f)),
-            w = c.w.coerceIn(100f, max(100f, deskW)), h = c.h.coerceIn(50f, max(50f, deskH)),
+            w = c.w.coerceIn(60f, max(60f, deskW)), h = c.h.coerceIn(40f, max(40f, deskH)),
         )
     }
 
     fun saveWidgets() { prefs.widgets = widgets.toList() }
+
+    /** A restored widget was bound again under a new id; keep its place and size. */
+    fun replaceWidgetId(old: Int, new: Int) {
+        val i = widgets.indexOfFirst { it.id == old }; if (i < 0) return
+        widgets[i] = widgets[i].copy(id = new); saveWidgets()
+    }
 
     fun removeWidget(id: Int) {
         widgets.removeAll { it.id == id }; saveWidgets()
@@ -467,7 +649,10 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
         val first = listOf(Builtin.MY_PHONE.key, Builtin.BIN.key)
         val sorted = desk.sortedWith(compareBy<DeskItem>({ first.indexOf(it.key).let { i -> if (i < 0) 9 else i } }, { label(it.key).lowercase() }))
         desk.clear()
-        sorted.forEachIndexed { i, it -> desk.add(it.copy(c = i % cols, r = i / cols)) }
+        // Fill cells in reading order, skipping those under widgets.
+        val blocked = widgetCells()
+        val cells = (0 until max(rows, 1) + sorted.size).flatMap { r -> (0 until cols).map { c -> c to r } }.filter { it !in blocked }
+        sorted.forEachIndexed { i, it -> val cell = cells[i]; desk.add(it.copy(c = cell.first, r = cell.second)) }
         saveDesk()
     }
 
@@ -504,11 +689,21 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
         when {
             b != null -> open(b)
             f != null -> open(Builtin.FOLDER, arg = f.id)
-            else -> repo.find(key)?.let { a -> if (appWindows && freeformOk) launchWindowed(a) else repo.launch(a) }
+            else -> repo.find(key)?.let { a -> launchApp(a) }
         }
     }
 
     // ---------- Android apps in windows ----------
+    /** Opens an app the way Control Panel says; falls back to full screen when windows aren't available. */
+    fun launchApp(a: AppInfo) {
+        when {
+            appWinMode == 1 && ShizukuBridge.status in setOf(ShizukuBridge.Status.READY, ShizukuBridge.Status.CONNECTING, ShizukuBridge.Status.NO_PERMISSION) ->
+                open(Builtin.APPWIN, arg = a.key)
+            appWinMode == 2 && freeformOk -> launchWindowed(a)
+            else -> repo.launch(a)
+        }
+    }
+
     /** Opens (or brings forward) an app in a floating window, cascaded below the top bar. */
     fun launchWindowed(a: AppInfo) {
         val pkg = a.component.packageName
@@ -540,6 +735,16 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     }
 
     // ---------- phone services ----------
+    /** Puts Web Explorer on the desktop once, for people upgrading from an older version. */
+    fun seedWebOnce() {
+        if (prefs.seededWeb) return
+        prefs.seededWeb = true
+        if (desk.none { it.key == Builtin.WEB.key }) addToDesktop(Builtin.WEB.key)
+    }
+
+    /** Opens [url] in Web Explorer. */
+    fun openUrl(url: String) = open(Builtin.WEB, arg = url)
+
     fun webSearch(q: String) = openIntent(Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, q))
 
     fun showVolume() {
@@ -595,6 +800,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     // ---------- windows ----------
     fun open(kind: Builtin, tab: Int? = null, arg: String? = null, size: Pair<Float, Float>? = null) {
         startOpen = false; menu = null
+        if (kind == Builtin.SWITCHER) { taskPreview = null; switcher = true; return }
         windows.firstOrNull { it.kind == kind && it.arg == arg }?.let { w ->
             if (tab != null) w.tab = tab
             w.min = false; focus(w); return
@@ -624,12 +830,98 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
         zoom = ZoomSpec(from, winRect(w)) { w.appearing = false }
     }
 
-    fun winSize(w: Win) =
-        min(if (w.width > 0f) w.width else w.kind.w, deskW - 8f) to min(if (w.height > 0f) w.height else w.kind.h, deskH - 8f)
+    fun winSize(w: Win): Pair<Float, Float> {
+        // Snapped windows fill their zone exactly; others keep a small margin.
+        val m = if (w.snap != null) 0f else 8f
+        return min(if (w.width > 0f) w.width else w.kind.w, deskW - m) to min(if (w.height > 0f) w.height else w.kind.h, deskH - m)
+    }
+
+    // ---------- snapping ----------
+    /** Snap zone under a finger at desktop position [x], [y] (dp), or null. */
+    fun zoneAt(x: Float, y: Float): SnapZone? {
+        val e = 22f
+        return when {
+            y < e -> if (x < deskW * 0.22f || x > deskW * 0.78f) SnapZone.TOP else SnapZone.MAX
+            y > deskH - e -> SnapZone.BOTTOM
+            x < e -> SnapZone.LEFT
+            x > deskW - e -> SnapZone.RIGHT
+            else -> null
+        }
+    }
+
+    fun zoneRect(z: SnapZone): Rect = when (z) {
+        SnapZone.LEFT -> Rect(0f, 0f, deskW / 2, deskH)
+        SnapZone.RIGHT -> Rect(deskW / 2, 0f, deskW, deskH)
+        SnapZone.TOP -> Rect(0f, 0f, deskW, deskH / 2)
+        SnapZone.BOTTOM -> Rect(0f, deskH / 2, deskW, deskH)
+        SnapZone.MAX -> Rect(0f, 0f, deskW, deskH)
+    }
+
+    fun snapTo(w: Win, z: SnapZone) {
+        if (w.kind.dialog) return
+        if (z == SnapZone.MAX) { w.max = true; return }
+        if (w.snap == null && !w.max) { val (ww, hh) = winSize(w); w.preSnap = floatArrayOf(w.x, w.y, ww, hh) }
+        w.max = false
+        val r = zoneRect(z)
+        w.x = r.left; w.y = r.top; w.width = r.width; w.height = r.height; w.snap = z
+        focus(w)
+    }
+
+    /** Back to the size it had before snapping. */
+    fun unsnap(w: Win) {
+        val p = w.preSnap
+        w.snap = null; w.preSnap = null
+        if (p != null) { w.x = p[0]; w.y = p[1]; w.width = p[2]; w.height = p[3] }
+    }
+
+    /** A title-bar drag begins at desktop point [px], [py]: maximised and snapped windows come loose under the finger. */
+    fun dragStart(w: Win, px: Float, py: Float) {
+        if (w.kind.dialog) return
+        if (w.max || w.snap != null) {
+            val (curW, _) = if (w.max) deskW to deskH else winSize(w)
+            val frac = if (w.max) px / max(1f, deskW) else ((px - w.x) / max(1f, curW)).coerceIn(0f, 1f)
+            if (w.snap != null) unsnap(w)
+            w.max = false
+            val (ww, _) = winSize(w)
+            w.x = px - ww * frac; w.y = max(0f, py - 14f)
+        }
+    }
+
+    fun dragMove(w: Win, dx: Float, dy: Float, px: Float, py: Float) {
+        moveBy(w, dx, dy)
+        snapPreview = if (w.kind.dialog) null else zoneAt(px, py)?.let { w to zoneRect(it) }
+    }
+
+    fun dragEnd(w: Win) {
+        val target = snapPreview?.takeIf { it.first == w }
+        snapPreview = null
+        if (target != null) zoneAt(target.second)?.let { snapTo(w, it) }
+    }
+
+    private fun zoneAt(r: Rect): SnapZone? = SnapZone.entries.firstOrNull { zoneRect(it) == r }
+
+    /** Window menu: the title bar's long-press or the icon's tap. */
+    fun windowMenu(w: Win): List<MenuItem> = buildList {
+        val loose = w.max || w.snap != null
+        add(MenuItem("Restore", enabled = loose) { if (w.max) w.max = false else unsnap(w) })
+        if (!w.kind.dialog) {
+            add(MenuItem("Minimize") { minimize(w) })
+            add(MenuItem("Maximize", enabled = !w.max) { w.max = true })
+            add(MenuItem("Snap", sub = listOf(SnapZone.LEFT, SnapZone.RIGHT, SnapZone.TOP, SnapZone.BOTTOM).map { z ->
+                MenuItem(z.label, checked = w.snap == z, radio = true) { snapTo(w, z) }
+            }))
+        }
+        add(MenuItem("-"))
+        add(MenuItem("Close", bold = true) { close(w) })
+    }
+
+    /** Switcher or taskbar preview picked a window. */
+    fun switchTo(w: Win) { switcher = false; taskPreview = null; restore(w) }
 
     /** Bottom-right size grip. */
     fun resizeBy(w: Win, dx: Float, dy: Float) {
         if (w.max || w.kind.dialog) return
+        if (w.snap != null) { w.snap = null; w.preSnap = null }
         val (ww, hh) = winSize(w)
         w.width = (ww + dx).coerceIn(min(200f, deskW), max(200f, deskW - w.x - 4f))
         w.height = (hh + dy).coerceIn(min(150f, deskH), max(150f, deskH - w.y - 4f))
@@ -648,6 +940,9 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     }
     fun close(w: Win) {
         windows.remove(w); taskRects.remove(w.id)
+        if (taskPreview?.w == w) taskPreview = null
+        if (w.kind == Builtin.WEB) webPages.remove(w.id)?.destroy()
+        if (w.kind == Builtin.APPWIN) appDisplays.remove(w.id)?.let { id -> runCatching { ShizukuBridge.service?.release(id) } }
         if (w.kind == Builtin.MSGBOX) dialogs.remove(w.arg)
     }
 
@@ -669,7 +964,11 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
         msgBox(DialogSpec(title, MsgIcon.QUESTION, text, listOf(yes to onYes, "Cancel" to {})))
 
     fun appProps(key: String) { if (repo.find(key) != null) open(Builtin.APPPROPS, arg = key) }
-    fun toggleMax(w: Win) { if (!w.kind.dialog) w.max = !w.max }
+    fun toggleMax(w: Win) {
+        if (w.kind.dialog) return
+        if (w.snap != null && !w.max) { unsnap(w); return }
+        w.max = !w.max
+    }
 
     fun moveBy(w: Win, dx: Float, dy: Float) {
         if (w.max) return
@@ -685,16 +984,24 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     fun back() {
         when {
             menu != null -> menu = null
+            switcher -> switcher = false
+            taskPreview != null -> taskPreview = null
             mediaFlyout -> mediaFlyout = false
             startOpen -> startOpen = false
             standby -> standby = false
+            // Back inside an app window goes to the app, like the phone's own Back.
+            focused?.kind == Builtin.APPWIN && appDisplays[focused!!.id] != null ->
+                runCatching { ShizukuBridge.service?.key(appDisplays[focused!!.id]!!, android.view.KeyEvent.KEYCODE_BACK) }
+            // Back in Web Explorer leaves full-screen video, then goes back a page.
+            focused?.kind == Builtin.WEB && webPages[focused!!.id]?.custom != null -> webPages[focused!!.id]!!.exitFullScreen()
+            focused?.kind == Builtin.WEB && webPages[focused!!.id]?.view?.canGoBack() == true -> webPages[focused!!.id]!!.view.goBack()
             focused != null -> close(focused!!)
         }
     }
 
     /** Home pressed while already home: show the desktop. */
     fun home() {
-        menu = null; startOpen = false; balloon = null; mediaFlyout = false
+        menu = null; startOpen = false; balloon = null; mediaFlyout = false; switcher = false; taskPreview = null
         windows.forEach { it.min = true }
     }
 
@@ -704,12 +1011,14 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     }
 
     fun restartLauncher() {
+        webPages.values.forEach { it.destroy() }; webPages.clear()
         windows.clear(); startOpen = false; menu = null; balloon = null
         repo.reload()
     }
 }
 
 private const val REQ_DOC = 4201
+const val AUTO_BACKUP = "retrodesk-autobackup.json"
 
 /** Files cut or copied in File Explorer, waiting to be pasted. */
 class FileClip(val files: List<java.io.File>, val cut: Boolean)

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -72,15 +73,11 @@ fun Taskbar(s: LauncherState) {
     val bg = when (k) {
         SkinKind.CLASSIC -> Modifier.background(Pal.face).drawBehind {
             drawRect(Pal.light, Offset.Zero, Size(size.width, 1.dp.toPx()))
-            drawRect(Pal.hi, Offset(0f, 1.dp.toPx()), Size(size.width, 1.dp.toPx()))
+            drawRect(Pal.edge, Offset(0f, 1.dp.toPx()), Size(size.width, 1.dp.toPx()))
         }
-        SkinKind.LUNA -> Modifier.background(Brush.verticalGradient(
-            0f to Color(0xFF1F2F86), 0.03f to Color(0xFF3165C4), 0.06f to Color(0xFF3682E5), 0.12f to Color(0xFF3883E5),
-            0.2f to Color(0xFF235BD6), 0.5f to Color(0xFF2157D6), 0.86f to Color(0xFF2562DF), 0.95f to Color(0xFF1D4EC0), 1f to Color(0xFF1941A5),
-        ))
-        SkinKind.AERO -> Modifier.background(Brush.verticalGradient(
-            0f to Color(0xFF3A4A60), 0.5f to Color(0xFF233247), 0.5f to Color(0xFF111C2B), 1f to Color(0xFF0B1420),
-        )).drawBehind { drawRect(Color(0x59FFFFFF), Offset.Zero, Size(size.width, 1.dp.toPx())) }
+        SkinKind.LUNA -> Modifier.background(Pal.taskbar())
+        SkinKind.AERO -> Modifier.background(Pal.taskbar())
+            .drawBehind { drawRect(Pal.taskbarHighlight, Offset.Zero, Size(size.width, 1.dp.toPx())) }
     }
     Row(
         bg.fillMaxWidth().height(TASKBAR_H).padding(horizontal = if (k == SkinKind.CLASSIC) 4.dp else 0.dp),
@@ -100,10 +97,20 @@ fun Taskbar(s: LauncherState) {
                             MenuItem("Task Manager", bold = true) { s.open(Builtin.TASKMGR) },
                             MenuItem("Notifications") { s.open(Builtin.NOTIFY) },
                             MenuItem("-"),
+                            MenuItem("Switch between windows") { s.switcher = true },
                             MenuItem("Show the Desktop") { s.showDesktop() },
                             MenuItem("Close all windows") { s.windows.toList().forEach { s.close(it) } },
                         ))
                     })
+                }
+                // Swipe up on the task area for the window switcher.
+                .pointerInput(Unit) {
+                    var dy = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { dy = 0f },
+                        onDragEnd = { if (dy < -40.dp.toPx()) { s.taskPreview = null; s.switcher = true } },
+                        onVerticalDrag = { ch, d -> dy += d; ch.consume() },
+                    )
                 }
                 .horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -112,6 +119,21 @@ fun Taskbar(s: LauncherState) {
             s.androidWins.forEach { w -> key("a:" + w.pkg) { AppTaskButton(s, w) } }
         }
         if (!s.topBar) Tray(s)
+        // Aero's Show Desktop strip at the far right: tap to clear, hold to peek.
+        if (k == SkinKind.AERO) {
+            Pressable(
+                Modifier.fillMaxHeight(),
+                onLongClick = { s.peek = true },
+                onClick = { s.showDesktop() },
+            ) { p ->
+                LaunchedEffect(p) { if (!p) s.peek = false }
+                Box(
+                    Modifier.fillMaxHeight().width(14.dp)
+                        .background(if (p) Pal.taskbarHighlight else Color.Transparent)
+                        .drawBehind { drawRect(Pal.taskbarDivider, Offset.Zero, Size(1.dp.toPx(), size.height)) },
+                )
+            }
+        }
     }
 }
 
@@ -141,12 +163,8 @@ private fun AppTaskButton(s: LauncherState, w: AndroidWin) {
         val sh = RoundedCornerShape(3.dp)
         val m = Modifier.size(42.dp, 38.dp).then(
             when (k) {
-                SkinKind.CLASSIC -> Modifier.bevel(sunken = down, fill = if (active) Color(0xFFE0E0E0) else Pal.face)
-                SkinKind.LUNA -> Modifier.background(if (down) Color(0xFF1E52B7) else Color(0xFF3B7FF1), sh).border(1.dp, Color(0x40000000), sh)
-                SkinKind.AERO -> Modifier.background(
-                    if (down) Brush.verticalGradient(listOf(Color(0x7AB4E1FF), Color(0x4D5AAAFF)))
-                    else Brush.verticalGradient(listOf(Color(0x40FFFFFF), Color(0x14FFFFFF))), sh,
-                ).border(1.dp, Color(0x99000000), sh)
+                SkinKind.CLASSIC -> Modifier.bevel(sunken = down, fill = if (active) Pal.light else Pal.face)
+                else -> Modifier.background(Pal.taskButton(down), sh).border(1.dp, Pal.taskButtonLine, sh)
             },
         )
         Box(m, contentAlignment = Alignment.Center) {
@@ -181,18 +199,18 @@ private fun StartButton(s: LauncherState) {
             SkinKind.LUNA -> {
                 val sh = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp)
                 Modifier.size(64.dp, TASKBAR_H).shadow(3.dp, sh)
-                    .background(Brush.radialGradient(listOf(if (down) Color(0xFF5FAE52) else Color(0xFF7FD06F), Color(0xFF3C9A3C), Color(0xFF2B7A2B)), Offset(40f, 0f), 160f), sh)
+                    .background(Pal.startButton(down), sh)
                     .padding(end = 6.dp)
             }
             SkinKind.AERO -> Modifier.offset(x = 4.dp, y = (-3).dp).size(46.dp).shadow(if (down) 10.dp else 4.dp, CircleShape)
-                .background(Brush.radialGradient(listOf(Color(0xFF6FDCFF), Color(0xFF1A6FC4), Color(0xFF0A2F63))), CircleShape)
-                .border(1.dp, Color(0x66FFFFFF), CircleShape)
+                .background(Pal.startButton(down), CircleShape)
+                .border(1.dp, Pal.taskbarHighlight, CircleShape)
                 .drawBehind {
-                    drawOval(Brush.verticalGradient(listOf(Color(0xBFFFFFFF), Color(0x10FFFFFF))), Offset(size.width * 0.15f, size.height * 0.05f), Size(size.width * 0.7f, size.height * 0.45f))
+                    drawOval(Brush.verticalGradient(listOf(Pal.titleSheen, Color.Transparent)), Offset(size.width * 0.15f, size.height * 0.05f), Size(size.width * 0.7f, size.height * 0.45f))
                 }
         }
         Box(m, contentAlignment = Alignment.Center) {
-            Image(Glyphs.star(if (k == SkinKind.CLASSIC) Color(0xFFC0392B) else Color.White), "Start", Modifier.size(24.dp))
+            Image(Glyphs.star(Pal.startMark), "Start", Modifier.size(24.dp))
         }
     }
 }
@@ -207,7 +225,9 @@ private fun QuickLaunch(s: LauncherState) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(1.dp),
     ) {
         if (k == SkinKind.CLASSIC) Grip()
-        QuickButton(s, "Show Desktop", { Image(Glyphs.showDesktop, null, Modifier.size(22.dp)) }, onLong = null) { s.showDesktop() }
+        // Show Desktop: tap to clear the screen, hold to peek through every window.
+        QuickButton(s, "Show Desktop", { Image(Glyphs.showDesktop, null, Modifier.size(22.dp)) }, onLong = { s.peek = true }) { s.showDesktop() }
+        QuickButton(s, "Switch between windows", { Image(Glyphs.switcher, null, Modifier.size(22.dp)) }, onLong = null) { s.taskPreview = null; s.switcher = true }
         items.forEach { key ->
             QuickButton(s, s.label(key), { EntryIcon(s, key, 22.dp) }, onLong = { r ->
                 s.menu = MenuSpec(r.left, r.top, listOf(
@@ -217,7 +237,7 @@ private fun QuickLaunch(s: LauncherState) {
             }) { s.launch(key) }
         }
         if (k == SkinKind.CLASSIC) Grip()
-        else Box(Modifier.padding(horizontal = 3.dp).width(1.dp).height(30.dp).background(Color(0x40000000)))
+        else Box(Modifier.padding(horizontal = 3.dp).width(1.dp).height(30.dp).background(Pal.taskbarDivider))
     }
 }
 
@@ -235,10 +255,12 @@ private fun QuickButton(s: LauncherState, label: String, icon: @Composable () ->
         onLongClick = { val r = bounds(); if (onLong != null && r != null) onLong(r) else s.tipAbove(label, r) },
         onClick = onClick,
     ) { p ->
+        // Peek ends when the finger lifts.
+        LaunchedEffect(p) { if (!p && s.peek) s.peek = false }
         val m = when {
             !p -> Modifier
             s.skin == SkinKind.CLASSIC -> Modifier.bevel(sunken = true)
-            else -> Modifier.background(Color(0x33FFFFFF), RoundedCornerShape(3.dp))
+            else -> Modifier.background(Pal.taskbarHighlight, RoundedCornerShape(3.dp))
         }
         Box(m.size(32.dp, 36.dp), contentAlignment = Alignment.Center) { icon() }
     }
@@ -251,22 +273,19 @@ private fun TaskButton(s: LauncherState, w: Win) {
     val (bounds, track) = rememberBounds()
     Pressable(
         Modifier.onGloballyPositioned { s.taskRects[w.id] = it.boundsInRoot() }.then(track),
-        onLongClick = { s.tipAbove(s.title(w), bounds()) },
+        // Hold for a preview of the window with its commands.
+        onLongClick = { bounds()?.let { s.taskPreview = TaskPreview(w, it) } ?: s.tipAbove(s.title(w), null) },
         onClick = { s.taskTap(w) },
     ) { p ->
         val down = p || active
         val sh = RoundedCornerShape(3.dp)
         val m = Modifier.size(42.dp, 38.dp).then(
             when (k) {
-                SkinKind.CLASSIC -> Modifier.bevel(sunken = down, fill = if (active) Color(0xFFE0E0E0) else Pal.face)
-                SkinKind.LUNA -> Modifier.background(if (down) Color(0xFF1E52B7) else Color(0xFF3B7FF1), sh).border(1.dp, Color(0x40000000), sh)
-                SkinKind.AERO -> Modifier.background(
-                    if (down) Brush.verticalGradient(listOf(Color(0x7AB4E1FF), Color(0x4D5AAAFF)))
-                    else Brush.verticalGradient(listOf(Color(0x40FFFFFF), Color(0x14FFFFFF))), sh,
-                ).border(1.dp, Color(0x99000000), sh)
+                SkinKind.CLASSIC -> Modifier.bevel(sunken = down, fill = if (active) Pal.light else Pal.face)
+                else -> Modifier.background(Pal.taskButton(down), sh).border(1.dp, Pal.taskButtonLine, sh)
             },
         )
-        Box(m, contentAlignment = Alignment.Center) { Image(Glyphs.forBuiltin(w.kind), s.title(w), Modifier.size(24.dp)) }
+        Box(m, contentAlignment = Alignment.Center) { WinIcon(s, w, 24.dp) }
     }
 }
 
@@ -327,7 +346,7 @@ private fun NotifIcons(s: LauncherState, max: Int, size: androidx.compose.ui.uni
             else Image(Glyphs.bell, null, Modifier.size(size))
         }
     }
-    if (pkgs.size > max) Pressable(onClick = { s.open(Builtin.NOTIFY) }) { T("+${pkgs.size - max}", size = 11.sp, color = if (s.skin == SkinKind.CLASSIC) Color.Black else Color.White, maxLines = 1) }
+    if (pkgs.size > max) Pressable(onClick = { s.open(Builtin.NOTIFY) }) { T("+${pkgs.size - max}", size = 11.sp, color = Pal.onTaskbar, maxLines = 1) }
 }
 
 /** Music, network, volume, battery and clock. Shared by the taskbar tray and the top bar. */
@@ -359,11 +378,11 @@ private fun TrayItems(s: LauncherState, st: SysStatus, fg: Color, top: Boolean) 
 private fun Tray(s: LauncherState) {
     val k = s.skin
     val st = rememberSysStatus()
-    val fg = if (k == SkinKind.CLASSIC) Color.Black else Color.White
+    val fg = Pal.onTaskbar
     val bg = when (k) {
         SkinKind.CLASSIC -> Modifier.height(38.dp).bevel(sunken = true, fill = Pal.face)
-        SkinKind.LUNA -> Modifier.fillMaxHeight().background(LUNA_TRAY)
-            .drawBehind { drawRect(Color(0xFF1042AF), Offset.Zero, Size(1.dp.toPx(), size.height)) }
+        SkinKind.LUNA -> Modifier.fillMaxHeight().background(Pal.tray())
+            .drawBehind { drawRect(Pal.trayEdge, Offset.Zero, Size(1.dp.toPx(), size.height)) }
         SkinKind.AERO -> Modifier.fillMaxHeight()
     }
     Row(bg.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -372,7 +391,6 @@ private fun Tray(s: LauncherState) {
     }
 }
 
-private val LUNA_TRAY = Brush.verticalGradient(listOf(Color(0xFF0C59B9), Color(0xFF18B5F2), Color(0xFF0D8DEA), Color(0xFF0D9FF1), Color(0xFF095BC9)))
 
 /**
  * A thin bar across the status-bar strip (the space beside the camera) holding notification icons
@@ -404,14 +422,11 @@ fun TopBar(s: LauncherState, height: androidx.compose.ui.unit.Dp) {
             drawRect(Pal.shadow, Offset(0f, size.height - 2 * p), Size(size.width, p))
             drawRect(Pal.dark, Offset(0f, size.height - p), Size(size.width, p))
         }
-        SkinKind.LUNA -> Modifier.background(Brush.verticalGradient(
-            0f to Color(0xFF3883E5), 0.2f to Color(0xFF235BD6), 0.6f to Color(0xFF2157D6), 0.9f to Color(0xFF1D4EC0), 1f to Color(0xFF1941A5),
-        ))
-        SkinKind.AERO -> Modifier.background(Brush.verticalGradient(
-            0f to Color(0xFF3A4A60), 0.5f to Color(0xFF233247), 0.5f to Color(0xFF111C2B), 1f to Color(0xFF0B1420),
-        )).drawBehind { drawRect(Color(0x40FFFFFF), Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) }
+        SkinKind.LUNA -> Modifier.background(Pal.taskbar())
+        SkinKind.AERO -> Modifier.background(Pal.taskbar())
+            .drawBehind { drawRect(Pal.taskbarHighlight, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) }
     }
-    val fg = if (k == SkinKind.CLASSIC) Color.Black else Color.White
+    val fg = Pal.onTaskbar
     Row(bg.fillMaxWidth().height(height).padding(start = startPad, end = endPad), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
             Row(
@@ -421,8 +436,8 @@ fun TopBar(s: LauncherState, height: androidx.compose.ui.unit.Dp) {
         }
         val tray = when (k) {
             SkinKind.CLASSIC -> Modifier.padding(vertical = 3.dp).fillMaxHeight().bevel(sunken = true, fill = Pal.face)
-            SkinKind.LUNA -> Modifier.fillMaxHeight().background(LUNA_TRAY)
-                .drawBehind { drawRect(Color(0xFF1042AF), Offset.Zero, Size(1.dp.toPx(), size.height)) }
+            SkinKind.LUNA -> Modifier.fillMaxHeight().background(Pal.tray())
+                .drawBehind { drawRect(Pal.trayEdge, Offset.Zero, Size(1.dp.toPx(), size.height)) }
             SkinKind.AERO -> Modifier.fillMaxHeight()
         }
         Row(tray.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -456,7 +471,7 @@ private fun NetGlyph(net: Net, color: Color) {
             }
             Net.NONE -> {
                 drawRect(color, Offset(2 * u, 3 * u), Size(14 * u, 9 * u), style = Stroke(1.5f * u))
-                drawLine(Color(0xFFE53935), Offset(3 * u, 17 * u), Offset(15 * u, 5 * u), 2f * u)
+                drawLine(Pal.alert, Offset(3 * u, 17 * u), Offset(15 * u, 5 * u), 2f * u)
             }
         }
     }
@@ -472,8 +487,8 @@ private fun SpeakerGlyph(muted: Boolean, color: Color) {
         }
         drawPath(body, color)
         if (muted) {
-            drawLine(Color(0xFFE53935), Offset(12.5f * u, 6 * u), Offset(17 * u, 12 * u), 1.8f * u)
-            drawLine(Color(0xFFE53935), Offset(17 * u, 6 * u), Offset(12.5f * u, 12 * u), 1.8f * u)
+            drawLine(Pal.alert, Offset(12.5f * u, 6 * u), Offset(17 * u, 12 * u), 1.8f * u)
+            drawLine(Pal.alert, Offset(17 * u, 6 * u), Offset(12.5f * u, 12 * u), 1.8f * u)
         } else {
             drawArc(color, -45f, 90f, false, Offset(8 * u, 5 * u), Size(8 * u, 8 * u), style = Stroke(1.6f * u))
         }
@@ -487,13 +502,13 @@ private fun BatteryGlyph(level: Int, charging: Boolean, color: Color) {
         drawRect(color, Offset(0f, 0f), Size(size.width - 3 * u, size.height), style = Stroke(1.6f * u))
         drawRect(color, Offset(size.width - 2.5f * u, 3.5f * u), Size(2.5f * u, 5 * u))
         val inner = (size.width - 7 * u) * (level / 100f)
-        drawRect(if (level <= 15 && !charging) Color(0xFFE53935) else color, Offset(2 * u, 2 * u), Size(inner, size.height - 4 * u))
+        drawRect(if (level <= 15 && !charging) Pal.alert else color, Offset(2 * u, 2 * u), Size(inner, size.height - 4 * u))
         if (charging) {
             val bolt = Path().apply {
                 moveTo(10 * u, 1 * u); lineTo(6 * u, 6.5f * u); lineTo(9 * u, 6.5f * u)
                 lineTo(8 * u, 11 * u); lineTo(12 * u, 5.5f * u); lineTo(9 * u, 5.5f * u); close()
             }
-            drawPath(bolt, Color(0xFFFFD23F))
+            drawPath(bolt, Pal.charge)
         }
     }
 }

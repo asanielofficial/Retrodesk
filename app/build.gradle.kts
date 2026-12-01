@@ -12,18 +12,30 @@ android {
         applicationId = "dev.retrodesk.launcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.7.1"
+        versionCode = 10
+        versionName = "0.9"
+    }
+    // One fixed key for every build, so each new APK installs over the last one as an update.
+    // GitHub Actions would otherwise make a fresh debug key per run, and Android refuses to update
+    // an app signed with a different key. Personal sideload only; not a key to publish with.
+    signingConfigs {
+        create("retrodesk") {
+            storeFile = file("retrodesk.keystore")
+            storePassword = "retrodesk"
+            keyAlias = "retrodesk"
+            keyPassword = "retrodesk"
+        }
     }
     buildTypes {
-        release { isMinifyEnabled = false }
+        debug { signingConfig = signingConfigs.getByName("retrodesk") }
+        release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("retrodesk") }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; aidl = true }
 }
 
 dependencies {
@@ -34,4 +46,6 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
 }
