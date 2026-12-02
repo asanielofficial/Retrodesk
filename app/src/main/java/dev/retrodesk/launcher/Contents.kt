@@ -1,5 +1,6 @@
 package dev.retrodesk.launcher
 
+import androidx.compose.foundation.lazy.items
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
@@ -255,14 +256,14 @@ private fun RecycleBin(s: LauncherState) {
         Box(Modifier.fillMaxWidth().weight(1f).padding(4.dp).field(k)) {
             if (files.isEmpty() && s.bin.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { T("Empty", color = Pal.muted) }
             else androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize()) {
-                androidx.compose.foundation.lazy.items(s.bin.toList(), key = { "s:$it" }) { key ->
+                items(s.bin.toList(), key = { "s:$it" }) { key ->
                     Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         EntryIcon(s, key, 24.dp)
                         T(s.label(key), Modifier.weight(1f), maxLines = 1)
                         SkinButton(k, "Restore") { s.restoreFromBin(key) }
                     }
                 }
-                androidx.compose.foundation.lazy.items(files, key = { it.id }) { i ->
+                items(files, key = { it.id }) { i ->
                     val on = i.id in picked
                     Pressable(Modifier.fillMaxWidth(), onClick = { if (on) picked.remove(i.id) else picked.add(i.id) }) { p ->
                         Row(

@@ -485,7 +485,7 @@ fun Explorer(s: LauncherState, w: Win) {
                 if (!e.dir && isText(e.file)) add(MenuItem("Edit in Notepad") { editInNotepad(e.file) })
                 if (!e.dir && (isImage(e.file) || isAudio(e.file))) add(MenuItem("Open with…") { openWith(e.file) })
                 if (!e.dir) add(MenuItem("Send to…") { share(e.file) })
-                if (e.dir) add(MenuItem(if (e.file.path in s.quickFolders) "Unpin from Quick Access" else "Pin to Quick Access") { s.toggleQuick(e.file.path) })
+                if (e.dir) add(MenuItem(if (e.file.path in s.quickFolders) "Unpin from Quick Access" else "Pin to Quick Access") { s.togglePinnedFolder(e.file.path) })
                 add(MenuItem(if (picked) "Unselect" else "Select") { if (picked) w.selected.remove(e.file.path) else w.selected.add(e.file.path) })
             } else add(MenuItem("${targets.size} items selected", enabled = false))
             add(MenuItem("-"))
@@ -600,7 +600,7 @@ fun Explorer(s: LauncherState, w: Win) {
                     val here = w.path
                     if (here != null) {
                         add(MenuItem("-"))
-                        add(MenuItem(if (here in s.quickFolders) "Unpin this folder" else "Pin this folder to Quick Access") { s.toggleQuick(here) })
+                        add(MenuItem(if (here in s.quickFolders) "Unpin this folder" else "Pin this folder to Quick Access") { s.togglePinnedFolder(here) })
                     }
                 }
             }
@@ -672,7 +672,8 @@ fun Explorer(s: LauncherState, w: Win) {
             Pressable(onClick = { w.selected.clear() }) { Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) { T("\u2715", color = Pal.selectionText) } }
         }
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-            val wide = maxWidth >= 520.dp
+            val boxW = maxWidth
+            val wide = boxW >= 520.dp
             Row(Modifier.fillMaxSize()) {
                 if (wide) Box(Modifier.width(150.dp).fillMaxHeight().padding(start = 4.dp, top = 4.dp, bottom = 4.dp).field(k)) {
                     QuickPanel(s, w.path) { go(it) }
@@ -718,7 +719,7 @@ fun Explorer(s: LauncherState, w: Win) {
                                     }
                                 }
                                 else -> Column(Modifier.fillMaxSize()) {
-                                    val roomy = maxWidth >= 420.dp
+                                    val roomy = boxW >= 420.dp
                                     if (w.view == 1) Row(
                                         Modifier.fillMaxWidth().background(Pal.face).padding(horizontal = 8.dp, vertical = 3.dp),
                                         verticalAlignment = Alignment.CenterVertically,

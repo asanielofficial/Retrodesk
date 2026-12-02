@@ -178,7 +178,7 @@ object Gecko {
         val c = rt?.webExtensionController ?: return
         c.install(uri).accept(
             { ext -> refreshAddons(); s.msgBox(DialogSpec("Add-ons", MsgIcon.INFO, "${ext?.metaData?.name ?: "Add-on"} was added.")) },
-            { e -> s.error("Add-ons", "Couldn't add it: ${e.message ?: "unknown error"}") },
+            { e -> s.error("Add-ons", "Couldn't add it: ${e?.message ?: "unknown error"}") },
         )
     }
 

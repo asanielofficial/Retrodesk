@@ -223,7 +223,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
         hit?.accept(drag.files)
     }
     var quickFolders = mutableStateListOf<String>().apply { addAll(prefs.quickFolders) }
-    fun toggleQuick(path: String) { if (path in quickFolders) quickFolders.remove(path) else quickFolders.add(path); prefs.quickFolders = quickFolders.toList() }
+    fun togglePinnedFolder(path: String) { if (path in quickFolders) quickFolders.remove(path) else quickFolders.add(path); prefs.quickFolders = quickFolders.toList() }
     var fileClip by mutableStateOf<FileClip?>(null)
 
     /** Root-pixel geometry, reported by layout, used for the zoom animation. */
