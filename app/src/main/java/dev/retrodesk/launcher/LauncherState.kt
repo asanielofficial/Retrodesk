@@ -215,6 +215,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     /** File Explorer: whether all-files access is granted, a counter bumped after every file change, and the cut/copy clipboard. */
     var filesAccess by mutableStateOf(false)
     var fsTick by mutableIntStateOf(0)
+        private set
     var fileDrag by mutableStateOf<FileDrag?>(null)
     val dropTargets = HashMap<String, DropTarget>()
     fun dropAt(drag: FileDrag) {
@@ -223,7 +224,6 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     }
     var quickFolders = mutableStateListOf<String>().apply { addAll(prefs.quickFolders) }
     fun toggleQuick(path: String) { if (path in quickFolders) quickFolders.remove(path) else quickFolders.add(path); prefs.quickFolders = quickFolders.toList() }
-        private set
     var fileClip by mutableStateOf<FileClip?>(null)
 
     /** Root-pixel geometry, reported by layout, used for the zoom animation. */

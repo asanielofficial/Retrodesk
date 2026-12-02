@@ -19,5 +19,5 @@ To build from a terminal instead, run `gradle wrapper` once to create `gradlew`,
 
 ## v1.0 notes
 - Web Explorer runs on GeckoView (Firefox's engine). uBlock Origin is downloaded by the workflow and bundled; add-ons install from the Add-ons window or any .xpi link.
-- Build needs Gradle 8.14.3, AGP 8.13.0, Kotlin 2.2.21 and compileSdk 36 (GeckoView's requirement). GeckoView is pulled as `161.+` from maven.mozilla.org.
+- Build needs Gradle 8.14.3, AGP 8.13.0, Kotlin 2.4.21 and compileSdk 36 (GeckoView's requirement). GeckoView is pulled as `161.+` from maven.mozilla.org.
 - Deleted files go to a hidden `.RetroDeskBin` folder on the same storage; Recycle Bin restores them.
