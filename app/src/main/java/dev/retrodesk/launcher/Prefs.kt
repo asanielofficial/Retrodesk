@@ -219,6 +219,14 @@ class Prefs(ctx: Context) {
         get() = p.getInt("appWinMode", 1)
         set(v) = p.edit { putInt("appWinMode", v) }
 
+    /** Hardware keyboard shortcuts: on/off, and "ACTION=chord;..." for the ones the user changed ("ACTION=" means cleared). */
+    var kbOn: Boolean
+        get() = p.getBoolean("kbOn", true)
+        set(v) = p.edit { putBoolean("kbOn", v) }
+    var kbMap: String
+        get() = p.getString("kbMap", "") ?: ""
+        set(v) = p.edit { putString("kbMap", v) }
+
     var pixelIcons: Boolean
         get() = p.getBoolean("pixelIcons", false)
         set(v) = p.edit { putBoolean("pixelIcons", v) }

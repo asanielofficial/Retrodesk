@@ -479,6 +479,7 @@ fun Explorer(s: LauncherState, w: Win) {
         return buildList {
             if (!many) {
                 add(MenuItem("Open", bold = true) { if (e.dir) go(e.file.path) else openFile(e.file) })
+                if (e.dir) add(MenuItem("Open in new window") { s.openExplorer(e.file.path, newWindow = true) })
                 if (w.query != null) add(MenuItem("Open containing folder") { go(dir.path) })
                 if (!e.dir && isThemeFile(e.file)) add(MenuItem("Install theme") { installTheme(e.file) })
                 if (!e.dir && isBackupFile(e.file)) add(MenuItem("Restore settings from this") { restoreFrom(e.file) })
@@ -504,6 +505,9 @@ fun Explorer(s: LauncherState, w: Win) {
             })
             add(MenuItem("-"))
             if (!many) add(MenuItem("Rename…") { s.open(Builtin.RENAME, arg = "p:" + e.file.path) })
+            add(MenuItem("Duplicate") { job("Duplicating…") { Files.paste(FileClip(targets, false), dir).let { n -> if (n > 0) "$n item(s) couldn't be copied" else null } } })
+            if (!many) add(MenuItem("Copy path") { s.copyText(e.file.path) })
+            if (!many && e.dir) add(MenuItem("Command Prompt here") { s.cmdHere(e.file.path) })
             add(MenuItem("Delete") { deleteItems(targets, toBin = true) })
             add(MenuItem("Delete permanently…") { deleteItems(targets, toBin = false) })
             if (!many) add(MenuItem("Properties") {
@@ -548,6 +552,30 @@ fun Explorer(s: LauncherState, w: Win) {
 
     DisposableEffect(w.id) { onDispose { s.dropTargets.remove("x:" + w.id) } }
 
+    val isTyping = editing || w.query != null
+    LaunchedEffect(isTyping) { w.typing = isTyping }
+    // Hardware keyboard commands routed in from LauncherState.onKey.
+    LaunchedEffect(w.keyCmd) {
+        val c = w.keyCmd ?: return@LaunchedEffect
+        w.keyCmd = null
+        val dir = w.path?.let(::File)
+        val sel = w.selected.map(::File)
+        when (c) {
+            "all" -> { w.selected.clear(); w.selected.addAll(entries.orEmpty().map { it.file.path }) }
+            "copy" -> if (sel.isNotEmpty()) { s.fileClip = FileClip(sel, false); w.selected.clear() }
+            "cut" -> if (sel.isNotEmpty()) { s.fileClip = FileClip(sel, true); w.selected.clear() }
+            "paste" -> if (s.fileClip != null && dir != null) paste()
+            "delete" -> if (sel.isNotEmpty()) deleteItems(sel, toBin = true)
+            "rename" -> sel.singleOrNull()?.let { s.open(Builtin.RENAME, arg = "p:" + it.path) }
+            "refresh" -> s.filesChanged()
+            "back" -> back()
+            "forward" -> forward()
+            "up" -> up()
+            "newfolder" -> if (dir != null) s.open(Builtin.RENAME, arg = "n:" + w.path)
+            "duplicate" -> if (sel.isNotEmpty() && dir != null) job("Duplicating…") { Files.paste(FileClip(sel, false), dir).let { n -> if (n > 0) "$n item(s) couldn't be copied" else null } }
+        }
+    }
+
     Column(Modifier.fillMaxSize()) {
         // Menu bar.
         Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
@@ -559,6 +587,9 @@ fun Explorer(s: LauncherState, w: Win) {
                         dir?.let { d -> Files.newTextFile(d)?.let { s.filesChanged(); s.open(Builtin.RENAME, arg = "p:" + it.path) } }
                     },
                     MenuItem("-"),
+                    MenuItem("Command Prompt here", enabled = dir != null) { dir?.let { s.cmdHere(it.path) } },
+                    MenuItem("Open in new window") { s.openExplorer(w.path, newWindow = true) },
+                    MenuItem("-"),
                     MenuItem("Close") { s.close(w) },
                 )
             }
@@ -568,6 +599,10 @@ fun Explorer(s: LauncherState, w: Win) {
                     MenuItem(if (s.fileClip?.cut == true) "Paste (move)" else "Paste", enabled = s.fileClip != null && w.path != null) { paste() },
                     MenuItem("-"),
                     MenuItem("Select All", enabled = all.isNotEmpty()) { w.selected.clear(); w.selected.addAll(all.map { it.file.path }) },
+                    MenuItem("Invert selection", enabled = all.isNotEmpty()) {
+                        val now = all.map { it.file.path }.filter { it !in w.selected }
+                        w.selected.clear(); w.selected.addAll(now)
+                    },
                     MenuItem("Clear selection", enabled = w.selected.isNotEmpty()) { w.selected.clear() },
                     MenuItem("Copy path", enabled = w.path != null) { s.copyText(w.path ?: "") },
                 )
@@ -668,7 +703,7 @@ fun Explorer(s: LauncherState, w: Win) {
             Modifier.fillMaxWidth().background(Pal.selection).padding(horizontal = 8.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            T("${w.selected.size} selected · hold for actions", Modifier.weight(1f), color = Pal.selectionText, size = 13.sp, maxLines = 1)
+            T("${w.selected.size} selected" + w.selected.sumOf { File(it).let { f -> if (f.isFile) f.length() else 0L } }.let { if (it > 0) " · ${Files.size(it)}" else "" } + " · hold for actions", Modifier.weight(1f), color = Pal.selectionText, size = 13.sp, maxLines = 1)
             Pressable(onClick = { w.selected.clear() }) { Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) { T("\u2715", color = Pal.selectionText) } }
         }
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
@@ -768,7 +803,7 @@ fun Explorer(s: LauncherState, w: Win) {
 }
 
 /** "C:\Download\Music\" style address. */
-private fun dosPath(path: String?): String {
+internal fun dosPath(path: String?): String {
     if (path == null) return "My Phone"
     val root = Environment.getExternalStorageDirectory().path
     return when {

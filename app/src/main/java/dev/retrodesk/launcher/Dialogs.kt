@@ -228,7 +228,7 @@ fun TaskManager(s: LauncherState, w: Win) {
     val recent = remember(tick / 5, usage) { if (usage) recentApps(ctx, s) else emptyList() }
 
     Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Tabs(k, listOf("Applications", "Performance"), w.tab) { w.tab = it }
+        Tabs(k, listOf("Applications", "Processes", "Performance"), w.tab) { w.tab = it }
         Column(Modifier.fillMaxWidth().weight(1f).panel(k).padding(8.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (w.tab == 0) {
                 T("RetroDesk windows", bold = true, size = 13.sp)
@@ -238,6 +238,7 @@ fun TaskManager(s: LauncherState, w: Win) {
                     TaskRow(s, Glyphs.forBuiltin(win.kind), null, s.title(win), if (win.min) "Minimized" else "Running",
                         onSwitch = { s.restore(win) }, onEnd = { s.close(win) })
                 }
+                SkinButton(k, "New task…") { s.open(Builtin.RUN) }
                 Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(Pal.outline))
                 T("Recently used apps", bold = true, size = 13.sp)
                 if (!usage) {
@@ -247,9 +248,11 @@ fun TaskManager(s: LauncherState, w: Win) {
                 recent.forEach { r ->
                     TaskRow(s, null, r.app, r.label, ago(r.lastUsed),
                         onSwitch = { r.app?.let { s.launch(it.key) } },
-                        onEnd = { runCatching { am?.killBackgroundProcesses(r.pkg) } },
+                        onEnd = { endApp(ctx, r.pkg, shizukuReady()) },
                         onProps = r.app?.let { a -> { s.appProps(a.key) } })
                 }
+            } else if (w.tab == 1) {
+                ProcessesTab(s)
             } else {
                 Graph(k, "CPU speed", cpu, Pal.graphCpu, cpu.lastOrNull()?.let { "${(it * 100).toInt()}%" } ?: "n/a")
                 Graph(k, "Memory", mem, Pal.graphMem, mem.lastOrNull()?.let { "${(it * 100).toInt()}%" } ?: "n/a")
@@ -259,6 +262,7 @@ fun TaskManager(s: LauncherState, w: Win) {
                 PropLine("Processors", "${Runtime.getRuntime().availableProcessors()}")
                 PropLine("Up time", "%d:%02d:%02d".format(up / 3600, (up % 3600) / 60, up % 60))
                 PropLine("Windows open", "${s.windows.size}")
+                PerfExtras(s)
                 if (cpu.isEmpty()) T("This phone hides CPU speed from apps.", color = Pal.muted, size = 12.sp)
             }
         }

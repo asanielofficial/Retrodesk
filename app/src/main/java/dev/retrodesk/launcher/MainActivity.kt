@@ -112,6 +112,9 @@ class MainActivity : ComponentActivity() {
         if (intent.hasCategory(Intent.CATEGORY_HOME)) state.home()
     }
 
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
+        (::state.isInitialized && state.onKey(event)) || super.dispatchKeyEvent(event)
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) hideSystemBars()

@@ -69,6 +69,8 @@ class DisplayService() : IDisplayService.Stub() {
 
     override fun lastError(): String? = error
 
+    override fun exec(command: String): String = runShell(command)
+
     override fun create(surface: Surface?, width: Int, height: Int, dpi: Int): Int = try {
         var flags = PUBLIC or OWN_CONTENT_ONLY or SUPPORTS_TOUCH or ROTATES_WITH_CONTENT or DESTROY_CONTENT_ON_REMOVAL
         if (Build.VERSION.SDK_INT >= 30) flags = flags or TRUSTED

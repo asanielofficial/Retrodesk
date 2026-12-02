@@ -21,3 +21,17 @@ To build from a terminal instead, run `gradle wrapper` once to create `gradlew`,
 - Web Explorer runs on GeckoView (Firefox's engine). uBlock Origin is downloaded by the workflow and bundled; add-ons install from the Add-ons window or any .xpi link.
 - Build needs Gradle 8.14.3, AGP 8.13.0, Kotlin 2.4.21 and compileSdk 36 (GeckoView's requirement). GeckoView is pulled as `161.+` from maven.mozilla.org.
 - Deleted files go to a hidden `.RetroDeskBin` folder on the same storage; Recycle Bin restores them.
+
+## v1.1 notes
+- Drop files from Explorer onto the desktop for shortcuts ("file:" keys); the desktop Recycle Bin icon fills when real files are in the bin.
+- Start → Run opens programs, folders and web addresses by name. Command Prompt runs shell commands (as the shell user when Shizuku is on); DOS names like dir, type, copy map to their Android equivalents.
+
+## v1.2 notes
+- Several windows of one program: "Open in new window" on desktop icons, Start entries and Explorer folders, or "New window" in a window's title-bar menu. Works for My Phone, File Explorer, Calculator, Image Viewer, Media Player, Task Manager, Web Explorer, Command Prompt and Android apps (RetroDesk windows or Android floating windows). Notepad stays single because it holds one global document. Extra windows are titled "(2)", "(3)".
+- Start menu: "RetroDesk Programs" folder with RetroDesk's own programs, above All Programs (and above Programs in the Classic look).
+- Hardware keyboard shortcuts (Shortcuts.kt): Control Panel → Keyboard lists every action; tap one and press new keys to rebind, clear it, restore defaults or switch shortcuts off. Chords need a modifier; the Windows key alone opens Start. Android may swallow some combinations (Alt+Tab on certain phones) before the app sees them.
+
+## v1.3 notes
+- Task Manager: new Processes tab (PID, memory, owner; sort by memory/name/PID; apps only or all; End force-stops an app under Shizuku, otherwise a background kill). Performance adds per-core load (Shizuku), storage and battery. Applications tab gets "New task…" and End uses force-stop under Shizuku.
+- File Explorer: Duplicate, Copy path, Command Prompt here, Invert selection, Open in new window, selected size in the status bar. Hardware keys inside Explorer: Ctrl+A/C/X/V/D, Delete, F2, F5, Alt+Left/Right/Up, Ctrl+Shift+N (ignored while typing in the address or search box).
+- Control Panel → Apps: Android apps (filter All/Installed/System; Uninstall, ⋯ menu with Open, App info, Properties, Force stop, desktop/Start/Quick Launch) and, separately, RetroDesk programs (choose Desktop/Start/Quick Launch for each). System apps can be disabled only under Shizuku.

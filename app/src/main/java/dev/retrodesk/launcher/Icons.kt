@@ -140,6 +140,14 @@ object Glyphs {
     val shield = vec("shield",
         P("M16 3l10 4v8c0 7-4.5 11.5-10 14C10.5 26.5 6 22 6 15V7z", 0xFFB23A2E, 0xFF5A1A12, 1.4f),
         P("M16 8v16M11 12h10", null, 0xFFFFE8E4, 2f, round = true))
+    val cmd = vec("cmd",
+        P("M3 6h26v20H3z", 0xFF111111, 0xFF8A8A8A, 1.5f),
+        P("M7 12l5 4-5 4", null, 0xFFD0D0D0, 2f, round = true),
+        P("M15 21h8", null, 0xFFD0D0D0, 2f, round = true))
+    val run = vec("run",
+        P("M4 7h24v18H4z", 0xFFE8E8E8, 0xFF444444, 1.5f),
+        P("M4 11h24", null, 0xFF444444, 1.5f),
+        P("M9 19h10M16 15l4 4-4 4", null, 0xFF2A5FCF, 2f, round = true))
     val navStar = vec("navstar",
         P("M16 3l3.9 8.3 9.1 1.1-6.7 6.2 1.8 9L16 23.2 7.9 27.6l1.8-9L3 12.4l9.1-1.1z", 0xFFF6C342, 0xFF9A6A00, 1.2f))
     /** Padlock for secure pages (the existing lock glyph is a tile-style icon). */
@@ -253,6 +261,8 @@ object Glyphs {
         Builtin.SWITCHER -> switcher
         Builtin.WEB -> web
         Builtin.WEB_TOOL -> web
+        Builtin.CMD -> cmd
+        Builtin.RUN -> run
     }
 
     /** Icon for a file by extension. */
@@ -273,10 +283,12 @@ object Glyphs {
 fun EntryIcon(s: LauncherState, key: String, size: Dp, modifier: Modifier = Modifier, tint: Color? = null) {
     val b = Builtin.of(key)
     val isFolder = key.startsWith("f:")
-    val app = if (b == null && !isFolder) s.repo.find(key) else null
+    val file = if (key.startsWith(FILE_KEY)) java.io.File(key.removePrefix(FILE_KEY)) else null
+    val app = if (b == null && !isFolder && file == null) s.repo.find(key) else null
     val filter = tint?.let { ColorFilter.tint(it, BlendMode.SrcAtop) }
     val vector = when {
-        b == Builtin.BIN && s.bin.isNotEmpty() -> Glyphs.binFull
+        file != null -> if (file.isDirectory) Glyphs.folder else Glyphs.forFile(file.name)
+        b == Builtin.BIN && (s.bin.isNotEmpty() || s.binHasFiles) -> Glyphs.binFull
         b != null -> Glyphs.forBuiltin(b)
         isFolder -> Glyphs.folder
         else -> null

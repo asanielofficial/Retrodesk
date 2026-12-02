@@ -53,7 +53,11 @@ fun DesktopBackground(s: LauncherState) {
     Wallpaper(
         s.skin, s.wall,
         Modifier.fillMaxSize()
-            .onGloballyPositioned { coords = it }
+            .onGloballyPositioned {
+                coords = it
+                // Files dragged out of Explorer and dropped on empty desktop become shortcuts.
+                s.dropTargets["desk"] = DropTarget(it.boundsInRoot(), -2) { fs -> s.dropFilesOnDesktop(fs, s.lastDropPos) }
+            }
             .pointerInput(Unit) {
                 // Swipe down on empty desktop for the notification shade, up for Start.
                 var dy = 0f
@@ -62,7 +66,7 @@ fun DesktopBackground(s: LauncherState) {
                     onDragEnd = {
                         val t = 64.dp.toPx()
                         if (dy > t) s.expandShade()
-                        else if (dy < -t) { s.allPrograms = false; s.startOpen = true }
+                        else if (dy < -t) { s.allPrograms = false; s.rdPrograms = false; s.startOpen = true }
                     },
                     onVerticalDrag = { ch, d -> dy += d; ch.consume() },
                 )
@@ -220,10 +224,18 @@ private fun DeskIcon(s: LauncherState, item: DeskItem, cellW: Float, cellH: Floa
 
 fun iconMenu(s: LauncherState, key: String): List<MenuItem> = buildList {
     add(MenuItem("Open", bold = true) { s.launch(key) })
+    if (s.canOpenNew(key)) add(MenuItem("Open in new window") { s.launchNew(key) })
     if (s.folder(key) != null) {
         add(MenuItem("Rename…") { s.open(Builtin.RENAME, arg = key) })
         add(MenuItem("-"))
         add(MenuItem("Delete") { s.removeFromDesktop(key) })
+        return@buildList
+    }
+    if (key.startsWith(FILE_KEY)) {
+        val f = java.io.File(key.removePrefix(FILE_KEY))
+        add(MenuItem("Show in Explorer") { s.openExplorer(if (f.isDirectory) f.path else f.parent) })
+        add(MenuItem("-"))
+        add(MenuItem("Remove from desktop") { s.removeFromDesktop(key) })
         return@buildList
     }
     add(MenuItem("-"))

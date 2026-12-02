@@ -97,6 +97,8 @@ fun WindowContent(s: LauncherState, w: Win) {
         Builtin.TASKMGR -> TaskManager(s, w)
         Builtin.SHUTDOWN -> ShutDown(s, w)
         Builtin.WEB -> WebExplorer(s, w)
+        Builtin.CMD -> CommandPrompt(s, w)
+        Builtin.RUN -> RunDialog(s, w)
         Builtin.WEB_TOOL -> WebTool(s, w)
         Builtin.SWITCHER -> {}
     }
@@ -461,7 +463,7 @@ private fun DisplayProps(s: LauncherState, w: Win) {
     val ctx = LocalContext.current
     val pend = remember(w.id) { PendingTheme() }
     Pad {
-        Tabs(k, listOf("Theme", "Desktop", "Behavior", "System"), w.tab) { w.tab = it }
+        Tabs(k, listOf("Theme", "Desktop", "Behavior", "Apps", "Keyboard", "System"), w.tab) { w.tab = it }
         Column(Modifier.fillMaxWidth().panel(k).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             when (w.tab) {
                 0 -> ThemesTab(s, pend)
@@ -514,6 +516,8 @@ private fun DisplayProps(s: LauncherState, w: Win) {
                         Choice(k, "Pixel-crisp icons (32×32)", s.pixelIcons, radio = false) { s.pixelIcons = !s.pixelIcons; s.saveSettings() }
                     }
                 }
+                3 -> AppsTab(s)
+                4 -> KeyboardTab(s)
                 else -> SystemTab(s, ctx)
             }
         }
@@ -983,6 +987,7 @@ private fun SearchRow(s: LauncherState, key: String, onOpen: () -> Unit) {
 /** Context menu for any launchable entry outside the desktop. */
 fun entryMenu(s: LauncherState, key: String, onOpen: () -> Unit): List<MenuItem> = buildList {
     add(MenuItem("Open", bold = true) { onOpen() })
+    if (s.canOpenNew(key)) add(MenuItem("Open in new window") { s.launchNew(key) })
     val a = if (Builtin.of(key) == null) s.repo.find(key) else null
     if (a != null && ShizukuBridge.status == ShizukuBridge.Status.READY) {
         if (s.appWinMode == 1) add(MenuItem("Open full screen") { s.repo.launch(a) })

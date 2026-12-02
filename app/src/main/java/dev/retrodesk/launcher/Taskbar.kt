@@ -191,7 +191,7 @@ private fun StartButton(s: LauncherState) {
     Pressable(
         Modifier.onGloballyPositioned { s.startRect = it.boundsInRoot() },
         onLongClick = { s.startRect?.let { s.showTip("Click here to begin.", it.right, it.top) } },
-        onClick = { s.allPrograms = false; s.startOpen = !s.startOpen },
+        onClick = { s.allPrograms = false; s.rdPrograms = false; s.startOpen = !s.startOpen },
     ) { p ->
         val down = p || open
         val m = when (k) {
