@@ -46,7 +46,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             // First run: seed the desktop and Start menu once the app list has loaded.
             LaunchedEffect(repo.apps) {
-                if (prefs.firstRun && repo.apps.isNotEmpty()) state.seedDefaults()
+                if (prefs.firstRun && repo.apps.isNotEmpty()) { state.seedDefaults(); prefs.seededWeb = true }
+                else if (repo.apps.isNotEmpty()) state.seedWebOnce()
             }
             // Show what went wrong if the last run crashed, with a way to copy it.
             LaunchedEffect(Unit) {
@@ -67,9 +68,12 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         state.widgetCtl?.start()
+        // Re-attach widgets restored from a backup, and note where current ones come from.
+        state.widgetCtl?.repair()
     }
 
     override fun onStop() {
+        state.autoBackupNow()
         state.widgetCtl?.stop()
         super.onStop()
     }
@@ -107,6 +111,9 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         if (intent.hasCategory(Intent.CATEGORY_HOME)) state.home()
     }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
+        (::state.isInitialized && state.onKey(event)) || super.dispatchKeyEvent(event)
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)

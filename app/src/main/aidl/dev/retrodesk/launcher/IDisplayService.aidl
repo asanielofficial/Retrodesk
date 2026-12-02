@@ -14,4 +14,6 @@ interface IDisplayService {
     oneway void touch(int displayId, in MotionEvent event) = 6;
     oneway void key(int displayId, int keyCode) = 7;
     String lastError() = 8;
+    // Runs a shell command as the shell user and returns its output (Command Prompt).
+    String exec(String command) = 9;
 }

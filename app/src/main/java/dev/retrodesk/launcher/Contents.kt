@@ -1,5 +1,6 @@
 package dev.retrodesk.launcher
 
+import androidx.compose.foundation.lazy.items
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
@@ -28,6 +29,12 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import java.io.File
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.defaultMinSize
@@ -89,6 +96,11 @@ fun WindowContent(s: LauncherState, w: Win) {
         Builtin.APPWIN -> AppWindow(s, w)
         Builtin.TASKMGR -> TaskManager(s, w)
         Builtin.SHUTDOWN -> ShutDown(s, w)
+        Builtin.WEB -> WebExplorer(s, w)
+        Builtin.CMD -> CommandPrompt(s, w)
+        Builtin.RUN -> RunDialog(s, w)
+        Builtin.WEB_TOOL -> WebTool(s, w)
+        Builtin.SWITCHER -> {}
     }
 }
 
@@ -207,21 +219,75 @@ private fun KV(key: String, value: String) {
 @Composable
 private fun RecycleBin(s: LauncherState) {
     val k = s.skin
-    if (s.bin.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { T("Empty", color = Pal.muted) }
-        return
+    val scope = rememberCoroutineScope()
+    val files by produceState<List<BinItem>>(emptyList(), s.fsTick) { value = withContext(Dispatchers.IO) { BinStore.list() } }
+    val picked = remember { mutableStateListOf<String>() }
+    val df = remember { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT) }
+    fun work(block: () -> String?) = scope.launch {
+        val err = withContext(Dispatchers.IO) { runCatching(block).getOrElse { "Something went wrong" } }
+        picked.clear(); s.filesChanged(); if (err != null) s.error("Recycle Bin", err)
     }
-    Pad {
-        Column(Modifier.fillMaxWidth().field(k).padding(4.dp)) {
-            s.bin.toList().forEach { key ->
-                Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    EntryIcon(s, key, 24.dp)
-                    T(s.label(key), Modifier.weight(1f), maxLines = 1)
-                    SkinButton(k, "Restore") { s.restoreFromBin(key) }
+    val chosen = files.filter { it.id in picked }
+    fun restoreSel() = work { chosen.mapNotNull { BinStore.restore(it) }.firstOrNull() }
+    fun deleteSel() = s.msgBox(DialogSpec(
+        "Confirm Delete", MsgIcon.WARNING, "Permanently delete ${chosen.size} item(s)? This can't be undone.",
+        listOf("Yes" to { work { chosen.forEach { BinStore.purge(it) }; null } }, "No" to {}),
+    ))
+    fun emptyAll() = s.msgBox(DialogSpec(
+        "Empty Recycle Bin", MsgIcon.WARNING, "Permanently delete everything in the Recycle Bin?",
+        listOf("Yes" to { s.emptyBin(); work { BinStore.empty(); null } }, "No" to {}),
+    ))
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
+            MenuBarItem(s, "File") {
+                listOf(
+                    MenuItem("Restore", enabled = chosen.isNotEmpty()) { restoreSel() },
+                    MenuItem("Delete", enabled = chosen.isNotEmpty()) { deleteSel() },
+                    MenuItem("-"),
+                    MenuItem("Empty Recycle Bin", enabled = files.isNotEmpty() || s.bin.isNotEmpty()) { emptyAll() },
+                )
+            }
+            MenuBarItem(s, "Size limit") {
+                listOf(0, 256, 1024, 4096).map { mb ->
+                    MenuItem(if (mb == 0) "No limit" else if (mb < 1024) "$mb MB" else "${mb / 1024} GB", checked = s.prefs.binCapMb == mb, radio = true) {
+                        s.prefs.binCapMb = mb; work { BinStore.enforceCap(mb * 1048576L); null }
+                    }
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { SkinButton(k, "Empty") { s.emptyBin() } }
+        Box(Modifier.fillMaxWidth().weight(1f).padding(4.dp).field(k)) {
+            if (files.isEmpty() && s.bin.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { T("Empty", color = Pal.muted) }
+            else androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize()) {
+                items(s.bin.toList(), key = { "s:$it" }) { key ->
+                    Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        EntryIcon(s, key, 24.dp)
+                        T(s.label(key), Modifier.weight(1f), maxLines = 1)
+                        SkinButton(k, "Restore") { s.restoreFromBin(key) }
+                    }
+                }
+                items(files, key = { it.id }) { i ->
+                    val on = i.id in picked
+                    Pressable(Modifier.fillMaxWidth(), onClick = { if (on) picked.remove(i.id) else picked.add(i.id) }) { p ->
+                        Row(
+                            Modifier.fillMaxWidth().then(if (on || p) Modifier.background(Pal.selection) else Modifier).padding(horizontal = 6.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Image(if (i.isDir) Glyphs.folder else Glyphs.forFile(i.name), null, Modifier.size(26.dp))
+                            Column(Modifier.weight(1f)) {
+                                T(i.name, color = if (on || p) Pal.selectionText else Pal.text, maxLines = 1, size = 14.sp)
+                                T(File(i.origin).parent.orEmpty() + "  ·  " + Files.size(i.size) + "  ·  " + df.format(java.util.Date(i.deleted)),
+                                    color = if (on || p) Pal.selectionMuted else Pal.muted, size = 11.sp, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            T(Files.size(BinStore.totalSize(files)), Modifier.weight(1f), size = 12.sp, color = Pal.muted, maxLines = 1)
+            if (chosen.isNotEmpty()) { SkinButton(k, "Restore") { restoreSel() }; SkinButton(k, "Delete") { deleteSel() } }
+            else SkinButton(k, "Empty") { emptyAll() }
+        }
     }
 }
 
@@ -397,7 +463,7 @@ private fun DisplayProps(s: LauncherState, w: Win) {
     val ctx = LocalContext.current
     val pend = remember(w.id) { PendingTheme() }
     Pad {
-        Tabs(k, listOf("Theme", "Desktop", "Behavior", "System"), w.tab) { w.tab = it }
+        Tabs(k, listOf("Theme", "Desktop", "Behavior", "Keyboard", "System"), w.tab) { w.tab = it }
         Column(Modifier.fillMaxWidth().panel(k).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             when (w.tab) {
                 0 -> ThemesTab(s, pend)
@@ -450,6 +516,7 @@ private fun DisplayProps(s: LauncherState, w: Win) {
                         Choice(k, "Pixel-crisp icons (32×32)", s.pixelIcons, radio = false) { s.pixelIcons = !s.pixelIcons; s.saveSettings() }
                     }
                 }
+                3 -> KeyboardTab(s)
                 else -> SystemTab(s, ctx)
             }
         }
@@ -607,6 +674,21 @@ private fun SystemTab(s: LauncherState, ctx: android.content.Context) {
         LinkRow(s, Glyphs.drive, "Back up settings…", "Desktop, folders, Start menu and options to a file") { s.backupSettings() }
         LinkRow(s, Glyphs.drive, "Restore settings…", "From a RetroDesk backup file") {
             s.restoreSettings { s.error("Restore settings", "That file isn't a RetroDesk backup.") }
+        }
+        Choice(k, "Keep a daily backup in Documents/RetroDesk", s.autoBackup, radio = false) {
+            s.autoBackup = !s.autoBackup; s.saveSettings()
+            if (s.autoBackup) { if (!s.filesAccess) s.requestFilesAccess(); s.autoBackupNow(force = true) }
+        }
+        if (s.autoBackup) {
+            val last = s.prefs.lastAutoBackup
+            T(
+                when {
+                    !s.filesAccess -> "Needs file access to write the backup."
+                    last > 0 -> "Last saved " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(last)) + ". Open it in My Computer to restore."
+                    else -> "Saves when you leave the home screen."
+                },
+                Modifier.padding(start = 30.dp), color = Pal.muted, size = 12.sp,
+            )
         }
     }
     val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "" }
@@ -904,6 +986,7 @@ private fun SearchRow(s: LauncherState, key: String, onOpen: () -> Unit) {
 /** Context menu for any launchable entry outside the desktop. */
 fun entryMenu(s: LauncherState, key: String, onOpen: () -> Unit): List<MenuItem> = buildList {
     add(MenuItem("Open", bold = true) { onOpen() })
+    if (s.canOpenNew(key)) add(MenuItem("Open in new window") { s.launchNew(key) })
     val a = if (Builtin.of(key) == null) s.repo.find(key) else null
     if (a != null && ShizukuBridge.status == ShizukuBridge.Status.READY) {
         if (s.appWinMode == 1) add(MenuItem("Open full screen") { s.repo.launch(a) })

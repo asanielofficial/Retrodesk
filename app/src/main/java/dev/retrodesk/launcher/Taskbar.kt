@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -96,10 +97,20 @@ fun Taskbar(s: LauncherState) {
                             MenuItem("Task Manager", bold = true) { s.open(Builtin.TASKMGR) },
                             MenuItem("Notifications") { s.open(Builtin.NOTIFY) },
                             MenuItem("-"),
+                            MenuItem("Switch between windows") { s.switcher = true },
                             MenuItem("Show the Desktop") { s.showDesktop() },
                             MenuItem("Close all windows") { s.windows.toList().forEach { s.close(it) } },
                         ))
                     })
+                }
+                // Swipe up on the task area for the window switcher.
+                .pointerInput(Unit) {
+                    var dy = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { dy = 0f },
+                        onDragEnd = { if (dy < -40.dp.toPx()) { s.taskPreview = null; s.switcher = true } },
+                        onVerticalDrag = { ch, d -> dy += d; ch.consume() },
+                    )
                 }
                 .horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -108,6 +119,21 @@ fun Taskbar(s: LauncherState) {
             s.androidWins.forEach { w -> key("a:" + w.pkg) { AppTaskButton(s, w) } }
         }
         if (!s.topBar) Tray(s)
+        // Aero's Show Desktop strip at the far right: tap to clear, hold to peek.
+        if (k == SkinKind.AERO) {
+            Pressable(
+                Modifier.fillMaxHeight(),
+                onLongClick = { s.peek = true },
+                onClick = { s.showDesktop() },
+            ) { p ->
+                LaunchedEffect(p) { if (!p) s.peek = false }
+                Box(
+                    Modifier.fillMaxHeight().width(14.dp)
+                        .background(if (p) Pal.taskbarHighlight else Color.Transparent)
+                        .drawBehind { drawRect(Pal.taskbarDivider, Offset.Zero, Size(1.dp.toPx(), size.height)) },
+                )
+            }
+        }
     }
 }
 
@@ -165,7 +191,7 @@ private fun StartButton(s: LauncherState) {
     Pressable(
         Modifier.onGloballyPositioned { s.startRect = it.boundsInRoot() },
         onLongClick = { s.startRect?.let { s.showTip("Click here to begin.", it.right, it.top) } },
-        onClick = { s.allPrograms = false; s.startOpen = !s.startOpen },
+        onClick = { s.allPrograms = false; s.rdPrograms = false; s.startOpen = !s.startOpen },
     ) { p ->
         val down = p || open
         val m = when (k) {
@@ -199,7 +225,9 @@ private fun QuickLaunch(s: LauncherState) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(1.dp),
     ) {
         if (k == SkinKind.CLASSIC) Grip()
-        QuickButton(s, "Show Desktop", { Image(Glyphs.showDesktop, null, Modifier.size(22.dp)) }, onLong = null) { s.showDesktop() }
+        // Show Desktop: tap to clear the screen, hold to peek through every window.
+        QuickButton(s, "Show Desktop", { Image(Glyphs.showDesktop, null, Modifier.size(22.dp)) }, onLong = { s.peek = true }) { s.showDesktop() }
+        QuickButton(s, "Switch between windows", { Image(Glyphs.switcher, null, Modifier.size(22.dp)) }, onLong = null) { s.taskPreview = null; s.switcher = true }
         items.forEach { key ->
             QuickButton(s, s.label(key), { EntryIcon(s, key, 22.dp) }, onLong = { r ->
                 s.menu = MenuSpec(r.left, r.top, listOf(
@@ -227,6 +255,8 @@ private fun QuickButton(s: LauncherState, label: String, icon: @Composable () ->
         onLongClick = { val r = bounds(); if (onLong != null && r != null) onLong(r) else s.tipAbove(label, r) },
         onClick = onClick,
     ) { p ->
+        // Peek ends when the finger lifts.
+        LaunchedEffect(p) { if (!p && s.peek) s.peek = false }
         val m = when {
             !p -> Modifier
             s.skin == SkinKind.CLASSIC -> Modifier.bevel(sunken = true)
@@ -243,7 +273,8 @@ private fun TaskButton(s: LauncherState, w: Win) {
     val (bounds, track) = rememberBounds()
     Pressable(
         Modifier.onGloballyPositioned { s.taskRects[w.id] = it.boundsInRoot() }.then(track),
-        onLongClick = { s.tipAbove(s.title(w), bounds()) },
+        // Hold for a preview of the window with its commands.
+        onLongClick = { bounds()?.let { s.taskPreview = TaskPreview(w, it) } ?: s.tipAbove(s.title(w), null) },
         onClick = { s.taskTap(w) },
     ) { p ->
         val down = p || active

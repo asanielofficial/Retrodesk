@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlin.math.max
@@ -39,9 +40,19 @@ enum class Builtin(val id: String, val label: String, val w: Float, val h: Float
     APPPROPS("appprops", "Properties", 340f, 470f),
     APPWIN("appwin", "App", 340f, 540f),
     TASKMGR("taskmgr", "Task Manager", 350f, 480f),
-    SHUTDOWN("shutdown", "Shut Down", 280f, 220f, dialog = true);
+    SHUTDOWN("shutdown", "Shut Down", 280f, 220f, dialog = true),
+    /** Not a window: the Quick Launch entry for the window switcher. */
+    SWITCHER("switcher", "Switch between windows", 0f, 0f),
+    WEB("web", "Web Explorer", 360f, 560f),
+    CMD("cmd", "Command Prompt", 360f, 320f),
+    RUN("run", "Run", 320f, 190f, dialog = true),
+    /** Web Explorer's Downloads, History, Favorites and Add-ons windows; the argument says which. */
+    WEB_TOOL("webtool", "Web Explorer", 340f, 440f);
 
     val key get() = "b:$id"
+
+    /** True where a second window of the same program makes sense (Notepad keeps one document, so it stays single). */
+    val multi get() = this in setOf(MY_PHONE, EXPLORER, CALC, IMAGES, MEDIA, TASKMGR, WEB, CMD, APPWIN)
 
     companion object {
         fun of(key: String): Builtin? = entries.firstOrNull { it.key == key }
@@ -49,8 +60,8 @@ enum class Builtin(val id: String, val label: String, val w: Float, val h: Float
 }
 
 /** A launcher window. [arg] picks which folder (or rename target) a multi-instance window shows. */
-class Win(val kind: Builtin, x: Float, y: Float, val arg: String? = null) {
-    val id = kind.key + (arg?.let { "#$it" } ?: "")
+class Win(val kind: Builtin, x: Float, y: Float, val arg: String? = null, val inst: Int = 0) {
+    val id = kind.key + (arg?.let { "#$it" } ?: "") + (if (inst > 0) "~$inst" else "")
     /** Size chosen by resizing, in dp; 0 means the kind's default. */
     var width by mutableFloatStateOf(0f)
     var height by mutableFloatStateOf(0f)
@@ -60,7 +71,15 @@ class Win(val kind: Builtin, x: Float, y: Float, val arg: String? = null) {
     var hidden by mutableStateOf(false)
     /** File Explorer: paths ticked in selection mode. */
     val selected = mutableStateListOf<String>()
+    /** File Explorer: sort key (0 name, 1 size, 2 date, 3 type), direction, folders-first, view (0 list, 1 details, 2 icons). */
     var sort by mutableIntStateOf(0)
+    var sortDesc by mutableStateOf(false)
+    var foldersFirst by mutableStateOf(true)
+    var view by mutableIntStateOf(0)
+    /** File Explorer: type filter (0 all, 1 pictures, 2 video, 3 audio, 4 documents, 5 archives), search text, forward stack. */
+    var filter by mutableIntStateOf(0)
+    var query by mutableStateOf<String?>(null)
+    val forward = mutableStateListOf<String?>()
     var x by mutableFloatStateOf(x)
     var y by mutableFloatStateOf(y)
     var z by mutableIntStateOf(0)
@@ -71,7 +90,30 @@ class Win(val kind: Builtin, x: Float, y: Float, val arg: String? = null) {
     /** Hidden while the opening zoom plays. */
     var appearing by mutableStateOf(false)
     var wrap by mutableStateOf(true)
+    /** Edge snap in effect, and the size and place to go back to when it's dragged away. */
+    var snap by mutableStateOf<SnapZone?>(null)
+    /** Extra title text a window sets for itself (Web Explorer's page title). */
+    var caption by mutableStateOf<String?>(null)
+    var preSnap: FloatArray? = null
 }
+
+/** Where a dragged window lands: a half of the desktop, or maximised. */
+enum class SnapZone(val label: String) { LEFT("Left half"), RIGHT("Right half"), TOP("Top half"), BOTTOM("Bottom half"), MAX("Maximize") }
+
+/** Prefix of a desktop shortcut to a file or folder: "file:" plus its path. */
+const val FILE_KEY = "file:"
+
+/** Files being dragged from an Explorer window; [pos] is in root pixels. */
+class FileDrag(val files: List<java.io.File>, var pos: Offset) { var moved by mutableStateOf(false) }
+
+/** A place files can be dropped. [z] orders overlapping windows; [accept] receives the dropped files. */
+class DropTarget(val rect: Rect, val z: Int, val accept: (List<java.io.File>) -> Unit)
+
+/** A taskbar button held down: its window and the button's root-pixel bounds. */
+class TaskPreview(val w: Win, val at: Rect)
+
+/** A window's last drawn frame, for the switcher and taskbar previews. */
+class WinShot(val layer: androidx.compose.ui.graphics.layer.GraphicsLayer) { var w = 0f; var h = 0f }
 
 /** Outline that zooms between two root-pixel rectangles, like the classic window animation. */
 class ZoomSpec(val from: Rect, val to: Rect, val onDone: () -> Unit = {}) { val id = System.nanoTime() }
@@ -113,7 +155,7 @@ const val SYSTEM_WALL = "system"
 
 val WALLS = listOf("default" to "Theme default", SYSTEM_WALL to "Phone wallpaper", "teal" to "Teal", "navy" to "Navy", "plum" to "Plum", "slate" to "Slate", "forest" to "Forest")
 
-class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Prefs) {
+class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     /** Drawing style of the current theme; the palette itself is [Theme.current]. */
     val skin: SkinKind get() = Theme.current.style
     var wall by mutableStateOf(prefs.wall)
@@ -125,7 +167,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     var widgetSnap by mutableStateOf(prefs.widgetSnap)
     var appWinMode by mutableIntStateOf(prefs.appWinMode)
     /** Virtual display behind each RetroDesk app window, by window id. Kept while minimized. */
-    val appDisplays = HashMap<Int, Int>()
+    val appDisplays = HashMap<String, Int>()
     /** Refreshed on resume: whether freeform windows work, and whether usage access is granted. */
     var freeformOk by mutableStateOf(false)
     var usageOk by mutableStateOf(false)
@@ -154,12 +196,98 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
 
     var startOpen by mutableStateOf(false)
     var allPrograms by mutableStateOf(false)
+    // ---------- keyboard shortcuts ----------
+    var kbOn by mutableStateOf(prefs.kbOn)
+    /** Chords the user changed, by action name; absent means the default. */
+    val kbCustom = mutableStateMapOf<String, String>().also { m ->
+        prefs.kbMap.split(";").filter { "=" in it }.forEach { e -> m[e.substringBefore("=")] = e.substringAfter("=") }
+    }
+    /** The action whose new chord Control Panel is waiting for. */
+    var kbCapture by mutableStateOf<KeyAct?>(null)
+    private var metaAlone = false
+
+    fun chordOf(a: KeyAct): String = kbCustom[a.name] ?: a.def
+    fun setChord(a: KeyAct, chord: String) {
+        // Taking a chord from another action leaves that one unbound.
+        if (chord.isNotBlank()) KeyAct.entries.filter { it != a && chordOf(it) == chord }.forEach { kbCustom[it.name] = "" }
+        kbCustom[a.name] = chord; saveKeys()
+    }
+    fun resetChords() { kbCustom.clear(); saveKeys() }
+    fun saveKeys() { prefs.kbOn = kbOn; prefs.kbMap = kbCustom.entries.joinToString(";") { it.key + "=" + it.value } }
+
+    /** Every key press reaches here first; true means the launcher used it. */
+    fun onKey(ev: android.view.KeyEvent): Boolean {
+        val down = ev.action == android.view.KeyEvent.ACTION_DOWN
+        val cap = kbCapture
+        if (Chords.isMeta(ev.keyCode)) {
+            if (down) { if (ev.repeatCount == 0) metaAlone = true; return cap != null || (kbOn && chordOf(KeyAct.START) == "Meta") }
+            val was = metaAlone; metaAlone = false
+            if (!was) return false
+            if (cap != null) { setChord(cap, "Meta"); kbCapture = null; return true }
+            if (kbOn && chordOf(KeyAct.START) == "Meta") { runKeyAct(KeyAct.START); return true }
+            return false
+        }
+        if (down) metaAlone = false
+        if (Chords.isModifier(ev.keyCode)) return cap != null
+        val chord = Chords.of(ev) ?: return false
+        if (cap != null) {
+            if (!down) return true
+            if (chord == "ESCAPE") kbCapture = null
+            else if (Chords.valid(chord)) { setChord(cap, chord); kbCapture = null }
+            return true
+        }
+        if (!kbOn || !down || ev.repeatCount > 0) return false
+        val act = KeyAct.entries.firstOrNull { chordOf(it) == chord } ?: return false
+        runKeyAct(act)
+        return true
+    }
+
+    fun runKeyAct(a: KeyAct) {
+        val f = focused
+        when (a) {
+            KeyAct.START -> { menu = null; allPrograms = false; rdPrograms = false; startOpen = !startOpen }
+            KeyAct.RUN -> open(Builtin.RUN)
+            KeyAct.EXPLORER -> open(Builtin.EXPLORER)
+            KeyAct.DESKTOP -> showDesktop()
+            KeyAct.SEARCH -> open(Builtin.SEARCH)
+            KeyAct.LOCK -> standby = true
+            KeyAct.SWITCH -> windows.filter { !it.kind.dialog }.minByOrNull { it.z }?.let { restore(it) }
+            KeyAct.CLOSE -> f?.let { close(it) }
+            KeyAct.NEW_WINDOW -> f?.takeIf { it.kind.multi }?.let { open(it.kind, arg = it.arg, newWindow = true) }
+            KeyAct.MINIMIZE -> f?.takeIf { !it.kind.dialog }?.let { minimize(it) }
+            KeyAct.MAXIMIZE -> f?.takeIf { !it.kind.dialog }?.let { it.max = !it.max }
+            KeyAct.SNAP_LEFT -> f?.let { snapTo(it, SnapZone.LEFT) }
+            KeyAct.SNAP_RIGHT -> f?.let { snapTo(it, SnapZone.RIGHT) }
+            KeyAct.TASKMGR -> open(Builtin.TASKMGR)
+            KeyAct.CMD -> open(Builtin.CMD)
+            KeyAct.WEB -> open(Builtin.WEB)
+        }
+    }
+
+    /** Start menu: showing the RetroDesk Programs folder. */
+    var rdPrograms by mutableStateOf(false)
+
+    /** RetroDesk's own programs, for the Start menu folder. */
+    fun retroPrograms(): List<String> = listOf(
+        Builtin.MY_PHONE, Builtin.EXPLORER, Builtin.WEB, Builtin.NOTEPAD, Builtin.CALC, Builtin.MEDIA, Builtin.IMAGES,
+        Builtin.CMD, Builtin.TASKMGR, Builtin.DISPLAY, Builtin.CALENDAR, Builtin.BIN, Builtin.RUN,
+    ).map { it.key }
     var menu by mutableStateOf<MenuSpec?>(null)
     var balloon by mutableStateOf<TrayNotif?>(null)
     var standby by mutableStateOf(false)
     var selected by mutableStateOf<String?>(null)
     var notifAccess by mutableStateOf(false)
     var zoom by mutableStateOf<ZoomSpec?>(null)
+    /** Window being dragged into a snap zone, and the zone's rectangle in desktop dp. */
+    var snapPreview by mutableStateOf<Pair<Win, Rect>?>(null)
+    /** Window switcher open. */
+    var switcher by mutableStateOf(false)
+    /** Show Desktop held: windows fade to outlines. */
+    var peek by mutableStateOf(false)
+    var taskPreview by mutableStateOf<TaskPreview?>(null)
+    val winShots = HashMap<String, WinShot>()
+    /** Web Explorer pages by window id; they outlive minimising and are destroyed on close. */
+    val webPages = HashMap<String, WebPage>()
     var tip by mutableStateOf<Tip?>(null)
     var pixelIcons by mutableStateOf(prefs.pixelIcons)
     var quiet by mutableStateOf(prefs.quiet)
@@ -173,6 +301,16 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     var filesAccess by mutableStateOf(false)
     var fsTick by mutableIntStateOf(0)
         private set
+    var fileDrag by mutableStateOf<FileDrag?>(null)
+    val dropTargets = HashMap<String, DropTarget>()
+    var lastDropPos = Offset.Zero
+    fun dropAt(drag: FileDrag) {
+        lastDropPos = drag.pos
+        val hit = dropTargets.values.filter { drag.pos.x in it.rect.left..it.rect.right && drag.pos.y in it.rect.top..it.rect.bottom }.maxByOrNull { it.z }
+        hit?.accept(drag.files)
+    }
+    var quickFolders = mutableStateListOf<String>().apply { addAll(prefs.quickFolders) }
+    fun togglePinnedFolder(path: String) { if (path in quickFolders) quickFolders.remove(path) else quickFolders.add(path); prefs.quickFolders = quickFolders.toList() }
     var fileClip by mutableStateOf<FileClip?>(null)
 
     /** Root-pixel geometry, reported by layout, used for the zoom animation. */
@@ -196,7 +334,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     // ---------- settings ----------
     fun saveSettings() {
         prefs.wall = wall; prefs.iconLarge = iconLarge
-        prefs.tapDouble = tapDouble; prefs.seconds = seconds; prefs.trayIcons = trayIcons; prefs.pixelIcons = pixelIcons; prefs.quiet = quiet; prefs.topBar = topBar; prefs.widgetSnap = widgetSnap; prefs.appWinMode = appWinMode
+        prefs.tapDouble = tapDouble; prefs.seconds = seconds; prefs.trayIcons = trayIcons; prefs.pixelIcons = pixelIcons; prefs.quiet = quiet; prefs.topBar = topBar; prefs.widgetSnap = widgetSnap; prefs.autoBackup = autoBackup; prefs.appWinMode = appWinMode
     }
     /** Applies and saves the three theme settings; every window, menu and dialog redraws at once. */
     fun setTheme(id: String = Theme.themeId, dark: Boolean = Theme.dark, colour: String = Theme.colourId) {
@@ -303,13 +441,16 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     }
 
     // ---------- settings backup ----------
+    val appVersion: String get() = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: ""
+    var autoBackup by mutableStateOf(prefs.autoBackup)
+
     fun backupSettings() {
-        saveSettings(); saveDesk(); saveWidgets()
+        saveSettings(); saveDesk(); saveWidgets(); widgetCtl?.recordProviders()
         val pick = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
             .putExtra(Intent.EXTRA_TITLE, "retrodesk-backup.json")
         requestDocument(pick) { uri ->
             if (uri != null) runCatching {
-                ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(prefs.export().toByteArray()) }
+                ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(prefs.export(appVersion).toByteArray()) }
             }
         }
     }
@@ -319,8 +460,35 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
         requestDocument(pick) { uri ->
             if (uri == null) return@requestDocument
             val text = runCatching { ctx.contentResolver.openInputStream(uri)!!.use { String(it.readBytes()) } }.getOrNull()
+            if (text == null || !confirmRestore(text)) onError()
+        }
+    }
+
+    /** Asks before replacing everything. Returns false if [text] isn't a backup. */
+    fun confirmRestore(text: String): Boolean {
+        val about = prefs.describe(text) ?: return false
+        confirm(
+            "Restore settings",
+            "$about\n\nThis replaces your desktop, Start menu, widgets, theme and options. Widgets may need their settings again.",
+            "Restore",
+        ) {
             // Rebuild everything from the restored settings by restarting the activity.
-            if (text != null && prefs.import(text)) (ctx as? android.app.Activity)?.recreate() else onError()
+            if (prefs.import(text)) (ctx as? android.app.Activity)?.recreate()
+            else error("Restore settings", "That file isn't a RetroDesk backup.")
+        }
+        return true
+    }
+
+    /** Writes Documents/RetroDesk/retrodesk-autobackup.json at most once a day, when turned on and allowed. */
+    fun autoBackupNow(force: Boolean = false) {
+        if (!prefs.autoBackup) return
+        if (!force && System.currentTimeMillis() - prefs.lastAutoBackup < 20L * 3600_000L) return
+        runCatching {
+            saveSettings(); saveDesk(); saveWidgets(); widgetCtl?.recordProviders()
+            val dir = java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS), "RetroDesk")
+            dir.mkdirs()
+            java.io.File(dir, AUTO_BACKUP).writeText(prefs.export(appVersion))
+            prefs.lastAutoBackup = System.currentTimeMillis()
         }
     }
     private fun saveDesk() {
@@ -329,12 +497,14 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     }
 
     // ---------- entries ----------
-    fun label(key: String): String = Builtin.of(key)?.label ?: folder(key)?.name ?: repo.find(key)?.label ?: "Missing app"
-    fun exists(key: String) = Builtin.of(key) != null || folder(key) != null || repo.find(key) != null
+    fun label(key: String): String = if (key.startsWith(FILE_KEY)) java.io.File(key.removePrefix(FILE_KEY)).name.ifBlank { "/" } else Builtin.of(key)?.label ?: folder(key)?.name ?: repo.find(key)?.label ?: "Missing app"
+    fun exists(key: String) = if (key.startsWith(FILE_KEY)) java.io.File(key.removePrefix(FILE_KEY)).exists() else Builtin.of(key) != null || folder(key) != null || repo.find(key) != null
     fun folder(key: String): Folder? = if (key.startsWith("f:")) folders.firstOrNull { it.key == key } else null
 
     /** Title-bar and taskbar text for a window. */
-    fun title(w: Win): String = when (w.kind) {
+    fun title(w: Win): String = baseTitle(w) + (if (w.inst > 0) " (${w.inst + 1})" else "")
+
+    private fun baseTitle(w: Win): String = when (w.kind) {
         Builtin.FOLDER -> folders.firstOrNull { it.id == w.arg }?.name ?: "Folder"
         Builtin.EXPLORER -> w.path?.let { explorerName(it) } ?: "My Phone"
         Builtin.RENAME -> if (w.arg?.startsWith("n:") == true) "New Folder" else "Rename"
@@ -344,18 +514,20 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
         Builtin.APPWIN -> repo.find(w.arg ?: "")?.label ?: "App"
         Builtin.IMAGES -> (w.path?.let { java.io.File(it).name + " - " } ?: "") + "Image Viewer"
         Builtin.NOTEPAD -> (if (noteDirty) "*" else "") + (noteName ?: "Untitled") + " - Notepad"
+        Builtin.WEB -> (w.caption?.takeIf { it.isNotBlank() }?.let { "$it - " } ?: "") + "Web Explorer"
+        Builtin.WEB_TOOL -> when (w.arg) { "downloads" -> "Downloads"; "history" -> "History"; "favorites" -> "Favorites"; "addons" -> "Add-ons"; else -> "Web Explorer" }
         else -> w.kind.label
     }
 
     /** Everything that can be launched, for All Programs and Search. */
     fun allEntries(): List<String> {
-        val b = listOf(Builtin.MY_PHONE, Builtin.EXPLORER, Builtin.NOTEPAD, Builtin.CALC, Builtin.MEDIA, Builtin.IMAGES, Builtin.TASKMGR, Builtin.DISPLAY, Builtin.CALENDAR).map { it.key }
+        val b = listOf(Builtin.MY_PHONE, Builtin.EXPLORER, Builtin.NOTEPAD, Builtin.CALC, Builtin.MEDIA, Builtin.IMAGES, Builtin.TASKMGR, Builtin.DISPLAY, Builtin.CALENDAR, Builtin.WEB, Builtin.CMD).map { it.key }
         return (b + repo.apps.map { it.key }).sortedBy { label(it).lowercase() }
     }
 
     fun seedDefaults() {
         val apps = repo.defaultPackages().mapNotNull { repo.byPackage(it)?.key }
-        val keys = listOf(Builtin.MY_PHONE.key, Builtin.BIN.key, Builtin.EXPLORER.key, Builtin.NOTEPAD.key, Builtin.CALC.key) + apps
+        val keys = listOf(Builtin.MY_PHONE.key, Builtin.BIN.key, Builtin.EXPLORER.key, Builtin.WEB.key, Builtin.NOTEPAD.key, Builtin.CALC.key) + apps
         desk.clear()
         keys.forEachIndexed { i, k -> desk.add(DeskItem(k, i % 4, i / 4)) }
         pinned.clear(); pinned.addAll(apps)
@@ -368,7 +540,8 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     fun normalize() {
         if (deskH <= 0f) return
         desk.removeAll { !exists(it.key) && repo.apps.isNotEmpty() }
-        val taken = HashSet<Pair<Int, Int>>()
+        // Cells under widgets count as taken, so icons move out from beneath them.
+        val taken = HashSet<Pair<Int, Int>>(widgetCells())
         val fixed = desk.map { it ->
             val cell = it.c to it.r
             if (it.c < cols && it.r < rows && taken.add(cell)) it else null
@@ -380,12 +553,41 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     }
 
     private fun freeCell(taken: Set<Pair<Int, Int>>): Pair<Int, Int> {
-        for (r in 0 until rows) for (c in 0 until cols) if ((c to r) !in taken) return c to r
+        val blocked = taken + widgetCells()
+        for (r in 0 until rows) for (c in 0 until cols) if ((c to r) !in blocked) return c to r
+        // Grid full: fall back to any cell not under a widget, then to the corner.
+        for (r in 0 until rows) for (c in 0 until cols) if ((c to r) !in widgetCells()) return c to r
         return 0 to 0
     }
 
+    /** Icon cells whose centre lies under a widget. */
+    fun widgetCells(): Set<Pair<Int, Int>> {
+        if (deskW <= 0f || deskH <= 0f) return emptySet()
+        val cw = cellW; val ch = cellH
+        val out = HashSet<Pair<Int, Int>>()
+        for (wi in widgets) for (r in 0 until rows) for (c in 0 until cols) {
+            val cx = c * cw + cw / 2; val cy = r * ch + ch / 2
+            if (cx >= wi.x && cx <= wi.x + wi.w && cy >= wi.y && cy <= wi.y + wi.h) out.add(c to r)
+        }
+        return out
+    }
+
+    /** Nearest cell to [c], [r] that is not under a widget. */
+    private fun nearestOpen(c: Int, r: Int): Pair<Int, Int> {
+        val blocked = widgetCells()
+        if ((c to r) !in blocked) return c to r
+        var best = c to r; var bd = Int.MAX_VALUE
+        for (rr in 0 until rows) for (cc in 0 until cols) {
+            if ((cc to rr) in blocked) continue
+            val d = (cc - c) * (cc - c) + (rr - r) * (rr - r)
+            if (d < bd) { bd = d; best = cc to rr }
+        }
+        return best
+    }
+
     fun drop(key: String, c: Int, r: Int) {
-        val cc = c.coerceIn(0, cols - 1); val rr = r.coerceIn(0, rows - 1)
+        // An icon dropped on a widget lands in the nearest open cell instead.
+        val (cc, rr) = nearestOpen(c.coerceIn(0, cols - 1), r.coerceIn(0, rows - 1))
         val i = desk.indexOfFirst { it.key == key }; if (i < 0) return
         val me = desk[i]
         val j = desk.indexOfFirst { it.key != key && it.c == cc && it.r == rr }
@@ -465,6 +667,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
         val item = WidgetItem(id, max(4f, (deskW - w) / 2 + n * 10f), 16f + n * 16f, w, h)
         widgets.add(if (widgetSnap) snapped(item) else item)
         prefs.widgets = widgets.toList()
+        normalize()
     }
 
     // Widget grid: the desktop icon cells, with a small gap so neighbours don't touch.
@@ -490,6 +693,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     fun settleWidget(id: Int) {
         if (widgetSnap) { val i = widgets.indexOfFirst { it.id == id }; if (i >= 0) widgets[i] = snapped(widgets[i]) }
         saveWidgets()
+        normalize()
     }
 
     /** Draws this widget above the others. */
@@ -508,6 +712,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     fun snapAllWidgets() {
         for (i in widgets.indices) widgets[i] = snapped(widgets[i])
         saveWidgets()
+        normalize()
     }
 
     fun updateWidget(id: Int, change: (WidgetItem) -> WidgetItem) {
@@ -521,17 +726,23 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
 
     fun saveWidgets() { prefs.widgets = widgets.toList() }
 
+    /** A restored widget was bound again under a new id; keep its place and size. */
+    fun replaceWidgetId(old: Int, new: Int) {
+        val i = widgets.indexOfFirst { it.id == old }; if (i < 0) return
+        widgets[i] = widgets[i].copy(id = new); saveWidgets()
+    }
+
     fun removeWidget(id: Int) {
         widgets.removeAll { it.id == id }; saveWidgets()
         widgetCtl?.delete(id)
     }
 
     // ---------- files ----------
-    fun filesChanged() { fsTick++ }
+    fun filesChanged() { fsTick++; refreshBinState() }
 
-    fun openExplorer(path: String?) {
-        open(Builtin.EXPLORER)
-        windows.firstOrNull { it.kind == Builtin.EXPLORER }?.let { w ->
+    fun openExplorer(path: String?, newWindow: Boolean = false) {
+        open(Builtin.EXPLORER, newWindow = newWindow)
+        (if (newWindow) windows.lastOrNull { it.kind == Builtin.EXPLORER } else windows.firstOrNull { it.kind == Builtin.EXPLORER })?.let { w ->
             if (w.path != path) { w.history.add(w.path); w.path = path }
         }
     }
@@ -552,7 +763,10 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
         val first = listOf(Builtin.MY_PHONE.key, Builtin.BIN.key)
         val sorted = desk.sortedWith(compareBy<DeskItem>({ first.indexOf(it.key).let { i -> if (i < 0) 9 else i } }, { label(it.key).lowercase() }))
         desk.clear()
-        sorted.forEachIndexed { i, it -> desk.add(it.copy(c = i % cols, r = i / cols)) }
+        // Fill cells in reading order, skipping those under widgets.
+        val blocked = widgetCells()
+        val cells = (0 until max(rows, 1) + sorted.size).flatMap { r -> (0 until cols).map { c -> c to r } }.filter { it !in blocked }
+        sorted.forEachIndexed { i, it -> val cell = cells[i]; desk.add(it.copy(c = cell.first, r = cell.second)) }
         saveDesk()
     }
 
@@ -587,27 +801,85 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
         val b = Builtin.of(key)
         val f = folder(key)
         when {
+            key.startsWith(FILE_KEY) -> openPath(java.io.File(key.removePrefix(FILE_KEY)))
             b != null -> open(b)
             f != null -> open(Builtin.FOLDER, arg = f.id)
             else -> repo.find(key)?.let { a -> launchApp(a) }
         }
     }
 
+    /** Opens a file or folder from a desktop shortcut: folders in Explorer, pictures and music in RetroDesk's viewers. */
+    fun openPath(f: java.io.File) {
+        when {
+            !f.exists() -> error("RetroDesk", "\u201C${f.name}\u201D isn't there any more.")
+            f.isDirectory -> openExplorer(f.path)
+            isImage(f) -> viewImage(f.path)
+            isAudio(f) -> playFile(f)
+            f.extension.lowercase() in listOf("html", "htm", "xhtml") -> openUrl(android.net.Uri.fromFile(f).toString())
+            else -> runCatching {
+                val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
+                val view = android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(uri, Files.mime(f))
+                    .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                openIntent(android.content.Intent.createChooser(view, f.name).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            }
+        }
+    }
+
+    /** Files dropped from Explorer become desktop shortcuts, placed where they were dropped (nearest free cell). */
+    fun dropFilesOnDesktop(files: List<java.io.File>, at: Offset) {
+        val cw = cellW; val ch = cellH
+        var c = ((at.x - deskOrigin.x) / density / cw).toInt().coerceIn(0, cols - 1)
+        var r = ((at.y - deskOrigin.y) / density / ch).toInt().coerceIn(0, rows - 1)
+        files.forEach { f ->
+            val key = FILE_KEY + f.path
+            if (desk.any { it.key == key }) return@forEach
+            val taken = desk.map { it.c to it.r }.toSet()
+            var cell = nearestOpen(c, r)
+            if (cell in taken) cell = freeCell(taken)
+            desk.add(DeskItem(key, cell.first, cell.second)); c = cell.first; r = cell.second
+        }
+        saveDesk()
+    }
+
+    /** True while the real-file Recycle Bin holds anything, so the desktop icon shows it full. */
+    var binHasFiles by mutableStateOf(false)
+    fun refreshBinState() { Thread { val any = runCatching { BinStore.list().isNotEmpty() }.getOrDefault(false); binHasFiles = any }.start() }
+
     // ---------- Android apps in windows ----------
     /** Opens an app the way Control Panel says; falls back to full screen when windows aren't available. */
-    fun launchApp(a: AppInfo) {
+    fun launchApp(a: AppInfo, newWindow: Boolean = false) {
         when {
             appWinMode == 1 && ShizukuBridge.status in setOf(ShizukuBridge.Status.READY, ShizukuBridge.Status.CONNECTING, ShizukuBridge.Status.NO_PERMISSION) ->
-                open(Builtin.APPWIN, arg = a.key)
-            appWinMode == 2 && freeformOk -> launchWindowed(a)
+                open(Builtin.APPWIN, arg = a.key, newWindow = newWindow)
+            appWinMode == 2 && freeformOk -> launchWindowed(a, newWindow)
             else -> repo.launch(a)
         }
     }
 
+    /** Whether "Open in new window" applies to this entry (a built-in that allows several, or an Android app opened in windows). */
+    fun canOpenNew(key: String): Boolean {
+        val b = Builtin.of(key)
+        if (b != null) return b.multi
+        if (key.startsWith(FILE_KEY)) return java.io.File(key.removePrefix(FILE_KEY)).isDirectory
+        return repo.find(key) != null && appWinMode != 0
+    }
+
+    /** Opens the entry in a window of its own even if one is already open. */
+    fun launchNew(key: String) {
+        startOpen = false; menu = null
+        recordLaunch(key)
+        val b = Builtin.of(key)
+        when {
+            key.startsWith(FILE_KEY) -> openExplorer(key.removePrefix(FILE_KEY), newWindow = true)
+            b != null -> open(if (b == Builtin.MY_PHONE) Builtin.MY_PHONE else b, newWindow = true)
+            else -> repo.find(key)?.let { launchApp(it, newWindow = true) }
+        }
+    }
+
     /** Opens (or brings forward) an app in a floating window, cascaded below the top bar. */
-    fun launchWindowed(a: AppInfo) {
+    fun launchWindowed(a: AppInfo, newWindow: Boolean = false) {
         val pkg = a.component.packageName
-        val existing = androidWins.indexOfFirst { it.pkg == pkg }
+        val existing = if (newWindow) -1 else androidWins.indexOfFirst { it.pkg == pkg }
         val n = if (existing >= 0) existing else androidWins.size
         val d = density
         val left = (deskW * 0.05f + (n % 4) * 22f) * d
@@ -615,7 +887,11 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
         val w = deskW * 0.88f * d
         val h = deskH * 0.62f * d
         val r = android.graphics.Rect(left.toInt(), top.toInt(), (left + w).toInt(), (top + h).toInt())
-        repo.launch(a, null, Freeform.options(r))
+        if (newWindow) {
+            val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(a.component)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+            runCatching { ctx.startActivity(i, Freeform.options(r)) }
+        } else repo.launch(a, null, Freeform.options(r))
         if (existing < 0) androidWins.add(AndroidWin(a.key, pkg, System.currentTimeMillis()))
         frontPkg = pkg
     }
@@ -635,6 +911,46 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     }
 
     // ---------- phone services ----------
+    /** Puts Web Explorer on the desktop once, for people upgrading from an older version. */
+    fun seedWebOnce() {
+        if (prefs.seededWeb) return
+        prefs.seededWeb = true
+        if (desk.none { it.key == Builtin.WEB.key }) addToDesktop(Builtin.WEB.key)
+    }
+
+    /** Opens [url] in Web Explorer. */
+    fun openUrl(url: String) = open(Builtin.WEB, arg = url)
+
+    /** Command Prompt text and history per window. */
+    val cmdSessions = HashMap<String, CmdSession>()
+
+    /** Start → Run. Returns an error message, or null when something was opened. */
+    fun runText(raw: String): String? {
+        val t = raw.trim()
+        if (t.isEmpty()) return "Type something to open."
+        val lower = t.lowercase()
+        // A file or folder: a DOS-style path, an Android path, or a file:// address.
+        val root = android.os.Environment.getExternalStorageDirectory().path
+        val asPath = when {
+            lower.length >= 2 && lower[1] == ':' && lower[0] == 'c' -> java.io.File(root, t.drop(2).trim('\\', '/').replace('\\', '/'))
+            t.startsWith("/") -> java.io.File(t)
+            else -> null
+        }
+        if (asPath != null) return if (asPath.exists()) { openPath(asPath); null } else "Windows can't find \u201C$t\u201D."
+        if (lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("about:") || lower.startsWith("file://")) { openUrl(t); return null }
+        // Programs: exact name, then the start of a name, from the built-in programs and the installed apps.
+        val names = mapOf("cmd" to Builtin.CMD.key, "command" to Builtin.CMD.key, "explorer" to Builtin.EXPLORER.key, "notepad" to Builtin.NOTEPAD.key,
+            "calc" to Builtin.CALC.key, "taskmgr" to Builtin.TASKMGR.key, "control" to Builtin.DISPLAY.key, "iexplore" to Builtin.WEB.key,
+            "mplayer2" to Builtin.MEDIA.key, "wmplayer" to Builtin.MEDIA.key)
+        names[lower.removeSuffix(".exe")]?.let { launch(it); return null }
+        val all = allEntries()
+        val hit = all.firstOrNull { label(it).equals(t, true) } ?: all.firstOrNull { label(it).startsWith(t, true) }
+        if (hit != null) { launch(hit); return null }
+        // Something that looks like an address.
+        if (!t.contains(' ') && t.contains('.')) { openUrl("https://$t"); return null }
+        return "Windows can't find \u201C$t\u201D. Check the name and try again."
+    }
+
     fun webSearch(q: String) = openIntent(Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, q))
 
     fun showVolume() {
@@ -669,7 +985,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     /** Opens a picture in Image Viewer, reusing its window. */
     fun viewImage(path: String) {
         open(Builtin.IMAGES)
-        windows.firstOrNull { it.kind == Builtin.IMAGES }?.path = path
+        windows.lastOrNull { it.kind == Builtin.IMAGES }?.path = path
     }
 
     /** Plays an audio file (with the rest of its folder queued) in Media Player. */
@@ -688,17 +1004,20 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     fun openNotifAccess() = openIntent(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
 
     // ---------- windows ----------
-    fun open(kind: Builtin, tab: Int? = null, arg: String? = null, size: Pair<Float, Float>? = null) {
+    fun open(kind: Builtin, tab: Int? = null, arg: String? = null, size: Pair<Float, Float>? = null, newWindow: Boolean = false) {
         startOpen = false; menu = null
-        windows.firstOrNull { it.kind == kind && it.arg == arg }?.let { w ->
+        if (kind == Builtin.SWITCHER) { taskPreview = null; switcher = true; return }
+        val fresh = newWindow && kind.multi
+        if (!fresh) windows.firstOrNull { it.kind == kind && it.arg == arg }?.let { w ->
             if (tab != null) w.tab = tab
             w.min = false; focus(w); return
         }
+        val inst = if (fresh) (windows.filter { it.kind == kind && it.arg == arg }.maxOfOrNull { it.inst } ?: -1) + 1 else 0
         val ww = min(size?.first ?: kind.w, deskW - 12f); val hh = min(size?.second ?: kind.h, deskH - 12f)
         val n = windows.size % 4
         val x = if (kind.dialog) (deskW - ww) / 2 else max(4f, (deskW - ww) / 2 + n * 12f - 18f)
         val y = if (kind.dialog) max(4f, (deskH - hh) / 2) else max(4f, min(deskH - hh - 4f, 14f + n * 20f))
-        val w = Win(kind, x, y, arg)
+        val w = Win(kind, x, y, arg, inst)
         if (size != null) { w.width = ww; w.height = hh }
         if (tab != null) w.tab = tab
         windows.add(w); focus(w)
@@ -719,12 +1038,104 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
         zoom = ZoomSpec(from, winRect(w)) { w.appearing = false }
     }
 
-    fun winSize(w: Win) =
-        min(if (w.width > 0f) w.width else w.kind.w, deskW - 8f) to min(if (w.height > 0f) w.height else w.kind.h, deskH - 8f)
+    fun winSize(w: Win): Pair<Float, Float> {
+        // Snapped windows fill their zone exactly; others keep a small margin.
+        val m = if (w.snap != null) 0f else 8f
+        return min(if (w.width > 0f) w.width else w.kind.w, deskW - m) to min(if (w.height > 0f) w.height else w.kind.h, deskH - m)
+    }
+
+    // ---------- snapping ----------
+    /** Snap zone under a finger at desktop position [x], [y] (dp), or null. */
+    fun zoneAt(x: Float, y: Float): SnapZone? {
+        val e = 22f
+        return when {
+            y < e -> if (x < deskW * 0.22f || x > deskW * 0.78f) SnapZone.TOP else SnapZone.MAX
+            y > deskH - e -> SnapZone.BOTTOM
+            x < e -> SnapZone.LEFT
+            x > deskW - e -> SnapZone.RIGHT
+            else -> null
+        }
+    }
+
+    fun zoneRect(z: SnapZone): Rect = when (z) {
+        SnapZone.LEFT -> Rect(0f, 0f, deskW / 2, deskH)
+        SnapZone.RIGHT -> Rect(deskW / 2, 0f, deskW, deskH)
+        SnapZone.TOP -> Rect(0f, 0f, deskW, deskH / 2)
+        SnapZone.BOTTOM -> Rect(0f, deskH / 2, deskW, deskH)
+        SnapZone.MAX -> Rect(0f, 0f, deskW, deskH)
+    }
+
+    fun snapTo(w: Win, z: SnapZone) {
+        if (w.kind.dialog) return
+        if (z == SnapZone.MAX) { w.max = true; return }
+        if (w.snap == null && !w.max) { val (ww, hh) = winSize(w); w.preSnap = floatArrayOf(w.x, w.y, ww, hh) }
+        w.max = false
+        val r = zoneRect(z)
+        w.x = r.left; w.y = r.top; w.width = r.width; w.height = r.height; w.snap = z
+        focus(w)
+    }
+
+    /** Back to the size it had before snapping. */
+    fun unsnap(w: Win) {
+        val p = w.preSnap
+        w.snap = null; w.preSnap = null
+        if (p != null) { w.x = p[0]; w.y = p[1]; w.width = p[2]; w.height = p[3] }
+    }
+
+    /** A title-bar drag begins at desktop point [px], [py]: maximised and snapped windows come loose under the finger. */
+    fun dragStart(w: Win, px: Float, py: Float) {
+        if (w.kind.dialog) return
+        if (w.max || w.snap != null) {
+            val (curW, _) = if (w.max) deskW to deskH else winSize(w)
+            val frac = if (w.max) px / max(1f, deskW) else ((px - w.x) / max(1f, curW)).coerceIn(0f, 1f)
+            if (w.snap != null) unsnap(w)
+            w.max = false
+            val (ww, _) = winSize(w)
+            w.x = px - ww * frac; w.y = max(0f, py - 14f)
+        }
+    }
+
+    fun dragMove(w: Win, dx: Float, dy: Float, px: Float, py: Float) {
+        moveBy(w, dx, dy)
+        snapPreview = if (w.kind.dialog) null else zoneAt(px, py)?.let { w to zoneRect(it) }
+    }
+
+    fun dragEnd(w: Win) {
+        val target = snapPreview?.takeIf { it.first == w }
+        snapPreview = null
+        if (target != null) zoneAt(target.second)?.let { snapTo(w, it) }
+    }
+
+    private fun zoneAt(r: Rect): SnapZone? = SnapZone.entries.firstOrNull { zoneRect(it) == r }
+
+    /** Window menu: the title bar's long-press or the icon's tap. */
+    fun windowMenu(w: Win): List<MenuItem> = buildList {
+        val loose = w.max || w.snap != null
+        add(MenuItem("Restore", enabled = loose) { if (w.max) w.max = false else unsnap(w) })
+        if (!w.kind.dialog) {
+            add(MenuItem("Minimize") { minimize(w) })
+            add(MenuItem("Maximize", enabled = !w.max) { w.max = true })
+            add(MenuItem("Snap", sub = listOf(SnapZone.LEFT, SnapZone.RIGHT, SnapZone.TOP, SnapZone.BOTTOM).map { z ->
+                MenuItem(z.label, checked = w.snap == z, radio = true) { snapTo(w, z) }
+            }))
+        }
+        if (w.kind.multi) {
+            add(MenuItem("-"))
+            add(MenuItem("New window") {
+                if (w.kind == Builtin.APPWIN) open(Builtin.APPWIN, arg = w.arg, newWindow = true) else open(w.kind, arg = w.arg, newWindow = true)
+            })
+        }
+        add(MenuItem("-"))
+        add(MenuItem("Close", bold = true) { close(w) })
+    }
+
+    /** Switcher or taskbar preview picked a window. */
+    fun switchTo(w: Win) { switcher = false; taskPreview = null; restore(w) }
 
     /** Bottom-right size grip. */
     fun resizeBy(w: Win, dx: Float, dy: Float) {
         if (w.max || w.kind.dialog) return
+        if (w.snap != null) { w.snap = null; w.preSnap = null }
         val (ww, hh) = winSize(w)
         w.width = (ww + dx).coerceIn(min(200f, deskW), max(200f, deskW - w.x - 4f))
         w.height = (hh + dy).coerceIn(min(150f, deskH), max(150f, deskH - w.y - 4f))
@@ -743,6 +1154,8 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     }
     fun close(w: Win) {
         windows.remove(w); taskRects.remove(w.id)
+        if (taskPreview?.w == w) taskPreview = null
+        if (w.kind == Builtin.WEB) webPages.remove(w.id)?.destroy()
         if (w.kind == Builtin.APPWIN) appDisplays.remove(w.id)?.let { id -> runCatching { ShizukuBridge.service?.release(id) } }
         if (w.kind == Builtin.MSGBOX) dialogs.remove(w.arg)
     }
@@ -765,7 +1178,11 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
         msgBox(DialogSpec(title, MsgIcon.QUESTION, text, listOf(yes to onYes, "Cancel" to {})))
 
     fun appProps(key: String) { if (repo.find(key) != null) open(Builtin.APPPROPS, arg = key) }
-    fun toggleMax(w: Win) { if (!w.kind.dialog) w.max = !w.max }
+    fun toggleMax(w: Win) {
+        if (w.kind.dialog) return
+        if (w.snap != null && !w.max) { unsnap(w); return }
+        w.max = !w.max
+    }
 
     fun moveBy(w: Win, dx: Float, dy: Float) {
         if (w.max) return
@@ -781,19 +1198,27 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     fun back() {
         when {
             menu != null -> menu = null
+            switcher -> switcher = false
+            taskPreview != null -> taskPreview = null
             mediaFlyout -> mediaFlyout = false
             startOpen -> startOpen = false
             standby -> standby = false
             // Back inside an app window goes to the app, like the phone's own Back.
             focused?.kind == Builtin.APPWIN && appDisplays[focused!!.id] != null ->
                 runCatching { ShizukuBridge.service?.key(appDisplays[focused!!.id]!!, android.view.KeyEvent.KEYCODE_BACK) }
+            // Back in Web Explorer leaves full-screen video, then goes back a page.
+            focused?.kind == Builtin.WEB && webPages[focused!!.id]?.tab?.fullscreen == true -> webPages[focused!!.id]!!.tab!!.session.exitFullScreen()
+            focused?.kind == Builtin.WEB && webPages[focused!!.id]?.popupSession != null -> webPages[focused!!.id]!!.closePopup()
+            focused?.kind == Builtin.WEB && webPages[focused!!.id]?.overview == true -> webPages[focused!!.id]!!.overview = false
+            focused?.kind == Builtin.WEB && webPages[focused!!.id]?.find != null -> webPages[focused!!.id]!!.endFind()
+            focused?.kind == Builtin.WEB && webPages[focused!!.id]?.tab?.canBack == true -> webPages[focused!!.id]!!.tab!!.session.goBack()
             focused != null -> close(focused!!)
         }
     }
 
     /** Home pressed while already home: show the desktop. */
     fun home() {
-        menu = null; startOpen = false; balloon = null; mediaFlyout = false
+        menu = null; startOpen = false; balloon = null; mediaFlyout = false; switcher = false; taskPreview = null
         windows.forEach { it.min = true }
     }
 
@@ -803,12 +1228,14 @@ class LauncherState(val ctx: Context, val repo: AppRepo, private val prefs: Pref
     }
 
     fun restartLauncher() {
+        webPages.values.forEach { it.destroy() }; webPages.clear()
         windows.clear(); startOpen = false; menu = null; balloon = null
         repo.reload()
     }
 }
 
 private const val REQ_DOC = 4201
+const val AUTO_BACKUP = "retrodesk-autobackup.json"
 
 /** Files cut or copied in File Explorer, waiting to be pasted. */
 class FileClip(val files: List<java.io.File>, val cut: Boolean)

@@ -614,6 +614,9 @@ object Pal {
 
     /** Secondary text on a selection highlight. */
     val selectionMuted get() = p.selectionText.copy(alpha = 0.82f)
+    /** Snap-zone preview pane. */
+    val snapFill get() = if (p.style == SkinKind.AERO) Color.White.copy(alpha = if (p.isDark) 0.12f else 0.3f) else p.selection.copy(alpha = 0.25f)
+    val snapLine get() = if (p.style == SkinKind.AERO) Color.White.copy(alpha = 0.7f) else p.selection
     /** Hairline separators inside lists. */
     val divider get() = p.text.copy(alpha = 0.14f)
     /** Granted / success marks. */

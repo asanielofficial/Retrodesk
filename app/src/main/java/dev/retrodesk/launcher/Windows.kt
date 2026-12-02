@@ -21,6 +21,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +54,11 @@ import kotlin.math.roundToInt
 
 @Composable
 fun WindowFrame(s: LauncherState, w: Win) {
+    // Each window records its frame into a layer the switcher and taskbar previews redraw.
+    // Created before the early return so a minimised window keeps its last picture.
+    val layer = rememberGraphicsLayer()
+    val shot = remember(layer) { WinShot(layer) }
+    DisposableEffect(w.id, shot) { s.winShots[w.id] = shot; onDispose { if (s.winShots[w.id] === shot) s.winShots.remove(w.id) } }
     // While the open/restore outline animation runs, the window itself stays hidden.
     if (w.min || w.appearing) return
     val k = s.skin
@@ -70,6 +87,17 @@ fun WindowFrame(s: LauncherState, w: Win) {
 
     Column(
         place.zIndex(1f + w.z)
+            // Show Desktop held: windows fade to outlines so the desktop shows through.
+            .alpha(if (s.peek) 0.08f else 1f)
+            .drawWithContent {
+                if (size.width >= 1f && size.height >= 1f) {
+                    layer.record(this, layoutDirection, IntSize(size.width.toInt(), size.height.toInt())) {
+                        this@drawWithContent.drawContent()
+                    }
+                    shot.w = size.width; shot.h = size.height
+                    drawLayer(layer)
+                } else drawContent()
+            }
             .pointerInput(w) {
                 awaitEachGesture { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); s.focus(w) }
             }
@@ -123,14 +151,40 @@ private fun TitleBar(s: LauncherState, w: Win, focused: Boolean) {
         SkinKind.LUNA -> if (focused) Shadow(darker(Pal.title2, 1f), Offset(2f, 2f), 0f) else null
         else -> null
     }
+    var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    // Finger position in desktop dp, for snap zones.
+    fun desk(local: Offset): Offset {
+        val c = coords ?: return Offset.Zero
+        val r = c.localToRoot(local) - s.deskOrigin
+        return Offset(r.x / s.density, r.y / s.density)
+    }
+    fun menuAt(local: Offset) {
+        val c = coords ?: return
+        val p = c.localToRoot(local)
+        s.menu = MenuSpec(p.x, p.y, s.windowMenu(w))
+    }
     Row(
         bar.fillMaxWidth()
-            .pointerInput(w) { detectTapGestures(onDoubleTap = { s.toggleMax(w) }) }
-            .pointerInput(w) { detectDragGestures { ch, amount -> ch.consume(); s.moveBy(w, amount.x / density, amount.y / density) } },
+            .onGloballyPositioned { coords = it }
+            .pointerInput(w) { detectTapGestures(onDoubleTap = { s.toggleMax(w) }, onLongPress = { menuAt(it) }) }
+            .pointerInput(w) {
+                // Drag to move; drag to an edge to snap (sides: halves, top: maximise, top corners and bottom: halves).
+                detectDragGestures(
+                    onDragStart = { off -> val d = desk(off); s.dragStart(w, d.x, d.y) },
+                    onDragEnd = { s.dragEnd(w) },
+                    onDragCancel = { s.snapPreview = null },
+                    onDrag = { ch, amount ->
+                        ch.consume()
+                        val d = desk(ch.position)
+                        s.dragMove(w, amount.x / density, amount.y / density, d.x, d.y)
+                    },
+                )
+            },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        WinIcon(s, w, 18.dp)
+        // Tapping the icon opens the window menu, as on Windows.
+        Pressable(onClick = { menuAt(Offset(0f, coords?.size?.height?.toFloat() ?: 0f)) }) { WinIcon(s, w, 18.dp) }
         T(
             s.title(w), Modifier.weight(1f), color = titleColor, bold = k != SkinKind.AERO,
             size = if (k == SkinKind.LUNA) 15.sp else 14.sp, maxLines = 1, shadow = shadow,
@@ -180,4 +234,22 @@ fun WinIcon(s: LauncherState, w: Win, size: androidx.compose.ui.unit.Dp) {
     val app = if (w.kind == Builtin.APPWIN) s.repo.find(w.arg ?: "") else null
     if (app != null) Image(app.icon, app.label, Modifier.size(size))
     else Image(Glyphs.forBuiltin(w.kind), null, Modifier.size(size))
+}
+
+/** Where a dragged window will land, drawn under it. */
+@Composable
+fun SnapPreview(s: LauncherState, r: androidx.compose.ui.geometry.Rect, modifier: Modifier) {
+    val k = s.skin
+    val shape = if (k == SkinKind.CLASSIC) RectangleShape else RoundedCornerShape(8.dp)
+    val inset = 6.dp
+    Box(
+        modifier.offset(r.left.dp, r.top.dp).size(r.width.dp, r.height.dp).padding(inset)
+            .then(
+                when (k) {
+                    // Classic: the thick grey drag outline. Others: a translucent pane.
+                    SkinKind.CLASSIC -> Modifier.border(4.dp, Pal.zoomOutline)
+                    else -> Modifier.shadow(6.dp, shape).background(Pal.snapFill, shape).border(1.dp, Pal.snapLine, shape)
+                },
+            ),
+    )
 }

@@ -34,6 +34,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
@@ -49,7 +53,11 @@ fun DesktopBackground(s: LauncherState) {
     Wallpaper(
         s.skin, s.wall,
         Modifier.fillMaxSize()
-            .onGloballyPositioned { coords = it }
+            .onGloballyPositioned {
+                coords = it
+                // Files dragged out of Explorer and dropped on empty desktop become shortcuts.
+                s.dropTargets["desk"] = DropTarget(it.boundsInRoot(), -2) { fs -> s.dropFilesOnDesktop(fs, s.lastDropPos) }
+            }
             .pointerInput(Unit) {
                 // Swipe down on empty desktop for the notification shade, up for Start.
                 var dy = 0f
@@ -58,7 +66,7 @@ fun DesktopBackground(s: LauncherState) {
                     onDragEnd = {
                         val t = 64.dp.toPx()
                         if (dy > t) s.expandShade()
-                        else if (dy < -t) { s.allPrograms = false; s.startOpen = true }
+                        else if (dy < -t) { s.allPrograms = false; s.rdPrograms = false; s.startOpen = true }
                     },
                     onVerticalDrag = { ch, d -> dy += d; ch.consume() },
                 )
@@ -114,6 +122,8 @@ private fun DeskIcon(s: LauncherState, item: DeskItem, cellW: Float, cellH: Floa
     var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val sel = s.selected == item.key
     val k = s.skin
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    if (item.key == Builtin.BIN.key) androidx.compose.runtime.DisposableEffect(Unit) { onDispose { s.dropTargets.remove("desk-bin") } }
 
     Column(
         Modifier
@@ -121,7 +131,16 @@ private fun DeskIcon(s: LauncherState, item: DeskItem, cellW: Float, cellH: Floa
             .width(cellW.dp)
             .zIndex(if (dragging) 1f else 0f)
             .alpha(if (dragging) 0.8f else 1f)
-            .onGloballyPositioned { coords = it }
+            .onGloballyPositioned {
+                coords = it
+                // Files dragged out of an Explorer window and dropped here go to the Recycle Bin.
+                if (item.key == Builtin.BIN.key) s.dropTargets["desk-bin"] = DropTarget(it.boundsInRoot(), -1) { fs ->
+                    scope.launch {
+                        withContext(Dispatchers.IO) { fs.forEach { f -> BinStore.trash(f) }; BinStore.enforceCap(s.prefs.binCapMb * 1048576L) }
+                        s.filesChanged()
+                    }
+                }
+            }
             .pointerInput(item, s.tapDouble, cellW, cellH) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -205,10 +224,18 @@ private fun DeskIcon(s: LauncherState, item: DeskItem, cellW: Float, cellH: Floa
 
 fun iconMenu(s: LauncherState, key: String): List<MenuItem> = buildList {
     add(MenuItem("Open", bold = true) { s.launch(key) })
+    if (s.canOpenNew(key)) add(MenuItem("Open in new window") { s.launchNew(key) })
     if (s.folder(key) != null) {
         add(MenuItem("Rename…") { s.open(Builtin.RENAME, arg = key) })
         add(MenuItem("-"))
         add(MenuItem("Delete") { s.removeFromDesktop(key) })
+        return@buildList
+    }
+    if (key.startsWith(FILE_KEY)) {
+        val f = java.io.File(key.removePrefix(FILE_KEY))
+        add(MenuItem("Show in Explorer") { s.openExplorer(if (f.isDirectory) f.path else f.parent) })
+        add(MenuItem("-"))
+        add(MenuItem("Remove from desktop") { s.removeFromDesktop(key) })
         return@buildList
     }
     add(MenuItem("-"))

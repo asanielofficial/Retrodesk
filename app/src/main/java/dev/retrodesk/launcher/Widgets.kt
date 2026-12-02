@@ -67,6 +67,7 @@ private const val HOST_ID = 0x5244 // "RD"
 private const val REQ_BIND = 4101
 private const val REQ_CONFIG = 4102
 private const val REQ_RECONFIG = 4103
+private const val REQ_REPAIR = 4104
 
 /**
  * Owns the AppWidgetHost and walks Android's add-widget flow:
@@ -105,6 +106,10 @@ class WidgetController(private val act: Activity, private val s: LauncherState) 
     /** Called from MainActivity.onActivityResult. Returns true if the result was ours. */
     fun onResult(req: Int, res: Int, data: Intent?): Boolean {
         if (req == REQ_RECONFIG) { pending = AppWidgetManager.INVALID_APPWIDGET_ID; return true }
+        if (req == REQ_REPAIR) {
+            repairing?.let { (old, id) -> if (res == Activity.RESULT_OK) s.replaceWidgetId(old, id) else host.deleteAppWidgetId(id) }
+            repairing = null; nextRepair(); return true
+        }
         if (req != REQ_BIND && req != REQ_CONFIG) return false
         val id = data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pending)?.takeIf { it != AppWidgetManager.INVALID_APPWIDGET_ID } ?: pending
         pending = AppWidgetManager.INVALID_APPWIDGET_ID
@@ -119,11 +124,46 @@ class WidgetController(private val act: Activity, private val s: LauncherState) 
         val info = awm.getAppWidgetInfo(id) ?: run { host.deleteAppWidgetId(id); return }
         val d = act.resources.displayMetrics.density
         s.placeWidget(id, info.minWidth / d + 16f, info.minHeight / d + 16f + GRIP_H)
+        recordProviders()
     }
 
     fun delete(id: Int) = runCatching { host.deleteAppWidgetId(id) }
 
     fun info(id: Int): AppWidgetProviderInfo? = runCatching { awm.getAppWidgetInfo(id) }.getOrNull()
+
+    /** Saves which app each widget comes from, so a restore can re-create it. */
+    fun recordProviders() {
+        val m = s.prefs.widgetProviders.toMutableMap()
+        s.widgets.forEach { w -> info(w.id)?.provider?.let { m[w.id] = it.flattenToString() } }
+        m.keys.retainAll(s.widgets.map { it.id }.toSet())
+        s.prefs.widgetProviders = m
+    }
+
+    // Widgets restored from a backup on a fresh install have ids this host never issued.
+    // Each gets a new id bound to the same provider; Android may ask once per widget.
+    private val repairQueue = ArrayDeque<Pair<Int, android.content.ComponentName>>()
+    private var repairing: Pair<Int, Int>? = null // old id to new id awaiting the bind screen
+
+    fun repair() {
+        if (repairing != null || repairQueue.isNotEmpty()) return
+        val known = s.prefs.widgetProviders
+        s.widgets.filter { info(it.id) == null }.forEach { w ->
+            known[w.id]?.let { android.content.ComponentName.unflattenFromString(it) }?.let { repairQueue.add(w.id to it) }
+        }
+        nextRepair()
+    }
+
+    private fun nextRepair() {
+        val (old, cn) = repairQueue.removeFirstOrNull() ?: run { recordProviders(); return }
+        val id = host.allocateAppWidgetId()
+        if (runCatching { awm.bindAppWidgetIdIfAllowed(id, cn) }.getOrDefault(false)) { s.replaceWidgetId(old, id); nextRepair(); return }
+        repairing = old to id
+        val ask = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, cn)
+        @Suppress("DEPRECATION")
+        runCatching { act.startActivityForResult(ask, REQ_REPAIR) }.onFailure { host.deleteAppWidgetId(id); repairing = null; nextRepair() }
+    }
     fun label(id: Int): String = info(id)?.loadLabel(act.packageManager) ?: "Widget"
 
     /** Runs the widget's own settings screen again, when it has one. */
