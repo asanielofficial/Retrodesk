@@ -6,6 +6,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -128,6 +130,7 @@ fun LauncherScreen(s: LauncherState) {
             MediaFlyout(s, at)
         }
 
+        s.fileDrag?.let { d -> if (d.moved) DragChip(s, d, origin) }
         if (s.switcher) TaskSwitcher(s)
         s.taskPreview?.let { tp -> TaskPreviewPopup(s, tp, origin) }
 
@@ -325,4 +328,18 @@ private fun Tooltip(s: LauncherState, tip: Tip, origin: Offset) {
             }
         }.widthIn(max = 260.dp).then(look).padding(horizontal = 6.dp, vertical = 3.dp),
     ) { T(tip.text, size = 12.sp, color = Pal.tooltipText) }
+}
+
+/** The small label that follows a finger while files are dragged between windows. */
+@Composable
+private fun DragChip(s: LauncherState, d: FileDrag, origin: Offset) {
+    Row(
+        Modifier.zIndex(100f)
+            .offset { IntOffset((d.pos.x - origin.x).roundToInt() + 8, (d.pos.y - origin.y).roundToInt() - 40) }
+            .background(Pal.selection).padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        androidx.compose.foundation.Image(if (d.files[0].isDirectory) Glyphs.folder else Glyphs.forFile(d.files[0].name), null, Modifier.size(20.dp))
+        T(if (d.files.size > 1) "${d.files.size} items" else d.files[0].name, color = Pal.selectionText, size = 12.sp, maxLines = 1)
+    }
 }

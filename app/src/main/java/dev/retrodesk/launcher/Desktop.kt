@@ -34,6 +34,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
@@ -114,6 +118,8 @@ private fun DeskIcon(s: LauncherState, item: DeskItem, cellW: Float, cellH: Floa
     var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val sel = s.selected == item.key
     val k = s.skin
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    if (item.key == Builtin.BIN.key) androidx.compose.runtime.DisposableEffect(Unit) { onDispose { s.dropTargets.remove("desk-bin") } }
 
     Column(
         Modifier
@@ -121,7 +127,16 @@ private fun DeskIcon(s: LauncherState, item: DeskItem, cellW: Float, cellH: Floa
             .width(cellW.dp)
             .zIndex(if (dragging) 1f else 0f)
             .alpha(if (dragging) 0.8f else 1f)
-            .onGloballyPositioned { coords = it }
+            .onGloballyPositioned {
+                coords = it
+                // Files dragged out of an Explorer window and dropped here go to the Recycle Bin.
+                if (item.key == Builtin.BIN.key) s.dropTargets["desk-bin"] = DropTarget(it.boundsInRoot(), -1) { fs ->
+                    scope.launch {
+                        withContext(Dispatchers.IO) { fs.forEach { f -> BinStore.trash(f) }; BinStore.enforceCap(s.prefs.binCapMb * 1048576L) }
+                        s.filesChanged()
+                    }
+                }
+            }
             .pointerInput(item, s.tapDouble, cellW, cellH) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)

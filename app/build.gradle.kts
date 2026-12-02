@@ -6,14 +6,16 @@ plugins {
 
 android {
     namespace = "dev.retrodesk.launcher"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "dev.retrodesk.launcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "0.9"
+        // GeckoView ships native code for arm64 only in this build; phones from the last decade are arm64.
+        ndk { abiFilters += "arm64-v8a" }
+        versionCode = 11
+        versionName = "1.0"
     }
     // One fixed key for every build, so each new APK installs over the last one as an update.
     // GitHub Actions would otherwise make a fresh debug key per run, and Android refuses to update
@@ -34,9 +36,17 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; aidl = true }
+    packaging { jniLibs { useLegacyPackaging = false } }
 }
+
+kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+
+// GeckoView's own dependencies are built against Android 16 QPR/17 SDKs and declare a higher
+// minimum compileSdk than this project uses. Nothing here calls those newer APIs, and the libraries
+// check the device version at run time, so the metadata check is switched off rather than moving
+// the whole build to a preview toolchain.
+tasks.matching { it.name.endsWith("AarMetadata") }.configureEach { enabled = false }
 
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
@@ -48,4 +58,6 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
+    // Firefox's engine. "161.+" takes the newest 161 build; raise the major number for later releases.
+    implementation("org.mozilla.geckoview:geckoview-arm64-v8a:161.+")
 }

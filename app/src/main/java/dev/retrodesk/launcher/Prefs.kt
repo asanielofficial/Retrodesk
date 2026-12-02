@@ -62,6 +62,13 @@ class Prefs(ctx: Context) {
     var webHome: String
         get() = p.getString("webHome", null) ?: WEB_DEFAULT_HOME
         set(v) = p.edit { putString("webHome", v) }
+    var webAdblock: Boolean
+        get() = p.getBoolean("webAdblock", true)
+        set(v) = p.edit { putBoolean("webAdblock", v) }
+    /** Page text size in percent. */
+    var webTextSize: Int
+        get() = p.getInt("webTextSize", 100)
+        set(v) = p.edit { putInt("webTextSize", v) }
     var webDesktop: Boolean
         get() = p.getBoolean("webDesktop", false)
         set(v) = p.edit { putBoolean("webDesktop", v) }
@@ -170,6 +177,13 @@ class Prefs(ctx: Context) {
         }
         set(v) = p.edit { putString("desk", v.joinToString("|") { "${it.key}@${it.c},${it.r}" }) }
 
+    /** Cap on the real-file bin in MB; 0 means keep everything until emptied. */
+    var binCapMb: Int
+        get() = p.getInt("binCapMb", 0)
+        set(v) = p.edit { putInt("binCapMb", v) }
+    var quickFolders: List<String>
+        get() = (p.getString("quickFolders", "") ?: "").split('|').filter { it.isNotBlank() }
+        set(v) = p.edit { putString("quickFolders", v.joinToString("|")) }
     var bin: List<String>
         get() = (p.getString("bin", "") ?: "").split('|').filter { it.isNotBlank() }
         set(v) = p.edit { putString("bin", v.joinToString("|")) }

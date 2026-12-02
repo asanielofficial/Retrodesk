@@ -42,7 +42,9 @@ enum class Builtin(val id: String, val label: String, val w: Float, val h: Float
     SHUTDOWN("shutdown", "Shut Down", 280f, 220f, dialog = true),
     /** Not a window: the Quick Launch entry for the window switcher. */
     SWITCHER("switcher", "Switch between windows", 0f, 0f),
-    WEB("web", "Web Explorer", 360f, 560f);
+    WEB("web", "Web Explorer", 360f, 560f),
+    /** Web Explorer's Downloads, History, Favorites and Add-ons windows; the argument says which. */
+    WEB_TOOL("webtool", "Web Explorer", 340f, 440f);
 
     val key get() = "b:$id"
 
@@ -63,7 +65,15 @@ class Win(val kind: Builtin, x: Float, y: Float, val arg: String? = null) {
     var hidden by mutableStateOf(false)
     /** File Explorer: paths ticked in selection mode. */
     val selected = mutableStateListOf<String>()
+    /** File Explorer: sort key (0 name, 1 size, 2 date, 3 type), direction, folders-first, view (0 list, 1 details, 2 icons). */
     var sort by mutableIntStateOf(0)
+    var sortDesc by mutableStateOf(false)
+    var foldersFirst by mutableStateOf(true)
+    var view by mutableIntStateOf(0)
+    /** File Explorer: type filter (0 all, 1 pictures, 2 video, 3 audio, 4 documents, 5 archives), search text, forward stack. */
+    var filter by mutableIntStateOf(0)
+    var query by mutableStateOf<String?>(null)
+    val forward = mutableStateListOf<String?>()
     var x by mutableFloatStateOf(x)
     var y by mutableFloatStateOf(y)
     var z by mutableIntStateOf(0)
@@ -83,6 +93,12 @@ class Win(val kind: Builtin, x: Float, y: Float, val arg: String? = null) {
 
 /** Where a dragged window lands: a half of the desktop, or maximised. */
 enum class SnapZone(val label: String) { LEFT("Left half"), RIGHT("Right half"), TOP("Top half"), BOTTOM("Bottom half"), MAX("Maximize") }
+
+/** Files being dragged from an Explorer window; [pos] is in root pixels. */
+class FileDrag(val files: List<java.io.File>, var pos: Offset) { var moved by mutableStateOf(false) }
+
+/** A place files can be dropped. [z] orders overlapping windows; [accept] receives the dropped files. */
+class DropTarget(val rect: Rect, val z: Int, val accept: (List<java.io.File>) -> Unit)
 
 /** A taskbar button held down: its window and the button's root-pixel bounds. */
 class TaskPreview(val w: Win, val at: Rect)
@@ -199,6 +215,14 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     /** File Explorer: whether all-files access is granted, a counter bumped after every file change, and the cut/copy clipboard. */
     var filesAccess by mutableStateOf(false)
     var fsTick by mutableIntStateOf(0)
+    var fileDrag by mutableStateOf<FileDrag?>(null)
+    val dropTargets = HashMap<String, DropTarget>()
+    fun dropAt(drag: FileDrag) {
+        val hit = dropTargets.values.filter { drag.pos.x in it.rect.left..it.rect.right && drag.pos.y in it.rect.top..it.rect.bottom }.maxByOrNull { it.z }
+        hit?.accept(drag.files)
+    }
+    var quickFolders = mutableStateListOf<String>().apply { addAll(prefs.quickFolders) }
+    fun toggleQuick(path: String) { if (path in quickFolders) quickFolders.remove(path) else quickFolders.add(path); prefs.quickFolders = quickFolders.toList() }
         private set
     var fileClip by mutableStateOf<FileClip?>(null)
 
@@ -402,6 +426,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
         Builtin.IMAGES -> (w.path?.let { java.io.File(it).name + " - " } ?: "") + "Image Viewer"
         Builtin.NOTEPAD -> (if (noteDirty) "*" else "") + (noteName ?: "Untitled") + " - Notepad"
         Builtin.WEB -> (w.caption?.takeIf { it.isNotBlank() }?.let { "$it - " } ?: "") + "Web Explorer"
+        Builtin.WEB_TOOL -> when (w.arg) { "downloads" -> "Downloads"; "history" -> "History"; "favorites" -> "Favorites"; "addons" -> "Add-ons"; else -> "Web Explorer" }
         else -> w.kind.label
     }
 
@@ -993,8 +1018,11 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
             focused?.kind == Builtin.APPWIN && appDisplays[focused!!.id] != null ->
                 runCatching { ShizukuBridge.service?.key(appDisplays[focused!!.id]!!, android.view.KeyEvent.KEYCODE_BACK) }
             // Back in Web Explorer leaves full-screen video, then goes back a page.
-            focused?.kind == Builtin.WEB && webPages[focused!!.id]?.custom != null -> webPages[focused!!.id]!!.exitFullScreen()
-            focused?.kind == Builtin.WEB && webPages[focused!!.id]?.view?.canGoBack() == true -> webPages[focused!!.id]!!.view.goBack()
+            focused?.kind == Builtin.WEB && webPages[focused!!.id]?.tab?.fullscreen == true -> webPages[focused!!.id]!!.tab!!.session.exitFullScreen()
+            focused?.kind == Builtin.WEB && webPages[focused!!.id]?.popupSession != null -> webPages[focused!!.id]!!.closePopup()
+            focused?.kind == Builtin.WEB && webPages[focused!!.id]?.overview == true -> webPages[focused!!.id]!!.overview = false
+            focused?.kind == Builtin.WEB && webPages[focused!!.id]?.find != null -> webPages[focused!!.id]!!.endFind()
+            focused?.kind == Builtin.WEB && webPages[focused!!.id]?.tab?.canBack == true -> webPages[focused!!.id]!!.tab!!.session.goBack()
             focused != null -> close(focused!!)
         }
     }

@@ -137,6 +137,9 @@ object Glyphs {
         P("M8 14v13h16V14L16 7z", 0xFFF2E3C2, 0xFF7A5A2A, 1f),
         P("M14 20h4v7h-4z", 0xFF9C5A23),
         P("M20 7h3v5l-3-3z", 0xFF9C5A23))
+    val shield = vec("shield",
+        P("M16 3l10 4v8c0 7-4.5 11.5-10 14C10.5 26.5 6 22 6 15V7z", 0xFFB23A2E, 0xFF5A1A12, 1.4f),
+        P("M16 8v16M11 12h10", null, 0xFFFFE8E4, 2f, round = true))
     val navStar = vec("navstar",
         P("M16 3l3.9 8.3 9.1 1.1-6.7 6.2 1.8 9L16 23.2 7.9 27.6l1.8-9L3 12.4l9.1-1.1z", 0xFFF6C342, 0xFF9A6A00, 1.2f))
     /** Padlock for secure pages (the existing lock glyph is a tile-style icon). */
@@ -249,6 +252,7 @@ object Glyphs {
         Builtin.SHUTDOWN -> power
         Builtin.SWITCHER -> switcher
         Builtin.WEB -> web
+        Builtin.WEB_TOOL -> web
     }
 
     /** Icon for a file by extension. */

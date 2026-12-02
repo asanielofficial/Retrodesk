@@ -28,6 +28,12 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import java.io.File
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.defaultMinSize
@@ -90,6 +96,7 @@ fun WindowContent(s: LauncherState, w: Win) {
         Builtin.TASKMGR -> TaskManager(s, w)
         Builtin.SHUTDOWN -> ShutDown(s, w)
         Builtin.WEB -> WebExplorer(s, w)
+        Builtin.WEB_TOOL -> WebTool(s, w)
         Builtin.SWITCHER -> {}
     }
 }
@@ -209,21 +216,75 @@ private fun KV(key: String, value: String) {
 @Composable
 private fun RecycleBin(s: LauncherState) {
     val k = s.skin
-    if (s.bin.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { T("Empty", color = Pal.muted) }
-        return
+    val scope = rememberCoroutineScope()
+    val files by produceState<List<BinItem>>(emptyList(), s.fsTick) { value = withContext(Dispatchers.IO) { BinStore.list() } }
+    val picked = remember { mutableStateListOf<String>() }
+    val df = remember { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT) }
+    fun work(block: () -> String?) = scope.launch {
+        val err = withContext(Dispatchers.IO) { runCatching(block).getOrElse { "Something went wrong" } }
+        picked.clear(); s.filesChanged(); if (err != null) s.error("Recycle Bin", err)
     }
-    Pad {
-        Column(Modifier.fillMaxWidth().field(k).padding(4.dp)) {
-            s.bin.toList().forEach { key ->
-                Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    EntryIcon(s, key, 24.dp)
-                    T(s.label(key), Modifier.weight(1f), maxLines = 1)
-                    SkinButton(k, "Restore") { s.restoreFromBin(key) }
+    val chosen = files.filter { it.id in picked }
+    fun restoreSel() = work { chosen.mapNotNull { BinStore.restore(it) }.firstOrNull() }
+    fun deleteSel() = s.msgBox(DialogSpec(
+        "Confirm Delete", MsgIcon.WARNING, "Permanently delete ${chosen.size} item(s)? This can't be undone.",
+        listOf("Yes" to { work { chosen.forEach { BinStore.purge(it) }; null } }, "No" to {}),
+    ))
+    fun emptyAll() = s.msgBox(DialogSpec(
+        "Empty Recycle Bin", MsgIcon.WARNING, "Permanently delete everything in the Recycle Bin?",
+        listOf("Yes" to { s.emptyBin(); work { BinStore.empty(); null } }, "No" to {}),
+    ))
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
+            MenuBarItem(s, "File") {
+                listOf(
+                    MenuItem("Restore", enabled = chosen.isNotEmpty()) { restoreSel() },
+                    MenuItem("Delete", enabled = chosen.isNotEmpty()) { deleteSel() },
+                    MenuItem("-"),
+                    MenuItem("Empty Recycle Bin", enabled = files.isNotEmpty() || s.bin.isNotEmpty()) { emptyAll() },
+                )
+            }
+            MenuBarItem(s, "Size limit") {
+                listOf(0, 256, 1024, 4096).map { mb ->
+                    MenuItem(if (mb == 0) "No limit" else if (mb < 1024) "$mb MB" else "${mb / 1024} GB", checked = s.prefs.binCapMb == mb, radio = true) {
+                        s.prefs.binCapMb = mb; work { BinStore.enforceCap(mb * 1048576L); null }
+                    }
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { SkinButton(k, "Empty") { s.emptyBin() } }
+        Box(Modifier.fillMaxWidth().weight(1f).padding(4.dp).field(k)) {
+            if (files.isEmpty() && s.bin.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { T("Empty", color = Pal.muted) }
+            else androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize()) {
+                androidx.compose.foundation.lazy.items(s.bin.toList(), key = { "s:$it" }) { key ->
+                    Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        EntryIcon(s, key, 24.dp)
+                        T(s.label(key), Modifier.weight(1f), maxLines = 1)
+                        SkinButton(k, "Restore") { s.restoreFromBin(key) }
+                    }
+                }
+                androidx.compose.foundation.lazy.items(files, key = { it.id }) { i ->
+                    val on = i.id in picked
+                    Pressable(Modifier.fillMaxWidth(), onClick = { if (on) picked.remove(i.id) else picked.add(i.id) }) { p ->
+                        Row(
+                            Modifier.fillMaxWidth().then(if (on || p) Modifier.background(Pal.selection) else Modifier).padding(horizontal = 6.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Image(if (i.isDir) Glyphs.folder else Glyphs.forFile(i.name), null, Modifier.size(26.dp))
+                            Column(Modifier.weight(1f)) {
+                                T(i.name, color = if (on || p) Pal.selectionText else Pal.text, maxLines = 1, size = 14.sp)
+                                T(File(i.origin).parent.orEmpty() + "  ·  " + Files.size(i.size) + "  ·  " + df.format(java.util.Date(i.deleted)),
+                                    color = if (on || p) Pal.selectionMuted else Pal.muted, size = 11.sp, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            T(Files.size(BinStore.totalSize(files)), Modifier.weight(1f), size = 12.sp, color = Pal.muted, maxLines = 1)
+            if (chosen.isNotEmpty()) { SkinButton(k, "Restore") { restoreSel() }; SkinButton(k, "Delete") { deleteSel() } }
+            else SkinButton(k, "Empty") { emptyAll() }
+        }
     }
 }
 

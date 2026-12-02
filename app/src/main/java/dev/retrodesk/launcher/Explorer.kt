@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +35,40 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -154,6 +189,23 @@ object Files {
 
 private class Entry(val file: File, val dir: Boolean, val size: Long, val modified: Long)
 
+private val VIDEO_EXT = setOf("mp4", "mkv", "webm", "3gp", "avi", "mov", "m4v")
+private val DOC_EXT = setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md", "rtf", "odt", "ods", "csv", "epub")
+private val ZIP_EXT = setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz")
+private fun isVideo(f: File) = f.extension.lowercase() in VIDEO_EXT
+
+/** 1 pictures, 2 video, 3 audio, 4 documents, 5 archives, 0 anything else. */
+private fun kindOf(f: File): Int = when {
+    isImage(f) -> 1
+    isVideo(f) -> 2
+    isAudio(f) -> 3
+    f.extension.lowercase() in DOC_EXT -> 4
+    f.extension.lowercase() in ZIP_EXT -> 5
+    else -> 0
+}
+
+private val FILTERS = listOf("All files", "Pictures", "Video", "Music", "Documents", "Archives")
+
 /** Shortcut rows on the drive list. */
 private val PLACES = listOf(
     Environment.DIRECTORY_DOWNLOADS to "Downloads",
@@ -164,16 +216,143 @@ private val PLACES = listOf(
     Environment.DIRECTORY_MOVIES to "Movies",
 )
 
+private fun sdRoot(ctx: android.content.Context): String? =
+    ctx.getExternalFilesDirs(null).drop(1).firstOrNull { it != null }?.path?.substringBefore("/Android/")
+
+/** Quick Access: the usual folders that exist, then the ones the user pinned. */
+private fun quickItems(s: LauncherState): List<Pair<String, String>> {
+    val root = Environment.getExternalStorageDirectory()
+    val places = PLACES.map { (dir, label) -> label to File(root, dir).path }.filter { File(it.second).exists() }
+    return places + s.quickFolders.filter { File(it).isDirectory }.map { File(it).name to it }
+}
+
+/** Address-bar segments for [path]: label and the folder each one opens. */
+private fun crumbs(path: String?): List<Pair<String, String?>> {
+    val out = mutableListOf<Pair<String, String?>>("My Phone" to null)
+    if (path == null) return out
+    val root = Environment.getExternalStorageDirectory().path
+    val (label, base) = when {
+        path == root || path.startsWith("$root/") -> "C:" to root
+        path.startsWith("/storage/") -> "D:" to "/storage/" + path.removePrefix("/storage/").substringBefore('/')
+        else -> "/" to "/"
+    }
+    out.add(label to base)
+    var cur = base
+    path.removePrefix(base).split('/').filter { it.isNotEmpty() }.forEach { cur = if (cur == "/") "/$it" else "$cur/$it"; out.add(it to cur) }
+    return out
+}
+
+/** Reads a typed address: "C:\DCIM", "D:\", "/sdcard/Download" or blank for My Phone. Null means no such folder. */
+private fun resolveAddress(ctx: android.content.Context, text: String): Result<String?> {
+    val t = text.trim()
+    val root = Environment.getExternalStorageDirectory().path
+    if (t.isEmpty() || t.equals("My Phone", true)) return Result.success(null)
+    val f = when {
+        t.length >= 2 && t[1] == ':' && t[0].equals('c', true) -> File(root, t.drop(2).trim('\\', '/').replace('\\', '/'))
+        t.length >= 2 && t[1] == ':' && t[0].equals('d', true) -> File(sdRoot(ctx) ?: return Result.failure(Exception("No SD card")), t.drop(2).trim('\\', '/').replace('\\', '/'))
+        else -> File(t.replace('\\', '/'))
+    }
+    return if (f.isDirectory) Result.success(f.path) else Result.failure(Exception("Can't find \u201C$t\u201D"))
+}
+
+/** Thumbnails for pictures and video, kept in memory so scrolling back is instant. */
+private object Thumbs {
+    private val cache = android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(160)
+    private fun key(f: File, px: Int) = "${f.path}|${f.lastModified()}|$px"
+    fun peek(f: File, px: Int) = cache.get(key(f, px))
+
+    fun load(f: File, px: Int): androidx.compose.ui.graphics.ImageBitmap? {
+        cache.get(key(f, px))?.let { return it }
+        val bmp = runCatching { if (isVideo(f)) video(f, px) else image(f, px) }.getOrNull() ?: return null
+        val ib = bmp.asImageBitmap(); cache.put(key(f, px), ib); return ib
+    }
+
+    private fun image(f: File, px: Int): android.graphics.Bitmap? {
+        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(f.path, o)
+        if (o.outWidth <= 0) return null
+        var sample = 1
+        while (o.outWidth / (sample * 2) >= px && o.outHeight / (sample * 2) >= px) sample *= 2
+        val bmp = android.graphics.BitmapFactory.decodeFile(f.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+        val turn = when (runCatching { android.media.ExifInterface(f.path).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) }.getOrDefault(1)) {
+            6 -> 90f; 3 -> 180f; 8 -> 270f; else -> 0f
+        }
+        if (turn == 0f) return bmp
+        return android.graphics.Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, android.graphics.Matrix().apply { postRotate(turn) }, true)
+    }
+
+    private fun video(f: File, px: Int): android.graphics.Bitmap? {
+        val r = android.media.MediaMetadataRetriever()
+        return try {
+            r.setDataSource(f.path)
+            r.getFrameAtTime(0)?.let { b ->
+                val sc = px.toFloat() / minOf(b.width, b.height)
+                if (sc < 1f) android.graphics.Bitmap.createScaledBitmap(b, (b.width * sc).toInt().coerceAtLeast(1), (b.height * sc).toInt().coerceAtLeast(1), true) else b
+            }
+        } finally { runCatching { r.release() } }
+    }
+}
+
+/** A file's icon, or its thumbnail when it is a picture or video. */
+@Composable
+private fun FileIcon(e: Entry, size: Dp, alpha: Float = 1f) {
+    val px = with(LocalDensity.current) { size.roundToPx() }
+    val media = !e.dir && kindOf(e.file).let { it == 1 || it == 2 }
+    val thumb by produceState(if (media) Thumbs.peek(e.file, px) else null, e.file.path, e.modified, px) {
+        if (media && value == null) value = withContext(Dispatchers.IO) { Thumbs.load(e.file, px) }
+    }
+    val t = thumb
+    if (t != null) Image(t, null, Modifier.size(size), contentScale = ContentScale.Crop, alpha = alpha)
+    else Image(if (e.dir) Glyphs.folder else Glyphs.forFile(e.file.name), null, Modifier.size(size), alpha = alpha)
+}
+
+/** Tap, or hold then either let go (menu) or drag (move the files into another window or the Recycle Bin). */
+@Composable
+private fun Modifier.fileGestures(s: LauncherState, targets: () -> List<File>, onTap: () -> Unit, onMenu: (Float, Float) -> Unit): Modifier {
+    var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val tap by rememberUpdatedState(onTap)
+    val menu by rememberUpdatedState(onMenu)
+    val files by rememberUpdatedState(targets)
+    return this
+        .onGloballyPositioned { coords = it }
+        .pointerInput(Unit) { detectTapGestures(onTap = { tap() }) }
+        .pointerInput(Unit) {
+            var drag: FileDrag? = null
+            var dist = 0f
+            detectDragGesturesAfterLongPress(
+                onDragStart = { off ->
+                    val d = FileDrag(files(), coords?.localToRoot(off) ?: Offset.Zero)
+                    drag = d; dist = 0f; s.fileDrag = d
+                },
+                onDrag = { ch, amt ->
+                    ch.consume()
+                    drag?.let { it.pos += amt; dist += amt.getDistance(); if (dist > 28f) it.moved = true }
+                },
+                onDragEnd = {
+                    val d = drag; drag = null; s.fileDrag = null
+                    if (d != null) {
+                        if (d.moved) s.dropAt(d)
+                        else coords?.let { c -> val p = c.localToRoot(Offset(c.size.width * 0.4f, c.size.height / 2f)); menu(p.x, p.y) }
+                    }
+                },
+                onDragCancel = { drag = null; s.fileDrag = null },
+            )
+        }
+}
+
 @Composable
 fun Explorer(s: LauncherState, w: Win) {
     val k = s.skin
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
     var busy by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
+    var editing by remember { mutableStateOf(false) }
+    var addr by remember { mutableStateOf(TextFieldValue("")) }
 
-    /** Runs a file job off the main thread, shows its error (if any) in the status bar, then refreshes. */
     fun title() = w.path?.let { explorerName(it) } ?: "File Explorer"
+    /** Runs a file job off the main thread, shows its error (if any) in the status bar, then refreshes. */
     fun job(label: String, work: () -> String?) {
         busy = true; note = label
         scope.launch {
@@ -183,12 +362,20 @@ fun Explorer(s: LauncherState, w: Win) {
         }
     }
 
-    fun go(path: String?) { if (path != w.path) { w.history.add(w.path); w.path = path; w.selected.clear(); note = null } }
-    fun back() { if (w.history.isNotEmpty()) w.path = w.history.removeAt(w.history.lastIndex) }
+    fun go(path: String?) {
+        if (path != w.path) { w.history.add(w.path); w.forward.clear(); w.path = path; w.selected.clear(); note = null; w.query = null }
+        editing = false
+    }
+    fun back() { if (w.history.isNotEmpty()) { w.forward.add(w.path); w.path = w.history.removeAt(w.history.lastIndex); w.query = null } }
+    fun forward() { if (w.forward.isNotEmpty()) { w.history.add(w.path); w.path = w.forward.removeAt(w.forward.lastIndex); w.query = null } }
     fun up() {
         val p = w.path ?: return
         val root = Environment.getExternalStorageDirectory().path
         go(if (p == root || File(p).parentFile?.path == "/storage") null else File(p).parent)
+    }
+    fun commitAddress() {
+        resolveAddress(ctx, addr.text).fold({ go(it) }, { s.error("File Explorer", it.message ?: "Can't open that address") })
+        focus.clearFocus(); editing = false
     }
     fun openWith(f: File) {
         runCatching {
@@ -237,30 +424,53 @@ fun Explorer(s: LauncherState, w: Win) {
         if (clip.cut) s.fileClip = null
         job("Pasting…") { Files.paste(clip, dir).let { n -> if (n > 0) "$n item(s) couldn't be pasted" else null } }
     }
-
+    /** Delete moves to RetroDesk's bin (restorable); permanent delete asks first. */
+    fun deleteItems(targets: List<File>, toBin: Boolean) {
+        if (toBin) job("Moving to Recycle Bin…") {
+            val bad = targets.count { !BinStore.trash(it) }
+            BinStore.enforceCap(s.prefs.binCapMb * 1048576L)
+            if (bad > 0) "$bad item(s) couldn't be moved to the Recycle Bin" else null
+        } else s.msgBox(DialogSpec(
+            "Confirm Delete", MsgIcon.WARNING,
+            if (targets.size > 1) "Permanently delete these ${targets.size} items? This can't be undone."
+            else "Permanently delete \u201C${targets[0].name}\u201D? This can't be undone.",
+            listOf(
+                "Yes" to { job("Deleting…") { val bad = targets.count { !Files.delete(it) }; if (bad > 0) "$bad item(s) couldn't be deleted" else null } },
+                "No" to {},
+            ),
+        ))
+    }
     fun isText(f: File) = Files.mime(f).startsWith("text/") || f.extension.lowercase() in setOf("txt", "md", "log", "csv", "json", "xml", "ini", "cfg", "conf", "yml", "yaml", "kt", "java", "py", "js", "sh")
     fun editInNotepad(f: File) { s.noteOpen(android.net.Uri.fromFile(f))?.let { s.error("Notepad", it) } }
+    fun setSort(key: Int) { if (w.sort == key) w.sortDesc = !w.sortDesc else { w.sort = key; w.sortDesc = key == 1 || key == 2 } }
 
-    val entries by produceState<List<Entry>?>(null, w.path, w.hidden, w.sort, s.fsTick, s.filesAccess) {
+    val entries by produceState<List<Entry>?>(
+        null, w.path, w.hidden, w.sort, w.sortDesc, w.foldersFirst, w.filter, w.query, s.fsTick, s.filesAccess,
+    ) {
         val p = w.path
-        value = if (p == null) emptyList() else withContext(Dispatchers.IO) {
-            (File(p).listFiles() ?: emptyArray())
-                .filter { w.hidden || !it.name.startsWith(".") }
+        val q = w.query?.trim().orEmpty()
+        if (p == null) { value = emptyList(); return@produceState }
+        if (q.isNotEmpty()) kotlinx.coroutines.delay(250) // typing restarts this, so it only searches once you pause
+        value = withContext(Dispatchers.IO) {
+            val src: Sequence<File> =
+                if (q.isEmpty()) (File(p).listFiles() ?: emptyArray()).asSequence()
+                else File(p).walkTopDown().onEnter { w.hidden || !it.name.startsWith(".") }.drop(1).filter { it.name.contains(q, true) }.take(3000)
+            val c: Comparator<Entry> = when (w.sort) {
+                1 -> compareBy<Entry> { it.size }
+                2 -> compareBy<Entry> { it.modified }
+                3 -> compareBy<Entry> { it.file.extension.lowercase() }.thenBy { it.file.name.lowercase() }
+                else -> compareBy<Entry> { it.file.name.lowercase() }
+            }.let { if (w.sortDesc) it.reversed() else it }
+            src.filter { w.hidden || !it.name.startsWith(".") }
+                .filter { w.filter == 0 || (it.isDirectory && q.isEmpty()) || (it.isFile && kindOf(it) == w.filter) }
                 .map { Entry(it, it.isDirectory, if (it.isDirectory) 0 else it.length(), it.lastModified()) }
-                .sortedWith(
-                    compareBy<Entry> { !it.dir }.then(
-                        when (w.sort) {
-                            1 -> compareByDescending<Entry> { it.size }
-                            2 -> compareByDescending<Entry> { it.modified }
-                            else -> compareBy<Entry> { it.file.name.lowercase() }
-                        },
-                    ),
-                )
+                .toList()
+                .sortedWith(if (w.foldersFirst) compareBy<Entry> { !it.dir }.then(c) else c)
         }
     }
 
     /** Long-press menu. With several items ticked, Cut/Copy/Delete/Compress act on all of them. */
-    fun itemMenu(e: Entry, x: Float, y: Float): List<MenuItem> {
+    fun itemMenu(e: Entry): List<MenuItem> {
         val picked = e.file.path in w.selected
         val targets = if (picked && w.selected.size > 1) w.selected.map(::File) else listOf(e.file)
         val many = targets.size > 1
@@ -269,11 +479,13 @@ fun Explorer(s: LauncherState, w: Win) {
         return buildList {
             if (!many) {
                 add(MenuItem("Open", bold = true) { if (e.dir) go(e.file.path) else openFile(e.file) })
+                if (w.query != null) add(MenuItem("Open containing folder") { go(dir.path) })
                 if (!e.dir && isThemeFile(e.file)) add(MenuItem("Install theme") { installTheme(e.file) })
                 if (!e.dir && isBackupFile(e.file)) add(MenuItem("Restore settings from this") { restoreFrom(e.file) })
                 if (!e.dir && isText(e.file)) add(MenuItem("Edit in Notepad") { editInNotepad(e.file) })
                 if (!e.dir && (isImage(e.file) || isAudio(e.file))) add(MenuItem("Open with…") { openWith(e.file) })
                 if (!e.dir) add(MenuItem("Send to…") { share(e.file) })
+                if (e.dir) add(MenuItem(if (e.file.path in s.quickFolders) "Unpin from Quick Access" else "Pin to Quick Access") { s.toggleQuick(e.file.path) })
                 add(MenuItem(if (picked) "Unselect" else "Select") { if (picked) w.selected.remove(e.file.path) else w.selected.add(e.file.path) })
             } else add(MenuItem("${targets.size} items selected", enabled = false))
             add(MenuItem("-"))
@@ -292,21 +504,8 @@ fun Explorer(s: LauncherState, w: Win) {
             })
             add(MenuItem("-"))
             if (!many) add(MenuItem("Rename…") { s.open(Builtin.RENAME, arg = "p:" + e.file.path) })
-            add(MenuItem("Delete…") {
-                s.msgBox(DialogSpec(
-                    if (many) "Confirm Multiple File Delete" else if (e.dir) "Confirm Folder Delete" else "Confirm File Delete",
-                    MsgIcon.WARNING,
-                    when {
-                        many -> "Are you sure you want to permanently delete these ${targets.size} items?"
-                        e.dir -> "Are you sure you want to permanently delete the folder \u201C${e.file.name}\u201D and everything in it?"
-                        else -> "Are you sure you want to permanently delete \u201C${e.file.name}\u201D?"
-                    },
-                    listOf(
-                        "Yes" to { job("Deleting…") { val bad = targets.count { !Files.delete(it) }; if (bad > 0) "$bad item(s) couldn't be deleted" else null } },
-                        "No" to {},
-                    ),
-                ))
-            })
+            add(MenuItem("Delete") { deleteItems(targets, toBin = true) })
+            add(MenuItem("Delete permanently…") { deleteItems(targets, toBin = false) })
             if (!many) add(MenuItem("Properties") {
                 scope.launch {
                     val (bytes, files, dirs) = withContext(Dispatchers.IO) { Files.measure(e.file) }
@@ -337,6 +536,18 @@ fun Explorer(s: LauncherState, w: Win) {
         }
     }
 
+    /** One tap: tick in selection mode, else open. */
+    fun tapped(e: Entry) {
+        when {
+            w.selected.isNotEmpty() -> if (e.file.path in w.selected) w.selected.remove(e.file.path) else w.selected.add(e.file.path)
+            e.dir -> go(e.file.path)
+            else -> openFile(e.file)
+        }
+    }
+    fun dragTargets(e: Entry): List<File> = if (e.file.path in w.selected && w.selected.size > 1) w.selected.map(::File) else listOf(e.file)
+
+    DisposableEffect(w.id) { onDispose { s.dropTargets.remove("x:" + w.id) } }
+
     Column(Modifier.fillMaxSize()) {
         // Menu bar.
         Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
@@ -363,64 +574,177 @@ fun Explorer(s: LauncherState, w: Win) {
             }
             MenuBarItem(s, "View") {
                 listOf(
-                    MenuItem((if (w.sort == 0) "• " else "   ") + "Sort by name") { w.sort = 0 },
-                    MenuItem((if (w.sort == 1) "• " else "   ") + "Sort by size") { w.sort = 1 },
-                    MenuItem((if (w.sort == 2) "• " else "   ") + "Sort by date") { w.sort = 2 },
+                    MenuItem("Large icons", checked = w.view == 2, radio = true) { w.view = 2 },
+                    MenuItem("List", checked = w.view == 0, radio = true) { w.view = 0 },
+                    MenuItem("Details", checked = w.view == 1, radio = true) { w.view = 1 },
                     MenuItem("-"),
-                    MenuItem((if (w.hidden) "✓ " else "   ") + "Hidden files") { w.hidden = !w.hidden },
+                    MenuItem("Sort by", sub = listOf(
+                        MenuItem("Name", checked = w.sort == 0, radio = true) { setSort(0) },
+                        MenuItem("Size", checked = w.sort == 1, radio = true) { setSort(1) },
+                        MenuItem("Date", checked = w.sort == 2, radio = true) { setSort(2) },
+                        MenuItem("Type", checked = w.sort == 3, radio = true) { setSort(3) },
+                        MenuItem("-"),
+                        MenuItem("Descending", checked = w.sortDesc) { w.sortDesc = !w.sortDesc },
+                    )) {},
+                    MenuItem("Show only", sub = FILTERS.mapIndexed { i, n -> MenuItem(n, checked = w.filter == i, radio = true) { w.filter = i } }) {},
+                    MenuItem("Folders first", checked = w.foldersFirst) { w.foldersFirst = !w.foldersFirst },
+                    MenuItem("Hidden files", checked = w.hidden) { w.hidden = !w.hidden },
+                    MenuItem("-"),
                     MenuItem("Refresh") { s.filesChanged() },
                 )
             }
+            MenuBarItem(s, "Go") {
+                buildList {
+                    add(MenuItem("My Phone") { go(null) })
+                    quickItems(s).forEach { (label, path) -> add(MenuItem(label) { go(path) }) }
+                    val here = w.path
+                    if (here != null) {
+                        add(MenuItem("-"))
+                        add(MenuItem(if (here in s.quickFolders) "Unpin this folder" else "Pin this folder to Quick Access") { s.toggleQuick(here) })
+                    }
+                }
+            }
         }
-        // Toolbar: Back, Up, address bar.
+        // Toolbar: Back, Forward, Up, address bar, search.
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             ToolButton(s, Glyphs.back, "Back", enabled = w.history.isNotEmpty()) { back() }
+            ToolButton(s, Glyphs.navForward, "Forward", enabled = w.forward.isNotEmpty()) { forward() }
             ToolButton(s, Glyphs.upFolder, "Up", enabled = w.path != null) { up() }
-            Box(Modifier.weight(1f).height(32.dp).field(k).padding(horizontal = 6.dp), contentAlignment = Alignment.CenterStart) {
-                T(dosPath(w.path), size = 13.sp, maxLines = 1)
+            Box(Modifier.weight(1f).height(32.dp).field(k).padding(horizontal = 4.dp), contentAlignment = Alignment.CenterStart) {
+                if (editing) {
+                    val req = remember { FocusRequester() }
+                    LaunchedEffect(Unit) { req.requestFocus() }
+                    BasicTextField(
+                        addr, { addr = it }, Modifier.fillMaxWidth().focusRequester(req),
+                        singleLine = true,
+                        textStyle = TextStyle(fontSize = 13.sp, color = Pal.text),
+                        cursorBrush = SolidColor(Pal.text),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                        keyboardActions = KeyboardActions(onGo = { commitAddress() }),
+                    )
+                } else {
+                    // Breadcrumbs: tap a part to jump there, tap the empty end to type an address.
+                    val parts = crumbs(w.path)
+                    val scroll = rememberScrollState()
+                    LaunchedEffect(w.path) { scroll.scrollTo(scroll.maxValue) }
+                    Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.weight(1f, fill = false).horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically) {
+                            parts.forEachIndexed { i, (label, path) ->
+                                if (i > 0) T("\u203A", color = Pal.muted, size = 13.sp)
+                                Pressable(onClick = { go(path) }) { p ->
+                                    T(label, Modifier.padding(horizontal = 4.dp, vertical = 6.dp).then(if (p) Modifier.background(Pal.selection) else Modifier),
+                                        color = if (p) Pal.selectionText else Pal.text, size = 13.sp, maxLines = 1)
+                                }
+                            }
+                        }
+                        Box(Modifier.weight(1f).fillMaxHeight().pointerInput(Unit) {
+                            detectTapGestures { addr = TextFieldValue(dosPath(w.path), TextRange(dosPath(w.path).length)); editing = true }
+                        })
+                    }
+                }
             }
+            ToolButton(s, Glyphs.search, "Search", enabled = w.path != null) { w.query = if (w.query == null) "" else null }
+        }
+        if (w.query != null) Row(
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp).height(30.dp).field(k).padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Image(Glyphs.search, null, Modifier.size(18.dp))
+            val req = remember { FocusRequester() }
+            LaunchedEffect(Unit) { req.requestFocus() }
+            BasicTextField(
+                w.query ?: "", { w.query = it }, Modifier.weight(1f).focusRequester(req),
+                singleLine = true,
+                textStyle = TextStyle(fontSize = 14.sp, color = Pal.text), cursorBrush = SolidColor(Pal.text),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+            )
+            Pressable(onClick = { w.query = null }) { Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) { T("\u2715", size = 12.sp) } }
         }
 
         if (w.selected.isNotEmpty()) Row(
             Modifier.fillMaxWidth().background(Pal.selection).padding(horizontal = 8.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            T("${w.selected.size} selected · long-press for actions", Modifier.weight(1f), color = Pal.selectionText, size = 13.sp, maxLines = 1)
-            Pressable(onClick = { w.selected.clear() }) { Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) { T("✕", color = Pal.selectionText) } }
+            T("${w.selected.size} selected · hold for actions", Modifier.weight(1f), color = Pal.selectionText, size = 13.sp, maxLines = 1)
+            Pressable(onClick = { w.selected.clear() }) { Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) { T("\u2715", color = Pal.selectionText) } }
         }
-        Box(Modifier.fillMaxWidth().weight(1f).padding(4.dp).field(k)) {
-            when {
-                !s.filesAccess -> Column(
-                    Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Image(Glyphs.lock, null, Modifier.size(40.dp))
-                    T("File Explorer needs permission to see your files.", align = androidx.compose.ui.text.style.TextAlign.Center)
-                    SkinButton(k, "Allow access") { s.requestFilesAccess() }
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            val wide = maxWidth >= 520.dp
+            Row(Modifier.fillMaxSize()) {
+                if (wide) Box(Modifier.width(150.dp).fillMaxHeight().padding(start = 4.dp, top = 4.dp, bottom = 4.dp).field(k)) {
+                    QuickPanel(s, w.path) { go(it) }
                 }
-                w.path == null -> DriveList(s) { go(it) }
-                else -> {
-                    val list = entries
-                    if (list == null) T("Loading…", Modifier.padding(10.dp), color = Pal.muted)
-                    else if (list.isEmpty()) T("This folder is empty.", Modifier.padding(10.dp), color = Pal.muted)
-                    else LazyColumn(Modifier.fillMaxSize()) {
-                        items(list, key = { it.file.path }) { e ->
-                            val picked = e.file.path in w.selected
-                            FileRow(
-                                s, e, picked,
-                                onOpen = {
-                                    when {
-                                        // In selection mode a tap ticks or unticks.
-                                        w.selected.isNotEmpty() -> if (picked) w.selected.remove(e.file.path) else w.selected.add(e.file.path)
-                                        e.dir -> go(e.file.path)
-                                        else -> openFile(e.file)
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().padding(4.dp).field(k).onGloballyPositioned {
+                        s.dropTargets["x:" + w.id] = DropTarget(it.boundsInRoot(), w.z) { fs ->
+                            val dir = w.path?.let(::File)
+                            if (dir != null) job("Moving…") { Files.paste(FileClip(fs, cut = true), dir).let { n -> if (n > 0) "$n item(s) couldn't be moved" else null } }
+                        }
+                    },
+                ) {
+                    when {
+                        !s.filesAccess -> Column(
+                            Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Image(Glyphs.lock, null, Modifier.size(40.dp))
+                            T("File Explorer needs permission to see your files.", align = androidx.compose.ui.text.style.TextAlign.Center)
+                            SkinButton(k, "Allow access") { s.requestFilesAccess() }
+                        }
+                        w.path == null -> DriveList(s, wide) { go(it) }
+                        else -> {
+                            val list = entries
+                            val searching = !w.query.isNullOrBlank()
+                            if (list == null) T("Loading…", Modifier.padding(10.dp), color = Pal.muted)
+                            else if (list.isEmpty()) T(if (searching) "Nothing found." else "This folder is empty.", Modifier.padding(10.dp), color = Pal.muted)
+                            else when (w.view) {
+                                2 -> LazyVerticalGrid(GridCells.Adaptive(88.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(2.dp)) {
+                                    items(list, key = { it.file.path }) { e ->
+                                        val picked = e.file.path in w.selected
+                                        val cut = s.fileClip?.let { c -> c.cut && e.file in c.files } == true
+                                        Column(
+                                            Modifier.fillMaxWidth().padding(2.dp).then(if (picked) Modifier.background(Pal.selection) else Modifier)
+                                                .fileGestures(s, { dragTargets(e) }, { tapped(e) }, { x, y -> s.menu = MenuSpec(x, y, itemMenu(e)) })
+                                                .padding(4.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            FileIcon(e, 64.dp, if (cut) 0.45f else 1f)
+                                            T(e.file.name, color = if (picked) Pal.selectionText else Pal.text, size = 11.sp, maxLines = 2,
+                                                align = androidx.compose.ui.text.style.TextAlign.Center)
+                                        }
                                     }
-                                },
-                                menu = { x, y -> s.menu = MenuSpec(x, y, itemMenu(e, x, y)) },
-                            )
+                                }
+                                else -> Column(Modifier.fillMaxSize()) {
+                                    val roomy = maxWidth >= 420.dp
+                                    if (w.view == 1) Row(
+                                        Modifier.fillMaxWidth().background(Pal.face).padding(horizontal = 8.dp, vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        fun head(label: String, key: Int, mod: Modifier) = @Composable {
+                                            Pressable(mod, onClick = { setSort(key) }) {
+                                                T(label + if (w.sort == key) (if (w.sortDesc) " \u25BE" else " \u25B4") else "", size = 12.sp, bold = w.sort == key, maxLines = 1, color = Pal.text)
+                                            }
+                                        }
+                                        Spacer(Modifier.width(32.dp))
+                                        head("Name", 0, Modifier.weight(1f))()
+                                        if (roomy) head("Type", 3, Modifier.width(52.dp))()
+                                        head("Size", 1, Modifier.width(66.dp))()
+                                        head("Modified", 2, Modifier.width(88.dp))()
+                                    }
+                                    LazyColumn(Modifier.fillMaxSize()) {
+                                        items(list, key = { it.file.path }) { e ->
+                                            val picked = e.file.path in w.selected
+                                            FileRow(
+                                                s, e, picked, details = w.view == 1, roomy = roomy, showPlace = searching,
+                                                Modifier.fileGestures(s, { dragTargets(e) }, { tapped(e) }, { x, y -> s.menu = MenuSpec(x, y, itemMenu(e)) }),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -433,7 +757,9 @@ fun Explorer(s: LauncherState, w: Win) {
             w.path == null -> ""
             else -> entries?.let { l ->
                 val bytes = l.sumOf { it.size }
-                "${l.size} object(s)" + if (bytes > 0) "  ·  ${Files.size(bytes)}" else ""
+                val free = runCatching { File(w.path!!).freeSpace }.getOrDefault(0L)
+                "${l.size} object(s)" + (if (bytes > 0) "  ·  ${Files.size(bytes)}" else "") + (if (free > 0) "  ·  ${Files.size(free)} free" else "") +
+                    (if (w.filter != 0) "  ·  ${FILTERS[w.filter]}" else "")
             } ?: ""
         }
         T(status, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp), size = 12.sp, color = Pal.muted, maxLines = 1)
@@ -454,66 +780,90 @@ private fun dosPath(path: String?): String {
     }
 }
 
+/** Used-space bar under a drive. */
 @Composable
-private fun DriveList(s: LauncherState, go: (String) -> Unit) {
+private fun UsageBar(used: Float) {
+    Box(Modifier.fillMaxWidth().height(6.dp).background(Pal.shadow.copy(alpha = 0.35f))) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(used.coerceIn(0f, 1f)).background(if (used > 0.9f) Color(0xFFCC2222) else Pal.selection))
+    }
+}
+
+@Composable
+private fun DriveList(s: LauncherState, wide: Boolean, go: (String) -> Unit) {
     val ctx = LocalContext.current
     val root = Environment.getExternalStorageDirectory()
-    val sd = remember { ctx.getExternalFilesDirs(null).drop(1).firstOrNull { it != null }?.path?.substringBefore("/Android/") }
-    Column(Modifier.fillMaxSize().padding(4.dp)) {
-        PlainRow(s, Glyphs.drive, "Internal storage (C:)", Files.size(root.freeSpace) + " free") { go(root.path) }
-        if (sd != null) PlainRow(s, Glyphs.sd, "SD card (D:)", Files.size(File(sd).freeSpace) + " free") { go(sd) }
-        Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(Pal.divider))
-        PLACES.forEach { (dir, label) ->
-            val f = File(root, dir)
-            if (f.exists()) PlainRow(s, Glyphs.folder, label, null) { go(f.path) }
+    val sd = remember { sdRoot(ctx) }
+    fun frac(f: File) = f.totalSpace.takeIf { it > 0 }?.let { 1f - f.freeSpace.toFloat() / it } ?: 0f
+    Column(Modifier.fillMaxSize().padding(4.dp).verticalScroll(rememberScrollState())) {
+        PlainRow(s, Glyphs.drive, "Internal storage (C:)", Files.size(root.freeSpace) + " free of " + Files.size(root.totalSpace), frac(root)) { go(root.path) }
+        if (sd != null) PlainRow(s, Glyphs.sd, "SD card (D:)", Files.size(File(sd).freeSpace) + " free of " + Files.size(File(sd).totalSpace), frac(File(sd))) { go(sd) }
+        if (!wide) {
+            Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(Pal.divider))
+            quickItems(s).forEach { (label, path) -> PlainRow(s, Glyphs.folder, label, null, null) { go(path) } }
+        }
+    }
+}
+
+/** Quick Access side panel, shown when the window is wide enough. */
+@Composable
+private fun QuickPanel(s: LauncherState, current: String?, go: (String?) -> Unit) {
+    Column(Modifier.fillMaxSize().padding(2.dp).verticalScroll(rememberScrollState())) {
+        listOf<Pair<String, String?>>("My Phone" to null).plus(quickItems(s)).forEach { (label, path) ->
+            val on = path == current
+            Pressable(Modifier.fillMaxWidth(), onClick = { go(path) }) { p ->
+                Row(
+                    Modifier.fillMaxWidth().then(if (p || on) Modifier.background(Pal.selection) else Modifier).height(34.dp).padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Image(if (path == null) Glyphs.myPhone else Glyphs.folder, null, Modifier.size(20.dp))
+                    T(label, Modifier.weight(1f), color = if (p || on) Pal.selectionText else Pal.text, size = 13.sp, maxLines = 1)
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun PlainRow(s: LauncherState, icon: ImageVector, name: String, detail: String?, onClick: () -> Unit) {
+private fun PlainRow(s: LauncherState, icon: ImageVector, name: String, detail: String?, used: Float?, onClick: () -> Unit) {
     Pressable(Modifier.fillMaxWidth(), onClick = onClick) { p ->
         Row(
-            Modifier.fillMaxWidth().then(if (p) Modifier.background(Pal.selection) else Modifier).height(46.dp).padding(horizontal = 8.dp),
+            Modifier.fillMaxWidth().then(if (p) Modifier.background(Pal.selection) else Modifier).heightIn(min = 46.dp).padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Image(icon, null, Modifier.size(30.dp))
-            T(name, Modifier.weight(1f), color = if (p) Pal.selectionText else Pal.text, maxLines = 1)
-            detail?.let { T(it, color = if (p) Pal.selectionText else Pal.muted, size = 12.sp, maxLines = 1) }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                T(name, color = if (p) Pal.selectionText else Pal.text, maxLines = 1)
+                if (used != null) UsageBar(used)
+                detail?.let { T(it, color = if (p) Pal.selectionMuted else Pal.muted, size = 11.sp, maxLines = 1) }
+            }
         }
     }
 }
 
 @Composable
-private fun FileRow(s: LauncherState, e: Entry, picked: Boolean, onOpen: () -> Unit, menu: (Float, Float) -> Unit) {
-    var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    val k = s.skin
+private fun FileRow(s: LauncherState, e: Entry, picked: Boolean, details: Boolean, roomy: Boolean, showPlace: Boolean, gestures: Modifier) {
     val cut = s.fileClip?.let { c -> c.cut && e.file in c.files } == true
-    Pressable(
-        Modifier.fillMaxWidth().onGloballyPositioned { coords = it },
-        onLongClick = {
-            val c = coords
-            val p = c?.localToRoot(Offset(c.size.width * 0.4f, c.size.height / 2f)) ?: Offset(100f, 100f)
-            menu(p.x, p.y)
-        },
-        onClick = onOpen,
-    ) { p ->
-        Row(
-            Modifier.fillMaxWidth().then(if (p || picked) Modifier.background(Pal.selection) else Modifier).height(44.dp).padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Image(
-                if (e.dir) Glyphs.folder else Glyphs.forFile(e.file.name), null,
-                Modifier.size(26.dp), alpha = if (cut) 0.45f else 1f,
+    val fg = if (picked) Pal.selectionText else Pal.text
+    val dim = if (picked) Pal.selectionMuted else Pal.muted
+    val df = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
+    val dd = remember { DateFormat.getDateInstance(DateFormat.SHORT) }
+    Row(
+        Modifier.fillMaxWidth().then(if (picked) Modifier.background(Pal.selection) else Modifier).then(gestures)
+            .height(if (details) 36.dp else 44.dp).padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FileIcon(e, if (details) 24.dp else 30.dp, if (cut) 0.45f else 1f)
+        if (details) {
+            T(e.file.name, Modifier.weight(1f), color = fg, maxLines = 1, size = 13.sp)
+            if (roomy) T(if (e.dir) "Folder" else e.file.extension.uppercase(), Modifier.width(52.dp), color = dim, size = 11.sp, maxLines = 1)
+            T(if (e.dir) "" else Files.size(e.size), Modifier.width(66.dp), color = dim, size = 11.sp, maxLines = 1)
+            T(dd.format(Date(e.modified)), Modifier.width(88.dp), color = dim, size = 11.sp, maxLines = 1)
+        } else Column(Modifier.weight(1f)) {
+            T(e.file.name, color = fg, maxLines = 1, size = 14.sp)
+            T(
+                if (showPlace) dosPath(e.file.parent) else (if (e.dir) "File folder" else Files.size(e.size)) + "  ·  " + df.format(Date(e.modified)),
+                color = dim, size = 11.sp, maxLines = 1,
             )
-            Column(Modifier.weight(1f)) {
-                T(e.file.name, color = if (p || picked) Pal.selectionText else Pal.text, maxLines = 1, size = 14.sp)
-                T(
-                    (if (e.dir) "File folder" else Files.size(e.size)) + "  ·  " +
-                        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(e.modified)),
-                    color = if (p || picked) Pal.selectionMuted else Pal.muted, size = 11.sp, maxLines = 1,
-                )
-            }
         }
     }
 }
@@ -522,9 +872,9 @@ private fun FileRow(s: LauncherState, e: Entry, picked: Boolean, onOpen: () -> U
 private fun ToolButton(s: LauncherState, icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
     Pressable(enabled = enabled, onClick = onClick) { p ->
         Box(
-            Modifier.size(36.dp, 32.dp).then(if (p) Modifier.skinButton(s.skin, true) else Modifier),
+            Modifier.size(34.dp, 32.dp).then(if (p) Modifier.skinButton(s.skin, true) else Modifier),
             contentAlignment = Alignment.Center,
-        ) { Image(icon, label, Modifier.size(24.dp), alpha = if (enabled) 1f else 0.35f) }
+        ) { Image(icon, label, Modifier.size(22.dp), alpha = if (enabled) 1f else 0.35f) }
     }
 }
 
