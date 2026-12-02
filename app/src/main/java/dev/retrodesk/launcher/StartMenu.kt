@@ -45,7 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.toArgb
 
-private val RIGHT = listOf(Builtin.MY_PHONE, Builtin.DISPLAY, Builtin.NOTIFY, Builtin.SEARCH, Builtin.BIN).map { it.key }
+internal val RIGHT = listOf(Builtin.MY_PHONE, Builtin.DISPLAY, Builtin.NOTIFY, Builtin.SEARCH, Builtin.BIN).map { it.key }
 
 @Composable
 fun StartMenu(s: LauncherState, maxHeight: Dp) {
@@ -61,36 +61,36 @@ fun StartMenu(s: LauncherState, maxHeight: Dp) {
     }
     Row(outer.heightIn(max = maxHeight)) {
         Column(if (k == SkinKind.CLASSIC) Modifier.classicBanner() else Modifier) {
-            if (k != SkinKind.CLASSIC) UserHeader(k)
+            if (k != SkinKind.CLASSIC && s.startHeader) UserHeader(k)
             Box(Modifier.weight(1f, fill = false)) {
                 if (s.rdPrograms) RetroPrograms(s)
                 else if (s.allPrograms) AllPrograms(s)
                 else if (k == SkinKind.CLASSIC) {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
-                        MenuRow(s, null, "RetroDesk Programs", arrow = true, iconOverride = { Image(Glyphs.folder, null, Modifier.size(28.dp)) }) { s.rdPrograms = true }
+                        if (s.startRetro) MenuRow(s, null, "RetroDesk Programs", arrow = true, iconOverride = { Image(Glyphs.folder, null, Modifier.size(28.dp)) }) { s.rdPrograms = true }
                         MenuRow(s, null, "Programs", arrow = true, iconOverride = { Image(Glyphs.folder, null, Modifier.size(28.dp)) }) { s.allPrograms = true }
-                        RIGHT.forEach { MenuRow(s, it) }
+                        RIGHT.filter { it !in s.startHidden }.forEach { MenuRow(s, it) }
                     }
                 } else {
                     Row(Modifier.height(IntrinsicSize.Min)) {
                         val leftBg = if (k == SkinKind.LUNA) Modifier.background(Pal.window).padding(vertical = 6.dp)
                         else Modifier.background(Pal.window, RoundedCornerShape(4.dp)).border(1.dp, Pal.outline, RoundedCornerShape(4.dp)).padding(4.dp)
                         Column(leftBg.weight(1.15f).fillMaxHeight()) {
-                            pinned.take(6).forEach { MenuRow(s, it, bold = true) }
-                            val freq = s.frequent(5).filter { it !in pinned }
+                            pinned.take(s.startPinned).forEach { MenuRow(s, it, bold = true) }
+                            val freq = s.frequent(s.startFrequent).filter { it !in pinned }
                             if (freq.isNotEmpty()) {
                                 Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).height(1.dp).background(Pal.groupLine))
                                 freq.forEach { MenuRow(s, it) }
                             }
                             Spacer(Modifier.weight(1f))
                             Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).height(1.dp).background(Pal.groupLine))
-                            MenuRow(s, null, "RetroDesk Programs", arrow = true, center = k == SkinKind.LUNA) { s.rdPrograms = true }
+                            if (s.startRetro) MenuRow(s, null, "RetroDesk Programs", arrow = true, center = k == SkinKind.LUNA) { s.rdPrograms = true }
                             MenuRow(s, null, "All Programs", arrow = true, center = k == SkinKind.LUNA) { s.allPrograms = true }
                         }
                         val rightBg = if (k == SkinKind.LUNA) Modifier.background(Pal.startSide).drawBehind {
                             drawRect(Pal.border, Offset.Zero, Size(1.dp.toPx(), size.height))
                         }.padding(vertical = 6.dp) else Modifier.padding(start = 6.dp)
-                        Column(rightBg.weight(1f).fillMaxHeight()) { RIGHT.forEach { MenuRow(s, it, light = k == SkinKind.AERO) } }
+                        Column(rightBg.weight(1f).fillMaxHeight()) { RIGHT.filter { it !in s.startHidden }.forEach { MenuRow(s, it, light = k == SkinKind.AERO) } }
                     }
                 }
             }
@@ -169,14 +169,14 @@ private fun Footer(s: LauncherState) {
     }
     if (k == SkinKind.CLASSIC) {
         Column(m) {
-            MenuRow(s, null, "Run…", iconOverride = { Image(Glyphs.run, null, Modifier.size(28.dp)) }) { s.startOpen = false; s.open(Builtin.RUN) }
-            MenuRow(s, null, "Stand By", iconOverride = { Image(Glyphs.lock, null, Modifier.size(28.dp)) }) { s.startOpen = false; s.standby = true }
+            if (s.startRun) MenuRow(s, null, "Run…", iconOverride = { Image(Glyphs.run, null, Modifier.size(28.dp)) }) { s.startOpen = false; s.open(Builtin.RUN) }
+            if (s.startStandby) MenuRow(s, null, "Stand By", iconOverride = { Image(Glyphs.lock, null, Modifier.size(28.dp)) }) { s.startOpen = false; s.standby = true }
             MenuRow(s, null, "Shut Down…", iconOverride = { Image(Glyphs.power, null, Modifier.size(28.dp)) }) { s.open(Builtin.SHUTDOWN) }
         }
     } else {
         Row(m, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-            FootButton(k, Glyphs.run, "Run") { s.startOpen = false; s.open(Builtin.RUN) }
-            FootButton(k, Glyphs.lock, "Stand By") { s.startOpen = false; s.standby = true }
+            if (s.startRun) FootButton(k, Glyphs.run, "Run") { s.startOpen = false; s.open(Builtin.RUN) }
+            if (s.startStandby) FootButton(k, Glyphs.lock, "Stand By") { s.startOpen = false; s.standby = true }
             FootButton(k, Glyphs.power, "Shut Down", red = true) { s.open(Builtin.SHUTDOWN) }
         }
     }

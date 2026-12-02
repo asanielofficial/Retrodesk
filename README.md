@@ -35,3 +35,9 @@ To build from a terminal instead, run `gradle wrapper` once to create `gradlew`,
 - Task Manager: new Processes tab (PID, memory, owner; sort by memory/name/PID; apps only or all; End force-stops an app under Shizuku, otherwise a background kill). Performance adds per-core load (Shizuku), storage and battery. Applications tab gets "New task…" and End uses force-stop under Shizuku.
 - File Explorer: Duplicate, Copy path, Command Prompt here, Invert selection, Open in new window, selected size in the status bar. Hardware keys inside Explorer: Ctrl+A/C/X/V/D, Delete, F2, F5, Alt+Left/Right/Up, Ctrl+Shift+N (ignored while typing in the address or search box).
 - Control Panel → Apps: Android apps (filter All/Installed/System; Uninstall, ⋯ menu with Open, App info, Properties, Force stop, desktop/Start/Quick Launch) and, separately, RetroDesk programs (choose Desktop/Start/Quick Launch for each). System apps can be disabled only under Shizuku.
+
+## v1.4 notes
+- Desktop icons: hold (Control Panel → Behavior: Short/Normal/Long) before an icon lifts and can be dragged; a quick swipe does nothing. Let go without moving and the icon's menu opens. Hovering over another icon (default 0.9 s) arms grouping, filing into a folder or deleting on the Recycle Bin; the target highlights and buzzes. Dropping before it arms just lands in the nearest free cell.
+- Date and Time: tappable days, year/month jumps, Today, week-start Monday option, events from the phone's calendar (asks for Calendar permission) as dots plus a day agenda, New event / Open event / Open Calendar.
+- Control Panel → Apps: ⋯ menu on each RetroDesk program (Open, Properties, Force stop closes all its windows).
+- Control Panel → Start menu: open to All Programs, pinned/most-used counts, hide right-side items, show or hide RetroDesk Programs, user banner, Run, Stand By; All Programs ordering; reset.

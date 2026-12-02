@@ -463,7 +463,7 @@ private fun DisplayProps(s: LauncherState, w: Win) {
     val ctx = LocalContext.current
     val pend = remember(w.id) { PendingTheme() }
     Pad {
-        Tabs(k, listOf("Theme", "Desktop", "Behavior", "Apps", "Keyboard", "System"), w.tab) { w.tab = it }
+        Tabs(k, listOf("Theme", "Desktop", "Behavior", "Apps", "Start menu", "Keyboard", "System"), w.tab) { w.tab = it }
         Column(Modifier.fillMaxWidth().panel(k).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             when (w.tab) {
                 0 -> ThemesTab(s, pend)
@@ -507,6 +507,16 @@ private fun DisplayProps(s: LauncherState, w: Win) {
                         Choice(k, "One tap", !s.tapDouble, radio = true) { s.tapDouble = false; s.saveSettings() }
                         Choice(k, "Double tap", s.tapDouble, radio = true) { s.tapDouble = true; s.saveSettings() }
                     }
+                    Group(k, "Hold an icon before it moves") {
+                        listOf("Short" to 300, "Normal" to 500, "Long" to 800).forEach { (n, ms) ->
+                            Choice(k, n, s.iconHoldMs == ms, radio = true) { s.iconHoldMs = ms; s.saveSettings() }
+                        }
+                    }
+                    Group(k, "Hover over an icon before it groups") {
+                        listOf("At once" to 0, "Normal" to 900, "Long" to 1500).forEach { (n, ms) ->
+                            Choice(k, n, s.groupHoldMs == ms, radio = true) { s.groupHoldMs = ms; s.saveSettings() }
+                        }
+                    }
                     Group(k, "Taskbar") {
                         Choice(k, "Tray and clock in the top bar", s.topBar, radio = false) { s.topBar = !s.topBar; s.saveSettings() }
                         Choice(k, "Show seconds", s.seconds, radio = false) { s.seconds = !s.seconds; s.saveSettings() }
@@ -517,7 +527,8 @@ private fun DisplayProps(s: LauncherState, w: Win) {
                     }
                 }
                 3 -> AppsTab(s)
-                4 -> KeyboardTab(s)
+                4 -> StartTab(s)
+                5 -> KeyboardTab(s)
                 else -> SystemTab(s, ctx)
             }
         }
@@ -727,44 +738,6 @@ private fun AccessRow(s: LauncherState, label: String, granted: Boolean, onAllow
 }
 
 // ---------- Date and Time ----------
-@Composable
-private fun DateTime(s: LauncherState, w: Win) {
-    val k = s.skin
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000 - now % 1000) } }
-    val today = Calendar.getInstance()
-    val cal = Calendar.getInstance().apply { set(Calendar.DAY_OF_MONTH, 1); add(Calendar.MONTH, w.month) }
-    val title = java.text.SimpleDateFormat("LLLL yyyy", java.util.Locale.getDefault()).format(cal.time)
-    val first = cal.get(Calendar.DAY_OF_WEEK) - 1
-    val days = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
-    val isThisMonth = w.month == 0
-    Pad {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            SmallButton(k, "◀") { w.month-- }
-            T(title, Modifier.weight(1f), bold = true, align = TextAlign.Center)
-            SmallButton(k, "▶") { w.month++ }
-        }
-        Column(Modifier.fillMaxWidth().field(k).padding(6.dp)) {
-            val cells = listOf("S", "M", "T", "W", "T", "F", "S") + List(first) { "" } + (1..days).map { it.toString() }
-            cells.chunked(7).forEachIndexed { ri, row ->
-                Row(Modifier.fillMaxWidth()) {
-                    row.forEach { c ->
-                        val on = isThisMonth && ri > 0 && c == today.get(Calendar.DAY_OF_MONTH).toString()
-                        Box(Modifier.weight(1f).height(34.dp).then(if (on) Modifier.background(Pal.selection) else Modifier), contentAlignment = Alignment.Center) {
-                            T(c, color = if (on) Pal.selectionText else if (ri == 0) Pal.muted else Pal.text, bold = ri == 0)
-                        }
-                    }
-                    repeat(7 - row.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
-        }
-        T(
-            DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date(now)),
-            Modifier.fillMaxWidth().padding(top = 8.dp), size = 30.sp, align = TextAlign.Center,
-        )
-    }
-}
-
 // ---------- Notifications ----------
 @Composable
 private fun Notifications(s: LauncherState, w: Win) {

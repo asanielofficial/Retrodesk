@@ -85,6 +85,7 @@ class MainActivity : ComponentActivity() {
         state.filesChanged()
         state.freeformOk = Freeform.supported(this)
         state.usageOk = hasUsageAccess(this)
+        state.calOk = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
         ShizukuBridge.refresh()
         state.refreshAndroidWins()
     }
@@ -104,6 +105,7 @@ class MainActivity : ComponentActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         state.filesAccess = hasFilesAccess()
+        state.calOk = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
     }
 
     /** Home pressed while the launcher is already showing. */

@@ -151,6 +151,44 @@ class Prefs(ctx: Context) {
         get() = p.getBoolean("iconLarge", true)
         set(v) = p.edit { putBoolean("iconLarge", v) }
 
+    /** Milliseconds to hold an icon before it can be moved, and to hover over another before it groups or deletes. */
+    var iconHoldMs: Int
+        get() = p.getInt("iconHoldMs", 500)
+        set(v) = p.edit { putInt("iconHoldMs", v) }
+    var groupHoldMs: Int
+        get() = p.getInt("groupHoldMs", 900)
+        set(v) = p.edit { putInt("groupHoldMs", v) }
+    var weekMon: Boolean
+        get() = p.getBoolean("weekMon", false)
+        set(v) = p.edit { putBoolean("weekMon", v) }
+    // Start menu customization.
+    var startPinned: Int
+        get() = p.getInt("startPinned", 6)
+        set(v) = p.edit { putInt("startPinned", v) }
+    var startFrequent: Int
+        get() = p.getInt("startFrequent", 5)
+        set(v) = p.edit { putInt("startFrequent", v) }
+    var startHidden: String
+        get() = p.getString("startHidden", "") ?: ""
+        set(v) = p.edit { putString("startHidden", v) }
+    var startRun: Boolean
+        get() = p.getBoolean("startRun", true)
+        set(v) = p.edit { putBoolean("startRun", v) }
+    var startStandby: Boolean
+        get() = p.getBoolean("startStandby", true)
+        set(v) = p.edit { putBoolean("startStandby", v) }
+    var startRetro: Boolean
+        get() = p.getBoolean("startRetro", true)
+        set(v) = p.edit { putBoolean("startRetro", v) }
+    var startHeader: Boolean
+        get() = p.getBoolean("startHeader", true)
+        set(v) = p.edit { putBoolean("startHeader", v) }
+    var startDirectAll: Boolean
+        get() = p.getBoolean("startDirectAll", false)
+        set(v) = p.edit { putBoolean("startDirectAll", v) }
+    var startByUse: Boolean
+        get() = p.getBoolean("startByUse", false)
+        set(v) = p.edit { putBoolean("startByUse", v) }
     var tapDouble: Boolean
         get() = p.getBoolean("tapDouble", false)
         set(v) = p.edit { putBoolean("tapDouble", v) }

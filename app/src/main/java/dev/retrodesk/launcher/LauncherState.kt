@@ -26,7 +26,7 @@ enum class Builtin(val id: String, val label: String, val w: Float, val h: Float
     NOTEPAD("notes", "Notepad", 340f, 400f),
     CALC("calc", "Calculator", 270f, 380f),
     DISPLAY("display", "Control Panel", 356f, 520f),
-    CALENDAR("calendar", "Date and Time", 320f, 420f),
+    CALENDAR("calendar", "Date and Time", 340f, 540f),
     NOTIFY("notify", "Notifications", 350f, 440f),
     SEARCH("search", "Search", 330f, 440f),
     EXPLORER("explorer", "File Explorer", 360f, 500f),
@@ -83,6 +83,8 @@ class Win(val kind: Builtin, x: Float, y: Float, val arg: String? = null, val in
     /** Explorer: a keyboard command waiting for the window to run, and whether a text box inside it has the keys. */
     var keyCmd by mutableStateOf<String?>(null)
     var typing by mutableStateOf(false)
+    /** Date and Time: the day picked in the calendar, as yyyymmdd (null = today). */
+    var selDay by mutableStateOf<Int?>(null)
     var x by mutableFloatStateOf(x)
     var y by mutableFloatStateOf(y)
     var z by mutableIntStateOf(0)
@@ -164,6 +166,29 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     var wall by mutableStateOf(prefs.wall)
     var iconLarge by mutableStateOf(prefs.iconLarge)
     var tapDouble by mutableStateOf(prefs.tapDouble)
+    var weekMon by mutableStateOf(prefs.weekMon)
+    // Start menu customization (Control Panel → Start menu).
+    var startPinned by mutableIntStateOf(prefs.startPinned)
+    var startFrequent by mutableIntStateOf(prefs.startFrequent)
+    val startHidden = mutableStateListOf<String>().apply { addAll(prefs.startHidden.split(",").filter { it.isNotBlank() }) }
+    var startRun by mutableStateOf(prefs.startRun)
+    var startStandby by mutableStateOf(prefs.startStandby)
+    var startRetro by mutableStateOf(prefs.startRetro)
+    var startHeader by mutableStateOf(prefs.startHeader)
+    var startDirectAll by mutableStateOf(prefs.startDirectAll)
+    var startByUse by mutableStateOf(prefs.startByUse)
+    /** Opens or closes Start, landing on All Programs if the user chose that. */
+    fun toggleStart() { menu = null; rdPrograms = false; allPrograms = startDirectAll; startOpen = !startOpen }
+    var calOk by mutableStateOf(false)
+    fun requestCalendarAccess() {
+        (ctx as? android.app.Activity)?.let {
+            androidx.core.app.ActivityCompat.requestPermissions(it, arrayOf(android.Manifest.permission.READ_CALENDAR), 8)
+        }
+    }
+    var iconHoldMs by mutableIntStateOf(prefs.iconHoldMs)
+    var groupHoldMs by mutableIntStateOf(prefs.groupHoldMs)
+    /** Desktop icon currently hovered long enough that dropping will group it (or file into it, or delete). */
+    var armedKey by mutableStateOf<String?>(null)
     var seconds by mutableStateOf(prefs.seconds)
     var trayIcons by mutableStateOf(prefs.trayIcons)
     var topBar by mutableStateOf(prefs.topBar)
@@ -260,7 +285,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     fun runKeyAct(a: KeyAct) {
         val f = focused
         when (a) {
-            KeyAct.START -> { menu = null; allPrograms = false; rdPrograms = false; startOpen = !startOpen }
+            KeyAct.START -> toggleStart()
             KeyAct.RUN -> open(Builtin.RUN)
             KeyAct.EXPLORER -> open(Builtin.EXPLORER)
             KeyAct.DESKTOP -> showDesktop()
@@ -349,7 +374,9 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     // ---------- settings ----------
     fun saveSettings() {
         prefs.wall = wall; prefs.iconLarge = iconLarge
-        prefs.tapDouble = tapDouble; prefs.seconds = seconds; prefs.trayIcons = trayIcons; prefs.pixelIcons = pixelIcons; prefs.quiet = quiet; prefs.topBar = topBar; prefs.widgetSnap = widgetSnap; prefs.autoBackup = autoBackup; prefs.appWinMode = appWinMode
+        prefs.tapDouble = tapDouble; prefs.weekMon = weekMon; prefs.startPinned = startPinned; prefs.startFrequent = startFrequent; prefs.startHidden = startHidden.joinToString(",")
+        prefs.startRun = startRun; prefs.startStandby = startStandby; prefs.startRetro = startRetro; prefs.startHeader = startHeader; prefs.startDirectAll = startDirectAll; prefs.startByUse = startByUse
+         prefs.iconHoldMs = iconHoldMs; prefs.groupHoldMs = groupHoldMs; prefs.seconds = seconds; prefs.trayIcons = trayIcons; prefs.pixelIcons = pixelIcons; prefs.quiet = quiet; prefs.topBar = topBar; prefs.widgetSnap = widgetSnap; prefs.autoBackup = autoBackup; prefs.appWinMode = appWinMode
     }
     /** Applies and saves the three theme settings; every window, menu and dialog redraws at once. */
     fun setTheme(id: String = Theme.themeId, dark: Boolean = Theme.dark, colour: String = Theme.colourId) {
@@ -537,7 +564,9 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     /** Everything that can be launched, for All Programs and Search. */
     fun allEntries(): List<String> {
         val b = listOf(Builtin.MY_PHONE, Builtin.EXPLORER, Builtin.NOTEPAD, Builtin.CALC, Builtin.MEDIA, Builtin.IMAGES, Builtin.TASKMGR, Builtin.DISPLAY, Builtin.CALENDAR, Builtin.WEB, Builtin.CMD).map { it.key }
-        return (b + repo.apps.map { it.key }).sortedBy { label(it).lowercase() }
+        val all = b + repo.apps.map { it.key }
+        return if (startByUse) { usageTick; all.sortedWith(compareByDescending<String> { usage[it] ?: 0 }.thenBy { label(it).lowercase() }) }
+        else all.sortedBy { label(it).lowercase() }
     }
 
     fun seedDefaults() {
@@ -600,11 +629,26 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
         return best
     }
 
-    fun drop(key: String, c: Int, r: Int) {
+    /** Nearest cell that is neither under a widget nor holding another icon. */
+    private fun nearestFree(c: Int, r: Int, except: String): Pair<Int, Int> {
+        val blocked = widgetCells() + desk.filter { it.key != except }.map { it.c to it.r }
+        var best = c to r; var bd = Int.MAX_VALUE
+        for (rr in 0 until rows) for (cc in 0 until cols) {
+            if ((cc to rr) in blocked) continue
+            val d = (cc - c) * (cc - c) + (rr - r) * (rr - r)
+            if (d < bd) { bd = d; best = cc to rr }
+        }
+        return best
+    }
+
+    /** [group] is true only when the icon hovered over its target long enough; otherwise it just lands in a free cell. */
+    fun drop(key: String, c: Int, r: Int, group: Boolean = true) {
         // An icon dropped on a widget lands in the nearest open cell instead.
-        val (cc, rr) = nearestOpen(c.coerceIn(0, cols - 1), r.coerceIn(0, rows - 1))
+        val (cc0, rr0) = nearestOpen(c.coerceIn(0, cols - 1), r.coerceIn(0, rows - 1))
         val i = desk.indexOfFirst { it.key == key }; if (i < 0) return
         val me = desk[i]
+        var cc = cc0; var rr = rr0
+        if (!group && desk.any { it.key != key && it.c == cc && it.r == rr }) { val f = nearestFree(cc, rr, key); cc = f.first; rr = f.second }
         val j = desk.indexOfFirst { it.key != key && it.c == cc && it.r == rr }
         val target = if (j >= 0) desk[j].key else null
         when {

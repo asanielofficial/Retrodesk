@@ -51,7 +51,8 @@ fun AppsTab(s: LauncherState) {
     Group(k, "RetroDesk programs") {
         T("These can't be uninstalled. Choose where each one shows up.", Modifier.padding(horizontal = 6.dp, vertical = 4.dp), size = 12.sp, color = Pal.muted)
         s.retroPrograms().forEach { key ->
-            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            var rc by remember { mutableStateOf<LayoutCoordinates?>(null) }
+            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).onGloballyPositioned { rc = it }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     EntryIcon(s, key, 24.dp)
                     T(s.label(key), maxLines = 1, size = 14.sp)
@@ -63,10 +64,45 @@ fun AppsTab(s: LauncherState) {
                     }
                     SmallButton(k, (if (key in s.pinned) "✓ " else "") + "Start") { s.togglePin(key) }
                     SmallButton(k, (if (key in s.quick) "✓ " else "") + "Quick") { s.toggleQuick(key) }
+                    SmallButton(k, "⋯") {
+                        val c = rc
+                        val pt = c?.localToRoot(Offset(c.size.width * 0.8f, c.size.height * 0.7f)) ?: Offset(300f, 300f)
+                        retroMenu(s, key, pt)
+                    }
                 }
             }
         }
     }
+}
+
+/** The ⋯ menu for a RetroDesk program: Open, Properties, Force stop (closes every window of it). */
+private fun retroMenu(s: LauncherState, key: String, at: Offset) {
+    val b = Builtin.of(key) ?: return
+    val open = s.windows.filter { it.kind == b }
+    s.menu = MenuSpec(at.x, at.y, listOf(
+        MenuItem("Open", bold = true) { s.launch(key) },
+        MenuItem("Properties") {
+            s.msgBox(DialogSpec(
+                b.label + " Properties", MsgIcon.INFO, "", height = 300f,
+                content = {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Image(Glyphs.forBuiltin(b), null, Modifier.size(32.dp))
+                            T(b.label, bold = true, maxLines = 2)
+                        }
+                        PropLine("Type", "RetroDesk program")
+                        PropLine("Windows", "${s.windows.count { it.kind == b }} open")
+                        PropLine("Several windows", if (b.multi) "Yes" else "No")
+                        PropLine("On desktop", if (s.desk.any { it.key == key }) "Yes" else "No")
+                        PropLine("Pinned to Start", if (key in s.pinned) "Yes" else "No")
+                        PropLine("Quick Launch", if (key in s.quick) "Yes" else "No")
+                    }
+                },
+            ))
+        },
+        MenuItem("-"),
+        MenuItem("Force stop", enabled = open.isNotEmpty()) { open.toList().forEach { s.close(it) } },
+    ))
 }
 
 @Composable
