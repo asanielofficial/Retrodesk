@@ -507,6 +507,11 @@ private fun DisplayProps(s: LauncherState, w: Win) {
                         Choice(k, "One tap", !s.tapDouble, radio = true) { s.tapDouble = false; s.saveSettings() }
                         Choice(k, "Double tap", s.tapDouble, radio = true) { s.tapDouble = true; s.saveSettings() }
                     }
+                    Group(k, "Menu size") {
+                        listOf("Small" to 0.85f, "Normal" to 1f, "Large" to 1.25f, "Extra large" to 1.5f).forEach { (n, v) ->
+                            Choice(k, n, s.menuScale == v, radio = true) { s.menuScale = v; s.saveSettings() }
+                        }
+                    }
                     Group(k, "Hold an icon before it moves") {
                         listOf("Short" to 300, "Normal" to 500, "Long" to 800).forEach { (n, ms) ->
                             Choice(k, n, s.iconHoldMs == ms, radio = true) { s.iconHoldMs = ms; s.saveSettings() }
@@ -883,7 +888,8 @@ private fun NotifDetail(s: LauncherState, w: Win) {
         if (player != null) MiniPlayer(s, player) else if (live) NotifActions(s, n)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
             SkinButton(k, "Open app", enabled = n.intent != null || app != null) {
-                if (n.intent != null) NotifHub.open(n) else app?.let { s.launch(it.key) }
+                // Stale or refused notification intents fall back to launching the app itself.
+                if (!NotifHub.open(n)) app?.let { s.launch(it.key) }
                 s.close(w)
             }
             if (live && n.clearable) SkinButton(k, "Dismiss") { NotifHub.dismiss(n.key); s.close(w) }

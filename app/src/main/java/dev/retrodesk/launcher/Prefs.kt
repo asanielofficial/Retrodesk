@@ -161,6 +161,10 @@ class Prefs(ctx: Context) {
     var weekMon: Boolean
         get() = p.getBoolean("weekMon", false)
         set(v) = p.edit { putBoolean("weekMon", v) }
+    /** Size of context menus and tray flyouts: 0.85 small, 1 normal, 1.25 large, 1.5 extra large. */
+    var menuScale: Float
+        get() = p.getFloat("menuScale", 1f)
+        set(v) = p.edit { putFloat("menuScale", v) }
     // Start menu customization.
     var startPinned: Int
         get() = p.getInt("startPinned", 6)

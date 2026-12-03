@@ -41,3 +41,9 @@ To build from a terminal instead, run `gradle wrapper` once to create `gradlew`,
 - Date and Time: tappable days, year/month jumps, Today, week-start Monday option, events from the phone's calendar (asks for Calendar permission) as dots plus a day agenda, New event / Open event / Open Calendar.
 - Control Panel → Apps: ⋯ menu on each RetroDesk program (Open, Properties, Force stop closes all its windows).
 - Control Panel → Start menu: open to All Programs, pinned/most-used counts, hide right-side items, show or hide RetroDesk Programs, user banner, Run, Stand By; All Programs ordering; reset.
+
+## v1.5 notes
+- Control Panel → Behavior → Menu size (Small / Normal / Large / Extra large) scales context menus and the tray flyouts.
+- Tray icons open flyouts: Battery (level bar, status, time to full, current, temperature, health, battery saver), Volume (media, ringtone and alarm sliders, ringer mode, mute) and Internet (Wi-Fi or mobile details, IP, speed estimate, shortcuts to Android's Internet panel and settings). Long-press still shows the tooltip.
+- A notification bell with a divider sits at the far left of the tray (top bar or taskbar) and opens Notifications; a dot shows when something is waiting.
+- Notifications → Open app: the PendingIntent is now sent with background-activity-start allowed (Android 14+ blocked it), and falls back to launching the app if the notification's own intent is stale.

@@ -18,6 +18,7 @@
     <!-- App Properties: Uninstall button. -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
 
     <!-- Lets the launcher see every app with a launcher icon, plus the default browser/mail/SMS/dialer/camera. -->

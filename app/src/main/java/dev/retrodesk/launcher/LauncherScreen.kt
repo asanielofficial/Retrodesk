@@ -130,6 +130,13 @@ fun LauncherScreen(s: LauncherState) {
             MediaFlyout(s, at)
         }
 
+        s.flyout?.let { f ->
+            Scrim { s.flyout = null }
+            val at = if (s.topBar) Modifier.align(Alignment.TopEnd).padding(top = barH + 4.dp, end = 6.dp)
+            else Modifier.align(Alignment.BottomEnd).padding(bottom = TASKBAR_H + 4.dp, end = 6.dp)
+            TrayFlyout(s, f, at)
+        }
+
         s.fileDrag?.let { d -> if (d.moved) DragChip(s, d, origin) }
         if (s.switcher) TaskSwitcher(s)
         s.taskPreview?.let { tp -> TaskPreviewPopup(s, tp, origin) }
@@ -163,7 +170,8 @@ private fun ContextMenu(s: LauncherState, m: MenuSpec, origin: Offset) {
 @Composable
 private fun MenuPanel(s: LauncherState, m: MenuSpec, origin: Offset, onSub: (MenuSpec) -> Unit) {
     val k = s.skin
-    val gutter = 30.dp
+    val sc = s.menuScale
+    val gutter = 30.dp * sc
     val look = when (k) {
         SkinKind.CLASSIC -> Modifier.bevel(fill = Pal.menu).padding(3.dp)
         SkinKind.LUNA -> Modifier.shadow(4.dp).background(Pal.menu).border(1.dp, Pal.outline).padding(2.dp)
@@ -190,7 +198,7 @@ private fun MenuPanel(s: LauncherState, m: MenuSpec, origin: Offset, onSub: (Men
                     p.place(x, y)
                 }
             }
-            .widthIn(min = 200.dp)
+            .widthIn(min = 200.dp * sc)
             .then(look),
     ) {
         m.items.forEach { item ->
@@ -224,15 +232,15 @@ private fun MenuPanel(s: LauncherState, m: MenuSpec, origin: Offset, onSub: (Men
                     }
                     // Aero's glass hover is light, so its text stays in the text colour.
                     val fg = when { !item.enabled -> Pal.disabled; p && k != SkinKind.AERO -> Pal.selectionText; else -> Pal.text }
-                    Row(hl.fillMaxWidth().height(42.dp).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(hl.fillMaxWidth().height(42.dp * sc).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.width(gutter), contentAlignment = Alignment.Center) {
                             if (item.checked == true) {
                                 if (item.radio) Box(Modifier.size(7.dp).background(fg, androidx.compose.foundation.shape.CircleShape))
-                                else T("✓", color = fg, bold = true, size = 14.sp)
+                                else T("✓", color = fg, bold = true, size = (14 * sc).sp)
                             }
                         }
-                        T(item.label, Modifier.weight(1f).padding(start = 4.dp), bold = item.bold, maxLines = 1, color = fg)
-                        if (item.sub != null) T("▸", color = fg, size = 12.sp)
+                        T(item.label, Modifier.weight(1f).padding(start = 4.dp), bold = item.bold, maxLines = 1, color = fg, size = (14 * sc).sp)
+                        if (item.sub != null) T("▸", color = fg, size = (12 * sc).sp)
                     }
                 }
             }

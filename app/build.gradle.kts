@@ -14,8 +14,8 @@ android {
         targetSdk = 35
         // GeckoView ships native code for arm64 only in this build; phones from the last decade are arm64.
         ndk { abiFilters += "arm64-v8a" }
-        versionCode = 15
-        versionName = "1.4"
+        versionCode = 16
+        versionName = "1.5"
     }
     // One fixed key for every build, so each new APK installs over the last one as an update.
     // GitHub Actions would otherwise make a fresh debug key per run, and Android refuses to update

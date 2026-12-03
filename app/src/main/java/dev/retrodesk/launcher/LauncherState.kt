@@ -167,6 +167,9 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     var iconLarge by mutableStateOf(prefs.iconLarge)
     var tapDouble by mutableStateOf(prefs.tapDouble)
     var weekMon by mutableStateOf(prefs.weekMon)
+    var menuScale by mutableFloatStateOf(prefs.menuScale)
+    /** Tray flyout currently open: "battery", "volume" or "net". */
+    var flyout by mutableStateOf<String?>(null)
     // Start menu customization (Control Panel → Start menu).
     var startPinned by mutableIntStateOf(prefs.startPinned)
     var startFrequent by mutableIntStateOf(prefs.startFrequent)
@@ -374,7 +377,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     // ---------- settings ----------
     fun saveSettings() {
         prefs.wall = wall; prefs.iconLarge = iconLarge
-        prefs.tapDouble = tapDouble; prefs.weekMon = weekMon; prefs.startPinned = startPinned; prefs.startFrequent = startFrequent; prefs.startHidden = startHidden.joinToString(",")
+        prefs.tapDouble = tapDouble; prefs.weekMon = weekMon; prefs.menuScale = menuScale; prefs.startPinned = startPinned; prefs.startFrequent = startFrequent; prefs.startHidden = startHidden.joinToString(",")
         prefs.startRun = startRun; prefs.startStandby = startStandby; prefs.startRetro = startRetro; prefs.startHeader = startHeader; prefs.startDirectAll = startDirectAll; prefs.startByUse = startByUse
          prefs.iconHoldMs = iconHoldMs; prefs.groupHoldMs = groupHoldMs; prefs.seconds = seconds; prefs.trayIcons = trayIcons; prefs.pixelIcons = pixelIcons; prefs.quiet = quiet; prefs.topBar = topBar; prefs.widgetSnap = widgetSnap; prefs.autoBackup = autoBackup; prefs.appWinMode = appWinMode
     }
@@ -1268,6 +1271,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
             switcher -> switcher = false
             taskPreview != null -> taskPreview = null
             mediaFlyout -> mediaFlyout = false
+            flyout != null -> flyout = null
             startOpen -> startOpen = false
             standby -> standby = false
             // Back inside an app window goes to the app, like the phone's own Back.
@@ -1285,7 +1289,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
 
     /** Home pressed while already home: show the desktop. */
     fun home() {
-        menu = null; startOpen = false; balloon = null; mediaFlyout = false; switcher = false; taskPreview = null
+        menu = null; startOpen = false; balloon = null; mediaFlyout = false; flyout = null; switcher = false; taskPreview = null
         windows.forEach { it.min = true }
     }
 
