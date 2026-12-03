@@ -48,8 +48,3 @@ To build from a terminal instead, run `gradle wrapper` once to create `gradlew`,
 - A notification bell with a divider sits at the far left of the tray (top bar or taskbar) and opens Notifications; a dot shows when something is waiting.
 - Notifications → Open app: the PendingIntent is now sent with background-activity-start allowed (Android 14+ blocked it). v1.5.1: Open app launches the app through the normal launcher path, so it opens in a RetroDesk window when that is your setting.
 - v1.5.2: tapping a notification (in Notifications or its pop-up) opens its app the same way as Open app; the new ⓘ button on each card opens the details window. Menu size gains Extra small.
-
-## v1.6 notes
-- Start menu banner: richer Luna/Aero header (bigger frame, bold name, phone model underneath). Control Panel → Start menu → Your banner: name, picture (silhouette, initial, phone, music, globe, terminal, gear, or your own picture, cropped square), phone model on/off, Classic side-strip text.
-- Start menu size: Narrow / Normal / Wide, and Compact / Normal / Roomy rows.
-- "Also on the right" adds any RetroDesk program to the right column. Hold a pinned app in Start for Move up / Move down.

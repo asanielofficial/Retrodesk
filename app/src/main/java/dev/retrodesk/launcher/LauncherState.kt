@@ -9,7 +9,6 @@ import android.media.AudioManager
 import android.provider.Settings
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -181,49 +180,6 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     var startHeader by mutableStateOf(prefs.startHeader)
     var startDirectAll by mutableStateOf(prefs.startDirectAll)
     var startByUse by mutableStateOf(prefs.startByUse)
-    var startUser by mutableStateOf(prefs.startUser)
-    var startBanner by mutableStateOf(prefs.startBanner)
-    var startAvatar by mutableStateOf(prefs.startAvatar)
-    var startSub by mutableStateOf(prefs.startSub)
-    var startWidth by mutableFloatStateOf(prefs.startWidth)
-    var startRows by mutableIntStateOf(prefs.startRows)
-    val startExtra = mutableStateListOf<String>().apply { addAll(prefs.startExtra.split(",").filter { it.isNotBlank() }) }
-    var avatarBmp by mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(
-        runCatching { android.graphics.BitmapFactory.decodeFile(java.io.File(ctx.filesDir, "start_avatar.png").path)?.asImageBitmap() }.getOrNull(),
-    )
-
-    /** Right-hand Start items: the defaults not hidden, then the ones added in Control Panel. */
-    fun startRightKeys(): List<String> = (RIGHT.filter { it !in startHidden } + startExtra).filter { exists(it) }.distinct()
-
-    fun movePin(key: String, dir: Int) {
-        val i = pinned.indexOf(key); val j = i + dir
-        if (i < 0 || j < 0 || j >= pinned.size) return
-        val t = pinned[i]; pinned[i] = pinned[j]; pinned[j] = t
-        saveDesk()
-    }
-
-    /** Picks a picture for the Start menu banner, cropped square and kept in RetroDesk's own storage. */
-    fun pickAvatar() {
-        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
-        requestDocument(pick) { uri ->
-            if (uri != null) Thread {
-                runCatching {
-                    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    ctx.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
-                    var ss = 1; while (bounds.outWidth / ss > 512) ss *= 2
-                    val bmp = ctx.contentResolver.openInputStream(uri)?.use {
-                        android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = ss })
-                    } ?: return@runCatching
-                    val d = minOf(bmp.width, bmp.height)
-                    val sq = android.graphics.Bitmap.createBitmap(bmp, (bmp.width - d) / 2, (bmp.height - d) / 2, d, d)
-                    val out = android.graphics.Bitmap.createScaledBitmap(sq, 160, 160, true)
-                    java.io.File(ctx.filesDir, "start_avatar.png").outputStream().use { out.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
-                    avatarBmp = out.asImageBitmap(); startAvatar = "picture"; saveSettings()
-                }
-            }.start()
-        }
-    }
-
     /** Opens or closes Start, landing on All Programs if the user chose that. */
     fun toggleStart() { menu = null; rdPrograms = false; allPrograms = startDirectAll; startOpen = !startOpen }
     var calOk by mutableStateOf(false)
@@ -422,8 +378,6 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     fun saveSettings() {
         prefs.wall = wall; prefs.iconLarge = iconLarge
         prefs.tapDouble = tapDouble; prefs.weekMon = weekMon; prefs.menuScale = menuScale; prefs.startPinned = startPinned; prefs.startFrequent = startFrequent; prefs.startHidden = startHidden.joinToString(",")
-        prefs.startUser = startUser; prefs.startBanner = startBanner; prefs.startAvatar = startAvatar; prefs.startSub = startSub
-        prefs.startWidth = startWidth; prefs.startRows = startRows; prefs.startExtra = startExtra.joinToString(",")
         prefs.startRun = startRun; prefs.startStandby = startStandby; prefs.startRetro = startRetro; prefs.startHeader = startHeader; prefs.startDirectAll = startDirectAll; prefs.startByUse = startByUse
          prefs.iconHoldMs = iconHoldMs; prefs.groupHoldMs = groupHoldMs; prefs.seconds = seconds; prefs.trayIcons = trayIcons; prefs.pixelIcons = pixelIcons; prefs.quiet = quiet; prefs.topBar = topBar; prefs.widgetSnap = widgetSnap; prefs.autoBackup = autoBackup; prefs.appWinMode = appWinMode
     }
