@@ -508,7 +508,7 @@ private fun DisplayProps(s: LauncherState, w: Win) {
                         Choice(k, "Double tap", s.tapDouble, radio = true) { s.tapDouble = true; s.saveSettings() }
                     }
                     Group(k, "Menu size") {
-                        listOf("Small" to 0.85f, "Normal" to 1f, "Large" to 1.25f, "Extra large" to 1.5f).forEach { (n, v) ->
+                        listOf("Extra small" to 0.7f, "Small" to 0.85f, "Normal" to 1f, "Large" to 1.25f, "Extra large" to 1.5f).forEach { (n, v) ->
                             Choice(k, n, s.menuScale == v, radio = true) { s.menuScale = v; s.saveSettings() }
                         }
                     }
@@ -802,14 +802,15 @@ private fun NotifCard(s: LauncherState, n: TrayNotif, app: AppInfo?, live: Boole
     var expanded by remember(n.key) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().field(k).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            // Tap: details window. Long-press: expand in place.
-            Pressable(Modifier.weight(1f), onClick = { s.open(Builtin.NOTIFDETAIL, arg = n.key) }, onLongClick = { expanded = !expanded }) {
+            // Tap: open the app (in a window per your setting). Long-press: expand in place. ⓘ: details window.
+            Pressable(Modifier.weight(1f), onClick = { s.openNotifApp(n) }, onLongClick = { expanded = !expanded }) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     if (n.title.isNotBlank()) T(n.title, bold = true, maxLines = 2)
                     val body = if (expanded && n.bigText.isNotBlank()) n.bigText else n.text.ifBlank { n.bigText }
                     if (body.isNotBlank()) T(body, maxLines = if (expanded) 30 else 3, size = 13.sp)
                 }
             }
+            SmallButton(k, "ⓘ") { s.open(Builtin.NOTIFDETAIL, arg = n.key) }
             if (live && n.clearable) SmallButton(k, "✕") { NotifHub.dismiss(n.key) }
         }
         n.picture?.let { pic ->
@@ -888,8 +889,7 @@ private fun NotifDetail(s: LauncherState, w: Win) {
         if (player != null) MiniPlayer(s, player) else if (live) NotifActions(s, n)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
             SkinButton(k, "Open app", enabled = n.intent != null || app != null) {
-                // Stale or refused notification intents fall back to launching the app itself.
-                if (!NotifHub.open(n)) app?.let { s.launch(it.key) }
+                s.openNotifApp(n)
                 s.close(w)
             }
             if (live && n.clearable) SkinButton(k, "Dismiss") { NotifHub.dismiss(n.key); s.close(w) }

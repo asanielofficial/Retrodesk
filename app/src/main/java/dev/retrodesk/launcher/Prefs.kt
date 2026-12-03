@@ -175,6 +175,27 @@ class Prefs(ctx: Context) {
     var startHidden: String
         get() = p.getString("startHidden", "") ?: ""
         set(v) = p.edit { putString("startHidden", v) }
+    var startUser: String
+        get() = p.getString("startUser", "Owner") ?: "Owner"
+        set(v) = p.edit { putString("startUser", v) }
+    var startBanner: String
+        get() = p.getString("startBanner", "Retrodesk") ?: "Retrodesk"
+        set(v) = p.edit { putString("startBanner", v) }
+    var startAvatar: String
+        get() = p.getString("startAvatar", "user") ?: "user"
+        set(v) = p.edit { putString("startAvatar", v) }
+    var startSub: Boolean
+        get() = p.getBoolean("startSub", true)
+        set(v) = p.edit { putBoolean("startSub", v) }
+    var startWidth: Float
+        get() = p.getFloat("startWidth", 1f)
+        set(v) = p.edit { putFloat("startWidth", v) }
+    var startRows: Int
+        get() = p.getInt("startRows", 1)
+        set(v) = p.edit { putInt("startRows", v) }
+    var startExtra: String
+        get() = p.getString("startExtra", "") ?: ""
+        set(v) = p.edit { putString("startExtra", v) }
     var startRun: Boolean
         get() = p.getBoolean("startRun", true)
         set(v) = p.edit { putBoolean("startRun", v) }

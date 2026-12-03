@@ -256,7 +256,7 @@ private fun Balloon(s: LauncherState, n: TrayNotif, modifier: Modifier) {
     val sh = RoundedCornerShape(if (k == SkinKind.CLASSIC) 0.dp else if (k == SkinKind.LUNA) 8.dp else 4.dp)
     val look = Modifier.shadow(if (k == SkinKind.CLASSIC) 0.dp else 4.dp, sh).background(Pal.tooltip, sh).border(1.dp, Pal.tooltipBorder, sh)
     val app = s.repo.byPackage(n.pkg)
-    Pressable(modifier.widthIn(max = 290.dp), onClick = { s.balloon = null; s.open(Builtin.NOTIFDETAIL, arg = n.key) }) {
+    Pressable(modifier.widthIn(max = 290.dp), onClick = { s.openNotifApp(n) }) {
         Row(look.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (app != null) Image(app.icon, null, Modifier.size(26.dp)) else Image(Glyphs.bell, null, Modifier.size(26.dp))
             Column(Modifier.weight(1f, fill = false)) {
