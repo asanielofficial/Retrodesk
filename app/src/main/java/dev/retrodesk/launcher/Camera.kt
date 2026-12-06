@@ -94,6 +94,7 @@ fun CameraApp(s: LauncherState, w: Win) {
     var back by remember { mutableStateOf(true) }
     var video by remember { mutableStateOf(false) }
     var flash by remember { mutableIntStateOf(0) }      // 0 off, 1 auto, 2 on (torch while filming)
+    var grid by remember { mutableStateOf(false) }
     var timer by remember { mutableIntStateOf(0) }      // seconds: 0, 3, 10
     var zoom by remember { mutableFloatStateOf(0f) }
     var count by remember { mutableIntStateOf(0) }
@@ -177,6 +178,12 @@ fun CameraApp(s: LauncherState, w: Win) {
         }
     }
 
+    /** Opens File Explorer on the folder the camera saves into. */
+    fun gallery() {
+        val dir = File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES), "RetroDesk")
+        dir.mkdirs()
+        s.openExplorer(dir.path)
+    }
     fun trigger() { if (video) record() else shoot() }
 
     LaunchedEffect(count) {
@@ -198,6 +205,13 @@ fun CameraApp(s: LauncherState, w: Win) {
                     }
                 },
             )
+            if (grid) androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                val line = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.55f)
+                for (i in 1..2) {
+                    drawLine(line, androidx.compose.ui.geometry.Offset(size.width * i / 3f, 0f), androidx.compose.ui.geometry.Offset(size.width * i / 3f, size.height), 1f)
+                    drawLine(line, androidx.compose.ui.geometry.Offset(0f, size.height * i / 3f), androidx.compose.ui.geometry.Offset(size.width, size.height * i / 3f), 1f)
+                }
+            }
             if (count > 0) T("$count", Modifier.align(Alignment.Center), size = 72.sp, bold = true, color = Pal.selectionText)
             if (recording != null) T(
                 "● %d:%02d".format(recSecs / 60, recSecs % 60),
@@ -213,9 +227,9 @@ fun CameraApp(s: LauncherState, w: Win) {
                     contentAlignment = Alignment.Center,
                 ) {
                     val t = thumb
-                    if (t != null) Pressable(Modifier.fillMaxSize(), onClick = { last?.let { s.openPath(it) } }) { _ ->
+                    if (t != null) Pressable(Modifier.fillMaxSize(), onLongClick = { gallery() }, onClick = { last?.let { s.openPath(it) } ?: gallery() }) { _ ->
                         Image(t, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    } else Image(Glyphs.camera, null, Modifier.size(24.dp))
+                    } else Pressable(Modifier.fillMaxSize(), onClick = { gallery() }) { _ -> Image(Glyphs.camera, null, Modifier.size(24.dp).padding(10.dp)) }
                 }
                 SmallButton(k, if (video) "Video" else "Photo") { if (recording == null) video = !video }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -234,6 +248,7 @@ fun CameraApp(s: LauncherState, w: Win) {
                 SmallButton(k, listOf("Flash off", "Flash auto", "Flash on")[flash].let { if (video) (if (flash == 2) "Light on" else "Light off") else it }) {
                     flash = if (video) (if (flash == 2) 0 else 2) else (flash + 1) % 3
                 }
+                SmallButton(k, if (grid) "Grid on" else "Grid off") { grid = !grid }
                 SmallButton(k, if (timer == 0) "No timer" else "${timer}s timer") { timer = when (timer) { 0 -> 3; 3 -> 10; else -> 0 } }
             }
         }

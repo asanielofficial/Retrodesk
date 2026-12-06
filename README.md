@@ -59,3 +59,8 @@ To build from a terminal instead, run `gradle wrapper` once to create `gradlew`,
 - Notepad: every document has its own window; opening a file opens a new window unless the current one is empty.
 - New Camera app: photos and video, front/back, flash, timer, zoom, thumbnail. Saves to Pictures/RetroDesk and Movies/RetroDesk. Needs camera and microphone permission.
 - Full screen for RetroDesk programs: covers taskbar and top bar. Enter via window menu > Full screen, F11, or Control Panel > Behavior > Windows. Exit with the faded corner button, F11 or Back.
+
+## v1.8 notes
+- Windows: snapped and oversized windows are refitted when the screen rotates or changes size; dragging to a snap zone no longer rewrites state on every touch event; focusing the front window is a no-op.
+- Notepad: asks to save on close when there are unsaved changes (including untitled extra windows); Edit > Replace with Replace and All.
+- Camera: rule-of-thirds grid toggle; tap the thumbnail for the last capture (or the folder if empty), long-press it for the Pictures/RetroDesk folder in File Explorer.

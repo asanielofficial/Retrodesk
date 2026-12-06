@@ -486,7 +486,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     fun saveNotes(d: NoteDoc, v: String) {
         if (v == d.text) return
         d.text = v
-        if (d.uri == null) { if (d.scratch) prefs.notes = v } else d.dirty = true
+        if (d.uri == null) { if (d.scratch) prefs.notes = v else d.dirty = v.isNotEmpty() } else d.dirty = true
     }
 
     // ---------- Notepad files ----------
@@ -531,14 +531,14 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
         return ok
     }
 
-    fun noteSaveAs(d: NoteDoc) {
+    fun noteSaveAs(d: NoteDoc, onDone: (() -> Unit)? = null) {
         val pick = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain")
             .putExtra(Intent.EXTRA_TITLE, d.name ?: "Untitled.txt")
         requestDocument(pick) { uri ->
             if (uri != null) {
                 val wasScratch = d.uri == null
                 d.uri = uri; d.name = displayName(uri)
-                if (noteSave(d) && wasScratch && d.scratch) prefs.notes = ""
+                if (noteSave(d)) { if (wasScratch && d.scratch) prefs.notes = ""; onDone?.invoke() }
             }
         }
     }
@@ -1265,7 +1265,11 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
 
     fun dragMove(w: Win, dx: Float, dy: Float, px: Float, py: Float) {
         moveBy(w, dx, dy)
-        snapPreview = if (w.kind.dialog) null else zoneAt(px, py)?.let { w to zoneRect(it) }
+        // Only write when the zone changes: a state write per touch event recomposes the whole screen.
+        val z = if (w.kind.dialog) null else zoneAt(px, py)
+        val cur = snapPreview
+        if (z == null) { if (cur != null) snapPreview = null }
+        else if (cur == null || cur.first != w || cur.second != zoneRect(z)) snapPreview = w to zoneRect(z)
     }
 
     fun dragEnd(w: Win) {
@@ -1310,7 +1314,22 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
         w.height = (hh + dy).coerceIn(min(150f, deskH), max(150f, deskH - w.y - 4f))
     }
 
-    fun focus(w: Win) { w.z = ++zTop }
+    fun focus(w: Win) { if (w.z != zTop || zTop == 0) w.z = ++zTop }
+
+    /** The desktop changed size (rotation, display change): keep snapped windows on their zones and the rest reachable. */
+    fun fitWindows() {
+        if (deskW <= 0f || deskH <= 0f) return
+        windows.forEach { w ->
+            if (w.kind.dialog) { val (ww, hh) = winSize(w); w.x = w.x.coerceIn(0f, max(0f, deskW - ww)); w.y = w.y.coerceIn(0f, max(0f, deskH - hh)); return@forEach }
+            val z = w.snap
+            if (z != null) { val r = zoneRect(z); w.x = r.left; w.y = r.top; w.width = r.width; w.height = r.height; return@forEach }
+            val (ww, hh) = winSize(w)
+            if (w.width > 0f) w.width = ww
+            if (w.height > 0f) w.height = hh
+            w.x = w.x.coerceIn(min(0f, deskW - ww), max(0f, deskW - ww))
+            w.y = w.y.coerceIn(0f, max(0f, deskH - min(hh, 34f)))
+        }
+    }
     fun minimize(w: Win) {
         val to = taskRects[w.id]
         if (to != null && !w.min) zoom = ZoomSpec(winRect(w), to)
@@ -1321,8 +1340,22 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
         w.min = false; focus(w)
         if (wasMin) zoomIn(w, taskRects[w.id])
     }
-    fun close(w: Win) {
+    fun close(w: Win, force: Boolean = false) {
+        val doc = if (w.kind == Builtin.NOTEPAD) noteDocs[w.id] else null
+        if (!force && doc != null && doc.dirty) {
+            focus(w)
+            msgBox(DialogSpec(
+                "Notepad", MsgIcon.QUESTION, "Save changes to ${doc.name ?: "Untitled"}?",
+                listOf(
+                    "Save" to { if (doc.uri != null && noteSave(doc)) close(w, true) else noteSaveAs(doc) { close(w, true) } },
+                    "Don't save" to { close(w, true) },
+                    "Cancel" to {},
+                ),
+            ))
+            return
+        }
         windows.remove(w); taskRects.remove(w.id)
+        if (snapPreview?.first == w) snapPreview = null
         if (taskPreview?.w == w) taskPreview = null
         if (w.kind == Builtin.WEB) webPages.remove(w.id)?.destroy()
         if (w.kind == Builtin.APPWIN) appDisplays.remove(w.id)?.let { id -> runCatching { ShizukuBridge.service?.release(id) } }

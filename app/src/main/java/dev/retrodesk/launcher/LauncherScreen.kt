@@ -71,6 +71,7 @@ fun LauncherScreen(s: LauncherState) {
 
     // Re-fit icons whenever the grid changes size or the app list changes.
     LaunchedEffect(s.deskW, s.deskH, s.iconLarge, s.repo.apps) { s.normalize() }
+    LaunchedEffect(s.deskW, s.deskH) { s.fitWindows() }
 
     // Pop a balloon for notifications that arrive while the launcher is showing.
     var seen by remember { mutableLongStateOf(System.currentTimeMillis()) }

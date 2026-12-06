@@ -300,6 +300,7 @@ private fun Notepad(s: LauncherState, w: Win) {
     var tv by remember(d.rev) { mutableStateOf(TextFieldValue(d.text, TextRange(0))) }
     var find by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
+    var repl by remember { mutableStateOf<String?>(null) }
     fun set(v: TextFieldValue) { tv = v; s.saveNotes(d, v.text) }
     /** Replace the selection (or insert at the cursor), as Notepad's Paste and F5 did. */
     fun insert(text: String) {
@@ -335,6 +336,7 @@ private fun Notepad(s: LauncherState, w: Win) {
                     MenuItem("Delete", enabled = hasSel) { insert("") },
                     MenuItem("-"),
                     MenuItem("Find…") { find = find ?: "" },
+                    MenuItem("Replace…") { find = find ?: ""; repl = repl ?: "" },
                     MenuItem("Select All") { tv = tv.copy(selection = TextRange(0, tv.text.length)) },
                     MenuItem("Time/Date") { insert(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date())) },
                 )
@@ -361,7 +363,32 @@ private fun Notepad(s: LauncherState, w: Win) {
                     keyboardActions = KeyboardActions(onSearch = { findNext(q) }),
                 )
                 SkinButton(k, "Find next") { findNext(q) }
-                Pressable(onClick = { find = null; status = null }) { Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { T("✕") } }
+                Pressable(onClick = { find = null; repl = null; status = null }) { Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { T("✕") } }
+            }
+            repl?.let { r ->
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    BasicTextField(
+                        value = r, onValueChange = { repl = it }, singleLine = true,
+                        modifier = Modifier.weight(1f).height(32.dp).field(k).padding(horizontal = 6.dp, vertical = 7.dp),
+                        textStyle = TextStyle(fontSize = 14.sp, color = Pal.text),
+                    )
+                    SkinButton(k, "Replace") {
+                        val sel = tv.text.substring(tv.selection.min, tv.selection.max)
+                        if (q.isNotEmpty() && sel.equals(q, ignoreCase = true)) insert(r)
+                        findNext(q)
+                    }
+                    SkinButton(k, "All") {
+                        if (q.isNotEmpty()) {
+                            val rx = Regex(Regex.escape(q), RegexOption.IGNORE_CASE)
+                            val n = rx.findAll(tv.text).count()
+                            if (n > 0) set(TextFieldValue(rx.replace(tv.text, Regex.escapeReplacement(r)), TextRange(0)))
+                            status = "Replaced $n"
+                        }
+                    }
+                }
             }
         }
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).padding(2.dp).field(k)) {
