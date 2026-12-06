@@ -17,10 +17,21 @@ jobs:
       # The default package list includes "tools", which Google no longer publishes, so name packages explicitly.
       - uses: android-actions/setup-android@v3
         with:
-          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+          packages: "platform-tools platforms;android-36 build-tools;36.0.0"
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.11.1"
+          gradle-version: "8.14.3"
+      # uBlock Origin, bundled so Web Explorer blocks ads from the first launch. If this step can't fetch it,
+      # the app installs it from Mozilla's add-on site on first run instead.
+      - name: Bundle uBlock Origin
+        continue-on-error: true
+        run: |
+          url=$(curl -fsSL https://api.github.com/repos/gorhill/uBlock/releases/latest | jq -r '[.assets[] | select(.name | test("firefox.*\\.xpi$"))][0].browser_download_url')
+          echo "Downloading $url"
+          curl -fsSL -o ubo.xpi "$url"
+          mkdir -p app/src/main/assets/extensions/ublock
+          unzip -q -o ubo.xpi -d app/src/main/assets/extensions/ublock
+          ls app/src/main/assets/extensions/ublock | head
       - name: Build debug APK
         run: |
           # If the project was uploaded as a zip, unpack it first.
