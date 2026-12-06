@@ -346,7 +346,7 @@ private fun ColumnScope.WorldTab(s: LauncherState) {
     }
 
     val here = TimeZone.getDefault()
-    fun row(id: String?, tz: TimeZone, name: String, region: String) {
+    @Composable fun row(id: String?, tz: TimeZone, name: String, region: String) {
         val c = Calendar.getInstance(tz).apply { timeInMillis = now }
         val l = Calendar.getInstance().apply { timeInMillis = now }
         val dd = (c.get(Calendar.YEAR) * 400 + c.get(Calendar.DAY_OF_YEAR)) - (l.get(Calendar.YEAR) * 400 + l.get(Calendar.DAY_OF_YEAR))
