@@ -66,16 +66,17 @@ fun WindowFrame(s: LauncherState, w: Win) {
     val dens = LocalDensity.current.density
     val (ww, hh) = s.winSize(w)
 
-    val place = if (w.max) Modifier.fillMaxSize()
+    val full = w.full && !w.kind.dialog
+    val place = if (w.max || full) Modifier.fillMaxSize()
     else Modifier.offset { IntOffset((w.x * dens).roundToInt(), (w.y * dens).roundToInt()) }.size(ww.dp, hh.dp)
 
     val frameShape = when {
-        w.max -> RectangleShape
+        w.max || full -> RectangleShape
         k == SkinKind.LUNA -> RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)
         k == SkinKind.AERO -> RoundedCornerShape(8.dp)
         else -> RectangleShape
     }
-    val frame = when (k) {
+    val frame = if (full) Modifier.background(Pal.face) else when (k) {
         SkinKind.CLASSIC -> Modifier.bevel().padding(3.dp)
         SkinKind.LUNA -> Modifier.shadow(8.dp, frameShape).clip(frameShape)
             .background(Pal.frame(focused)).padding(start = 3.dp, end = 3.dp, bottom = 3.dp)
@@ -103,16 +104,37 @@ fun WindowFrame(s: LauncherState, w: Win) {
             }
             .then(frame),
     ) {
-        TitleBar(s, w, focused)
-        val body = when (k) {
+        if (!full) TitleBar(s, w, focused)
+        val body = if (full) Modifier else when (k) {
             SkinKind.CLASSIC -> Modifier.padding(top = 2.dp).background(Pal.face)
             SkinKind.LUNA -> Modifier.background(Pal.face)
             SkinKind.AERO -> Modifier.border(1.dp, Pal.outline).background(Pal.face)
         }
         Box(body.weight(1f).fillMaxWidth()) {
             WindowContent(s, w)
-            if (!w.max && !w.kind.dialog) SizeGrip(s, w, Modifier.align(Alignment.BottomEnd))
+            if (full) FullPill(s, w, Modifier.align(Alignment.TopEnd))
+            else if (!w.max && !w.kind.dialog) SizeGrip(s, w, Modifier.align(Alignment.BottomEnd))
         }
+    }
+}
+
+/** Pseudo-fullscreen's way out: a faded dot in the corner that opens exit, Start and close buttons. */
+@Composable
+private fun FullPill(s: LauncherState, w: Win, modifier: Modifier) {
+    var open by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier.padding(6.dp).alpha(if (open) 1f else 0.4f).background(Pal.face, shape).border(1.dp, Pal.outline, shape),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (open) {
+            listOf<Pair<String, () -> Unit>>(
+                "⤡" to { s.setFull(w, false) },
+                "☰" to { s.toggleStart() },
+                "✕" to { s.close(w) },
+            ).forEach { (g, act) -> Pressable(onClick = { open = false; act() }) { Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) { T(g) } } }
+        }
+        Pressable(onClick = { open = !open }) { Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) { T(if (open) "‹" else "⋮") } }
     }
 }
 

@@ -61,6 +61,11 @@ class MainActivity : ComponentActivity() {
                     ))
                 }
             }
+            // Opened from an alarm notification after a cold start: wait for the desktop to lay out first.
+            LaunchedEffect(Unit) {
+                kotlinx.coroutines.delay(1200)
+                intent?.getStringExtra("open")?.let { state.launch(it) }
+            }
             LauncherScreen(state)
         }
     }
@@ -106,12 +111,15 @@ class MainActivity : ComponentActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         state.filesAccess = hasFilesAccess()
         state.calOk = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
+        state.camOk = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        state.micOk = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     }
 
     /** Home pressed while the launcher is already showing. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.hasCategory(Intent.CATEGORY_HOME)) state.home()
+        intent.getStringExtra("open")?.let { state.launch(it) }
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =

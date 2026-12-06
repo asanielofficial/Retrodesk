@@ -144,6 +144,21 @@ object Glyphs {
         P("M3 6h26v20H3z", 0xFF111111, 0xFF8A8A8A, 1.5f),
         P("M7 12l5 4-5 4", null, 0xFFD0D0D0, 2f, round = true),
         P("M15 21h8", null, 0xFFD0D0D0, 2f, round = true))
+    /** Clock: a round face with hands and two bells. */
+    val clock = vec("clock",
+        P(circle(8f, 6f, 4f), 0xFFE0A030, 0xFF16191D, 1.2f),
+        P(circle(24f, 6f, 4f), 0xFFE0A030, 0xFF16191D, 1.2f),
+        P(circle(16f, 18f, 11f), 0xFFF4F4F0, 0xFF16191D, 1.8f),
+        P("M16 11v7l5 3", null, 0xFF16191D, 2f, round = true))
+
+    /** Camera: a body with a lens and a flash. */
+    val camera = vec("camera",
+        P("M3 10h26v17H3z", 0xFF3A3F47, 0xFF16191D, 1.5f),
+        P("M10 10l2-4h8l2 4", 0xFF3A3F47, 0xFF16191D, 1.5f),
+        P(circle(16f, 18.5f, 6.5f), 0xFFC9D4DF, 0xFF16191D, 1.5f),
+        P(circle(16f, 18.5f, 3.6f), 0xFF2B5C9E),
+        P(circle(15f, 17.5f, 1.1f), 0xCCFFFFFF),
+        P("M24 13h2.5", null, 0xFFFFD84D, 2f, round = true))
     val run = vec("run",
         P("M4 7h24v18H4z", 0xFFE8E8E8, 0xFF444444, 1.5f),
         P("M4 11h24", null, 0xFF444444, 1.5f),
@@ -262,6 +277,8 @@ object Glyphs {
         Builtin.WEB -> web
         Builtin.WEB_TOOL -> web
         Builtin.CMD -> cmd
+        Builtin.CAMERA -> camera
+        Builtin.CLOCK -> clock
         Builtin.RUN -> run
     }
 

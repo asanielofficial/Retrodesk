@@ -71,6 +71,7 @@ fun LauncherScreen(s: LauncherState) {
 
     // Re-fit icons whenever the grid changes size or the app list changes.
     LaunchedEffect(s.deskW, s.deskH, s.iconLarge, s.repo.apps) { s.normalize() }
+    LaunchedEffect(s.deskW, s.deskH) { s.fitWindows() }
 
     // Pop a balloon for notifications that arrive while the launcher is showing.
     var seen by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -94,7 +95,8 @@ fun LauncherScreen(s: LauncherState) {
     ) {
         val screenH = maxHeight
         Column(Modifier.fillMaxSize()) {
-            if (s.topBar) TopBar(s, barH)
+            val immersive = s.immersive
+            if (s.topBar) { if (immersive) Box(Modifier.fillMaxWidth().height(barH).background(Pal.dark)) else TopBar(s, barH) }
             Box(
                 Modifier.weight(1f).fillMaxWidth().onSizeChanged {
                     s.deskW = it.width / dens; s.deskH = it.height / dens
@@ -107,7 +109,7 @@ fun LauncherScreen(s: LauncherState) {
                 // Under the dragged window, above every other.
                 s.snapPreview?.let { (w, r) -> SnapPreview(s, r, Modifier.zIndex(0.5f + w.z)) }
             }
-            Taskbar(s)
+            if (!immersive) Taskbar(s)
         }
 
         if (s.startOpen) {

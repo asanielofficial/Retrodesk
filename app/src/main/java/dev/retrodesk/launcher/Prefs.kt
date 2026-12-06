@@ -196,6 +196,12 @@ class Prefs(ctx: Context) {
     var startExtra: String
         get() = p.getString("startExtra", "") ?: ""
         set(v) = p.edit { putString("startExtra", v) }
+    var taskGroup: Boolean
+        get() = p.getBoolean("taskGroup", true)
+        set(v) = p.edit { putBoolean("taskGroup", v) }
+    var openFull: Boolean
+        get() = p.getBoolean("openFull", false)
+        set(v) = p.edit { putBoolean("openFull", v) }
     var startRun: Boolean
         get() = p.getBoolean("startRun", true)
         set(v) = p.edit { putBoolean("startRun", v) }
@@ -311,6 +317,21 @@ class Prefs(ctx: Context) {
             }.getOrNull()
         }
         set(v) = p.edit { putString("widgets", v.joinToString("|") { "${it.id}@${it.x},${it.y},${it.w},${it.h}" }) }
+
+    /** Clock app: alarms and timers as JSON (read by the alarm receivers too), world-clock zone ids. */
+    var alarmsJson: String
+        get() = p.getString("alarms", "[]") ?: "[]"
+        set(v) = p.edit { putString("alarms", v) }
+    var timersJson: String
+        get() = p.getString("timers", "[]") ?: "[]"
+        set(v) = p.edit { putString("timers", v) }
+    var zones: List<String>
+        get() = (p.getString("zones", "") ?: "").split('|').filter { it.isNotBlank() }
+        set(v) = p.edit { putString("zones", v.joinToString("|")) }
+
+    /** Text of a Note widget, by widget id. */
+    fun widgetNote(id: Int): String = p.getString("wnote$id", "") ?: ""
+    fun setWidgetNote(id: Int, v: String) = p.edit { putString("wnote$id", v) }
 
     var pinned: List<String>
         get() = (p.getString("pinned", "") ?: "").split('|').filter { it.isNotBlank() }

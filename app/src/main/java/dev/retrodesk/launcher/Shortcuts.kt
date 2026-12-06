@@ -25,6 +25,7 @@ enum class KeyAct(val label: String, val def: String) {
     NEW_WINDOW("New window of this program", "Ctrl+N"),
     MINIMIZE("Minimize window", "Meta+DPAD_DOWN"),
     MAXIMIZE("Maximize or restore", "Meta+DPAD_UP"),
+    FULLSCREEN("Full screen", "F11"),
     SNAP_LEFT("Snap window left", "Meta+DPAD_LEFT"),
     SNAP_RIGHT("Snap window right", "Meta+DPAD_RIGHT"),
     TASKMGR("Task Manager", "Ctrl+Shift+ESCAPE"),
@@ -70,7 +71,7 @@ object Chords {
     }
 
     /** Whether a chord has a modifier, so typing plain letters never triggers anything. */
-    fun valid(chord: String) = chord == "Meta" || MODS.any { chord.startsWith("$it+") } && !chord.endsWith("+")
+    fun valid(chord: String) = chord == "Meta" || Regex("F\\d+").matches(chord) || MODS.any { chord.startsWith("$it+") } && !chord.endsWith("+")
 }
 
 /** Control Panel → Keyboard. */

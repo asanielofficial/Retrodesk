@@ -14,8 +14,8 @@ android {
         targetSdk = 35
         // GeckoView ships native code for arm64 only in this build; phones from the last decade are arm64.
         ndk { abiFilters += "arm64-v8a" }
-        versionCode = 19
-        versionName = "1.6"
+        versionCode = 23
+        versionName = "2.0"
     }
     // One fixed key for every build, so each new APK installs over the last one as an update.
     // GitHub Actions would otherwise make a fresh debug key per run, and Android refuses to update
@@ -56,6 +56,13 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
+    val camerax = "1.4.2"
+    implementation("com.google.guava:guava:33.4.0-android")
+    implementation("androidx.camera:camera-core:$camerax")
+    implementation("androidx.camera:camera-camera2:$camerax")
+    implementation("androidx.camera:camera-lifecycle:$camerax")
+    implementation("androidx.camera:camera-video:$camerax")
+    implementation("androidx.camera:camera-view:$camerax")
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
     // Firefox's engine. "161.+" takes the newest 161 build; raise the major number for later releases.

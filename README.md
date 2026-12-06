@@ -53,3 +53,24 @@ To build from a terminal instead, run `gradle wrapper` once to create `gradlew`,
 - Start menu banner: richer Luna/Aero header (bigger frame, bold name, phone model underneath). Control Panel → Start menu → Your banner: name, picture (silhouette, initial, phone, music, globe, terminal, gear, or your own picture, cropped square), phone model on/off, Classic side-strip text.
 - Start menu size: Narrow / Normal / Wide, and Compact / Normal / Roomy rows.
 - "Also on the right" adds any RetroDesk program to the right column. Hold a pinned app in Start for Move up / Move down.
+
+## v1.7 notes
+- Taskbar groups windows of the same program into one button with a count (Control Panel > Behavior > Taskbar to turn off).
+- Notepad: every document has its own window; opening a file opens a new window unless the current one is empty.
+- New Camera app: photos and video, front/back, flash, timer, zoom, thumbnail. Saves to Pictures/RetroDesk and Movies/RetroDesk. Needs camera and microphone permission.
+- Full screen for RetroDesk programs: covers taskbar and top bar. Enter via window menu > Full screen, F11, or Control Panel > Behavior > Windows. Exit with the faded corner button, F11 or Back.
+
+## v1.8 notes
+- Windows: snapped and oversized windows are refitted when the screen rotates or changes size; dragging to a snap zone no longer rewrites state on every touch event; focusing the front window is a no-op.
+- Notepad: asks to save on close when there are unsaved changes (including untitled extra windows); Edit > Replace with Replace and All.
+- Camera: rule-of-thirds grid toggle; tap the thumbnail for the last capture (or the folder if empty), long-press it for the Pictures/RetroDesk folder in File Explorer.
+
+## v1.9 notes
+- Camera: preview and capture share one viewport, so photos and video match the framing on screen; controls re-laid out (round shutter, four equal option buttons).
+- Widgets: hold the caption for a moment to lift a widget, then drag; let go without moving for its menu (same as desktop icons; uses the icon hold time).
+- New RetroDesk widgets in Add Widget: Analog clock, Digital clock, Calendar, Battery and storage, Note.
+
+## v2.0 notes
+- New Clock program: Alarms (analog face, repeat days, label, custom sound file), Timer (several at once, pause/resume), Stopwatch (laps), World clocks (any city, offset from local).
+- Alarms and timers ring even when RetroDesk is closed: an alarm service plays the sound and vibrates, with a Snooze (10 min) and Dismiss notification. They are scheduled as system alarm clocks, so no exact-alarm permission is needed, and they are restored after a restart. Allow notifications when asked (Android 13+).
+- A small clock glyph appears in the tray while an alarm or timer is set; tap it to open Clock. The Analog and Digital clock widgets open Clock when tapped. Run: "clock".

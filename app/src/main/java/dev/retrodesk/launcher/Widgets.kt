@@ -14,7 +14,13 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.positionChange
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -226,8 +232,11 @@ private fun WidgetFrame(s: LauncherState, ctl: WidgetController, id: Int, ghost:
     val item = s.widgets.firstOrNull { it.id == id } ?: return
     val k = s.skin
     val dens = LocalDensity.current.density
-    val view = remember(id) { ctl.createView(id) }
-    val label = remember(id) { ctl.label(id) }
+    val rd = remember(id) { rdKind(id) }
+    val view = remember(id) { if (rd == null) ctl.createView(id) else null }
+    val label = remember(id) { rd?.label ?: ctl.label(id) }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    var lifted by remember { mutableStateOf(false) }
     var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val shape = if (k == SkinKind.AERO) RoundedCornerShape(6.dp) else RoundedCornerShape(0.dp)
     val frame = when (k) {
@@ -244,6 +253,7 @@ private fun WidgetFrame(s: LauncherState, ctl: WidgetController, id: Int, ghost:
     Column(
         Modifier.offset { IntOffset((item.x * dens).roundToInt(), (item.y * dens).roundToInt()) }
             .size(item.w.dp, item.h.dp)
+            .alpha(if (lifted) 0.8f else 1f)
             .onGloballyPositioned { coords = it }
             .then(frame),
     ) {
@@ -252,15 +262,42 @@ private fun WidgetFrame(s: LauncherState, ctl: WidgetController, id: Int, ghost:
         Row(
             Modifier.fillMaxWidth().height(GRIP_H.dp)
                 .then(if (k == SkinKind.AERO) Modifier.background(Pal.widgetGrip, capShape) else Modifier.background(Pal.titleBrush(true), capShape))
-                .pointerInput(id) {
-                    detectDragGestures(
-                        onDragStart = { s.widgetToFront(id); showGhost() },
-                        onDragEnd = { ghost.target = null; s.settleWidget(id) },
-                        onDragCancel = { ghost.target = null; s.settleWidget(id) },
-                        onDrag = { ch, a -> ch.consume(); s.updateWidget(id) { it.copy(x = it.x + a.x / density, y = it.y + a.y / density) }; showGhost() },
-                    )
+                // Same as desktop icons: hold for a moment to pick it up, then drag; let go without moving for the menu.
+                .pointerInput(id, s.iconHoldMs) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        val slop = viewConfiguration.touchSlop
+                        var total = Offset.Zero
+                        val first: String? = withTimeoutOrNull(s.iconHoldMs.toLong()) {
+                            var r: String? = null
+                            while (r == null) {
+                                val ch = awaitPointerEvent().changes.first()
+                                if (!ch.pressed) r = "up"
+                                else { total += ch.positionChange(); if (total.getDistance() > slop) r = "move" }
+                            }
+                            r
+                        }
+                        if (first != null) return@awaitEachGesture
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        lifted = true; s.widgetToFront(id); showGhost()
+                        total = Offset.Zero
+                        var moving = false
+                        while (true) {
+                            val ch = awaitPointerEvent().changes.first()
+                            if (!ch.pressed) break
+                            val d = ch.positionChange()
+                            if (!moving) {
+                                total += d
+                                if (total.getDistance() > slop) { moving = true; s.menu = null; s.updateWidget(id) { it.copy(x = it.x + total.x / density, y = it.y + total.y / density) }; showGhost() }
+                            } else {
+                                ch.consume()
+                                s.updateWidget(id) { it.copy(x = it.x + d.x / density, y = it.y + d.y / density) }; showGhost()
+                            }
+                        }
+                        ghost.target = null; lifted = false; s.settleWidget(id)
+                        if (!moving) openMenu(down.position)
+                    }
                 }
-                .pointerInput(id) { detectTapGestures(onLongPress = { openMenu(it) }) }
                 .padding(start = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -281,7 +318,8 @@ private fun WidgetFrame(s: LauncherState, ctl: WidgetController, id: Int, ghost:
             }
         }
         Box(Modifier.fillMaxWidth().weight(1f).then(if (k == SkinKind.LUNA) Modifier.background(Pal.face) else Modifier)) {
-            if (view != null) {
+            if (rd != null) RdWidgetBody(s, id, rd)
+            else if (view != null) {
                 AndroidView(
                     factory = { view.also { (it.parent as? android.view.ViewGroup)?.removeView(it) } },
                     modifier = Modifier.fillMaxSize(),
@@ -372,14 +410,41 @@ fun GadgetPicker(s: LauncherState, w: Win) {
                 Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) { T("✕", color = Pal.muted) }
             }
         }
+        val rdShown = remember(q) { val t = q.trim(); RdWidget.entries.filter { t.isEmpty() || it.label.contains(t, true) || "retrodesk".contains(t, true) } }
         val count = shown.values.sumOf { it.size }
         T(
             if (q.isBlank()) "${all.size} widgets from ${shown.size} apps" else "$count of ${all.size} widgets",
             color = Pal.muted, size = 12.sp, maxLines = 1,
         )
         LazyColumn(Modifier.fillMaxWidth().weight(1f).field(k).padding(2.dp)) {
-            if (all.isEmpty()) item { T("No widgets found", Modifier.padding(10.dp), color = Pal.muted) }
-            else if (shown.isEmpty()) item { T("No widgets match \u201C${q.trim()}\u201D.", Modifier.padding(10.dp), color = Pal.muted) }
+            if (all.isEmpty() && rdShown.isEmpty()) item { T("No widgets found", Modifier.padding(10.dp), color = Pal.muted) }
+            else if (shown.isEmpty() && rdShown.isEmpty()) item { T("No widgets match \u201C${q.trim()}\u201D.", Modifier.padding(10.dp), color = Pal.muted) }
+            if (rdShown.isNotEmpty()) {
+                item(key = "h:rd") {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        T("RetroDesk", color = Pal.legend, bold = true, size = 12.sp, maxLines = 1)
+                        Box(Modifier.weight(1f).height(1.dp).background(Pal.groupLine))
+                    }
+                }
+                items(rdShown, key = { "rd:" + it.name }) { e ->
+                    Pressable(Modifier.fillMaxWidth(), onClick = { s.close(w); s.addRdWidget(e) }) { p ->
+                        Row(
+                            Modifier.fillMaxWidth().then(if (p) Modifier.background(Pal.selection) else Modifier).padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { Image(Glyphs.gadget, null, Modifier.size(36.dp)) }
+                            Column(Modifier.weight(1f)) {
+                                T(e.label, color = if (p) Pal.selectionText else Pal.text, maxLines = 1)
+                                val (cx, cy) = s.cellsFor(e.w, e.h)
+                                T("$cx × $cy", color = if (p) Pal.selectionMuted else Pal.muted, size = 12.sp, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
             shown.forEach { (app, entries) ->
                 item(key = "h:$app") {
                     // Group header, styled like a list group in each theme.

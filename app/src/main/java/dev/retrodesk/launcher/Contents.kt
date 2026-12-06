@@ -78,7 +78,7 @@ fun WindowContent(s: LauncherState, w: Win) {
     when (w.kind) {
         Builtin.MY_PHONE -> MyPhone(s, w)
         Builtin.BIN -> RecycleBin(s)
-        Builtin.NOTEPAD -> Notepad(s)
+        Builtin.NOTEPAD -> Notepad(s, w)
         Builtin.CALC -> Calculator(s.skin)
         Builtin.DISPLAY -> DisplayProps(s, w)
         Builtin.CALENDAR -> DateTime(s, w)
@@ -98,6 +98,8 @@ fun WindowContent(s: LauncherState, w: Win) {
         Builtin.SHUTDOWN -> ShutDown(s, w)
         Builtin.WEB -> WebExplorer(s, w)
         Builtin.CMD -> CommandPrompt(s, w)
+        Builtin.CAMERA -> CameraApp(s, w)
+        Builtin.CLOCK -> ClockApp(s, w)
         Builtin.RUN -> RunDialog(s, w)
         Builtin.WEB_TOOL -> WebTool(s, w)
         Builtin.SWITCHER -> {}
@@ -293,12 +295,14 @@ private fun RecycleBin(s: LauncherState) {
 
 // ---------- Notepad ----------
 @Composable
-private fun Notepad(s: LauncherState) {
+private fun Notepad(s: LauncherState, w: Win) {
     val k = s.skin
-    var tv by remember(s.noteRev) { mutableStateOf(TextFieldValue(s.notes, TextRange(0))) }
+    val d = s.noteDoc(w)
+    var tv by remember(d.rev) { mutableStateOf(TextFieldValue(d.text, TextRange(0))) }
     var find by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
-    fun set(v: TextFieldValue) { tv = v; s.saveNotes(v.text) }
+    var repl by remember { mutableStateOf<String?>(null) }
+    fun set(v: TextFieldValue) { tv = v; s.saveNotes(d, v.text) }
     /** Replace the selection (or insert at the cursor), as Notepad's Paste and F5 did. */
     fun insert(text: String) {
         val a = tv.selection.min; val b = tv.selection.max
@@ -310,16 +314,16 @@ private fun Notepad(s: LauncherState) {
         if (i < 0) i = tv.text.indexOf(q, 0, ignoreCase = true)
         if (i < 0) status = "Cannot find \u201C$q\u201D" else { tv = tv.copy(selection = TextRange(i, i + q.length)); status = null }
     }
-    fun save() { if (s.noteUri == null || !s.noteSave()) s.noteSaveAs() }
+    fun save() { if (d.uri == null || !s.noteSave(d)) s.noteSaveAs(d) }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
             MenuBarItem(s, "File") {
                 listOf(
-                    MenuItem("New") { s.noteNew() },
-                    MenuItem("Open…") { s.noteOpenPicker() },
+                    MenuItem("New") { s.noteNew(d) },
+                    MenuItem("Open…") { s.noteOpenPicker(d) },
                     MenuItem("Save", bold = true) { save() },
-                    MenuItem("Save As…") { s.noteSaveAs() },
+                    MenuItem("Save As…") { s.noteSaveAs(d) },
                     MenuItem("-"),
                     MenuItem("Send to…", enabled = tv.text.isNotBlank()) { s.shareText(tv.text) },
                 )
@@ -333,6 +337,7 @@ private fun Notepad(s: LauncherState) {
                     MenuItem("Delete", enabled = hasSel) { insert("") },
                     MenuItem("-"),
                     MenuItem("Find…") { find = find ?: "" },
+                    MenuItem("Replace…") { find = find ?: ""; repl = repl ?: "" },
                     MenuItem("Select All") { tv = tv.copy(selection = TextRange(0, tv.text.length)) },
                     MenuItem("Time/Date") { insert(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date())) },
                 )
@@ -359,7 +364,32 @@ private fun Notepad(s: LauncherState) {
                     keyboardActions = KeyboardActions(onSearch = { findNext(q) }),
                 )
                 SkinButton(k, "Find next") { findNext(q) }
-                Pressable(onClick = { find = null; status = null }) { Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { T("✕") } }
+                Pressable(onClick = { find = null; repl = null; status = null }) { Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { T("✕") } }
+            }
+            repl?.let { r ->
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    BasicTextField(
+                        value = r, onValueChange = { repl = it }, singleLine = true,
+                        modifier = Modifier.weight(1f).height(32.dp).field(k).padding(horizontal = 6.dp, vertical = 7.dp),
+                        textStyle = TextStyle(fontSize = 14.sp, color = Pal.text),
+                    )
+                    SkinButton(k, "Replace") {
+                        val sel = tv.text.substring(tv.selection.min, tv.selection.max)
+                        if (q.isNotEmpty() && sel.equals(q, ignoreCase = true)) insert(r)
+                        findNext(q)
+                    }
+                    SkinButton(k, "All") {
+                        if (q.isNotEmpty()) {
+                            val rx = Regex(Regex.escape(q), RegexOption.IGNORE_CASE)
+                            val n = rx.findAll(tv.text).count()
+                            if (n > 0) set(TextFieldValue(rx.replace(tv.text, Regex.escapeReplacement(r)), TextRange(0)))
+                            status = "Replaced $n"
+                        }
+                    }
+                }
             }
         }
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).padding(2.dp).field(k)) {
@@ -506,6 +536,12 @@ private fun DisplayProps(s: LauncherState, w: Win) {
                     Group(k, "Open desktop icons with") {
                         Choice(k, "One tap", !s.tapDouble, radio = true) { s.tapDouble = false; s.saveSettings() }
                         Choice(k, "Double tap", s.tapDouble, radio = true) { s.tapDouble = true; s.saveSettings() }
+                    }
+                    Group(k, "Windows") {
+                        Choice(k, "Open RetroDesk programs full screen", s.openFull, radio = false) { s.openFull = !s.openFull; s.saveSettings() }
+                    }
+                    Group(k, "Taskbar") {
+                        Choice(k, "Group windows of the same program", s.taskGroup, radio = false) { s.taskGroup = !s.taskGroup; s.saveSettings() }
                     }
                     Group(k, "Menu size") {
                         listOf("Extra small" to 0.7f, "Small" to 0.85f, "Normal" to 1f, "Large" to 1.25f, "Extra large" to 1.5f).forEach { (n, v) ->

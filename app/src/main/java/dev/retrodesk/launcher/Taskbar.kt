@@ -115,7 +115,12 @@ fun Taskbar(s: LauncherState) {
                 .horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            s.windows.filter { !it.kind.dialog }.forEach { w -> key(w.id) { TaskButton(s, w) } }
+            val shown = s.windows.filter { !it.kind.dialog }
+            if (s.taskGroup) {
+                shown.groupBy { it.kind.key + (if (it.kind == Builtin.APPWIN) "#" + it.arg else "") }.forEach { (gk, ws) ->
+                    key(gk) { if (ws.size == 1) TaskButton(s, ws[0]) else TaskGroupButton(s, ws) }
+                }
+            } else shown.forEach { w -> key(w.id) { TaskButton(s, w) } }
             s.androidWins.forEach { w -> key("a:" + w.pkg) { AppTaskButton(s, w) } }
         }
         if (!s.topBar) Tray(s)
@@ -289,6 +294,44 @@ private fun TaskButton(s: LauncherState, w: Win) {
     }
 }
 
+/** One button for several windows of the same program: a count badge, tap for a list, hold for a preview. */
+@Composable
+private fun TaskGroupButton(s: LauncherState, ws: List<Win>) {
+    val k = s.skin
+    val top = ws.maxByOrNull { it.z } ?: ws.first()
+    val active = s.focused in ws
+    val (bounds, track) = rememberBounds()
+    Pressable(
+        Modifier.onGloballyPositioned { r -> val b = r.boundsInRoot(); ws.forEach { s.taskRects[it.id] = b } }.then(track),
+        onLongClick = { bounds()?.let { s.taskPreview = TaskPreview(top, it) } ?: s.tipAbove(s.title(top), null) },
+        onClick = {
+            val b = bounds()
+            val items = buildList {
+                ws.forEach { w -> add(MenuItem(s.title(w), bold = s.focused == w, checked = if (s.focused == w) true else null) { s.taskTap(w) }) }
+                add(MenuItem("-"))
+                if (top.kind.multi) add(MenuItem("New window") { s.open(top.kind, arg = top.arg, newWindow = true) })
+                add(MenuItem("Close all (${ws.size})") { ws.toList().forEach { s.close(it) } })
+            }
+            s.menu = MenuSpec(b?.left ?: 100f, b?.top ?: 100f, items)
+        },
+    ) { p ->
+        val down = p || active
+        val sh = RoundedCornerShape(3.dp)
+        val m = Modifier.size(42.dp, 38.dp).then(
+            when (k) {
+                SkinKind.CLASSIC -> Modifier.bevel(sunken = down, fill = if (active) Pal.light else Pal.face)
+                else -> Modifier.background(Pal.taskButton(down), sh).border(1.dp, Pal.taskButtonLine, sh)
+            },
+        )
+        Box(m, contentAlignment = Alignment.Center) {
+            WinIcon(s, top, 24.dp)
+            Box(Modifier.align(Alignment.BottomEnd).padding(2.dp).background(Pal.selection, CircleShape).padding(horizontal = 4.dp)) {
+                T("${ws.size}", size = 10.sp, bold = true, color = Pal.selectionText)
+            }
+        }
+    }
+}
+
 private enum class Net { WIFI, CELL, NONE }
 
 /** Clock, battery, network and volume, polled once a second. */
@@ -377,6 +420,17 @@ private fun TrayItems(s: LauncherState, st: SysStatus, fg: Color, top: Boolean) 
     TrayIcon(s, if (st.muted) "Volume: Muted" else "Volume", top, onClick = { s.mediaFlyout = false; s.flyout = if (s.flyout == "volume") null else "volume" }) { SpeakerGlyph(st.muted, fg) }
     if (st.battery >= 0) TrayIcon(s, "${st.battery}%" + if (st.charging) " (charging)" else " remaining", top,
         onClick = { s.mediaFlyout = false; s.flyout = if (s.flyout == "battery") null else "battery" }) { BatteryGlyph(st.battery, st.charging, fg) }
+    // An alarm or timer is set: a small clock glyph with the next ring time.
+    val nextRing = remember(st.now / 5000) { ClockStore.nextEvent(s.prefs) }
+    if (nextRing != null) TrayIcon(s, "Next alarm: " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(nextRing)), top, onClick = { s.open(Builtin.CLOCK) }) {
+        Canvas(Modifier.size(16.dp)) {
+            val u = size.width / 16f
+            drawCircle(fg, 6f * u, Offset(8 * u, 9 * u), style = Stroke(1.6f * u))
+            drawLine(fg, Offset(8 * u, 9 * u), Offset(8 * u, 5.5f * u), 1.4f * u)
+            drawLine(fg, Offset(8 * u, 9 * u), Offset(10.5f * u, 10.5f * u), 1.4f * u)
+            drawCircle(fg, 2f * u, Offset(2.5f * u, 3.5f * u)); drawCircle(fg, 2f * u, Offset(13.5f * u, 3.5f * u))
+        }
+    }
     val (bounds, track) = rememberBounds()
     Pressable(
         track,
