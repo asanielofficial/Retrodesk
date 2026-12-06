@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -332,7 +333,7 @@ private fun ColumnScope.WorldTab(s: LauncherState) {
             SmallButton(k, "✕") { adding = false; q = "" }
         }
         androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().weight(1f).padding(top = 6.dp)) {
-            androidx.compose.foundation.lazy.items(shown, key = { it }) { id ->
+            items(shown, key = { it }) { id ->
                 Pressable(Modifier.fillMaxWidth(), onClick = { if (id !in zones) commit(zones + id); adding = false; q = "" }) { p ->
                     Row(Modifier.fillMaxWidth().then(if (p) Modifier.background(Pal.selection) else Modifier).padding(horizontal = 6.dp, vertical = 8.dp)) {
                         T(city(id), Modifier.weight(1f), color = if (p) Pal.selectionText else Pal.text, maxLines = 1)
