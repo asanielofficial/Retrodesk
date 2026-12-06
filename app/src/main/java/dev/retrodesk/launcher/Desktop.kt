@@ -38,6 +38,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
@@ -66,7 +67,7 @@ fun DesktopBackground(s: LauncherState) {
                     onDragEnd = {
                         val t = 64.dp.toPx()
                         if (dy > t) s.expandShade()
-                        else if (dy < -t) { s.allPrograms = false; s.rdPrograms = false; s.startOpen = true }
+                        else if (dy < -t) { s.allPrograms = s.startDirectAll; s.rdPrograms = false; s.startOpen = true }
                     },
                     onVerticalDrag = { ch, d -> dy += d; ch.consume() },
                 )
@@ -123,6 +124,7 @@ private fun DeskIcon(s: LauncherState, item: DeskItem, cellW: Float, cellH: Floa
     val sel = s.selected == item.key
     val k = s.skin
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     if (item.key == Builtin.BIN.key) androidx.compose.runtime.DisposableEffect(Unit) { onDispose { s.dropTargets.remove("desk-bin") } }
 
     Column(
@@ -148,8 +150,8 @@ private fun DeskIcon(s: LauncherState, item: DeskItem, cellW: Float, cellH: Floa
                     val slop = viewConfiguration.touchSlop
                     var total = Offset.Zero
 
-                    // Phase 1: tap, drag, or hold long enough for the menu.
-                    val first: String? = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                    // Phase 1: a tap launches; a swipe is left alone; holding picks the icon up.
+                    val first: String? = withTimeoutOrNull(s.iconHoldMs.toLong()) {
                         var r: String? = null
                         while (r == null) {
                             val ch = awaitPointerEvent().changes.first()
@@ -159,35 +161,56 @@ private fun DeskIcon(s: LauncherState, item: DeskItem, cellW: Float, cellH: Floa
                         r
                     }
 
-                    var moving = first == "move"
                     if (first == "up") {
                         val now = System.currentTimeMillis()
                         if (!s.tapDouble || now - lastTap < 450) { lastTap = 0; s.launch(item.key) } else lastTap = now
                         return@awaitEachGesture
                     }
-                    if (first == null) {
-                        val p = coords?.localToRoot(down.position) ?: down.position
-                        s.menu = MenuSpec(p.x, p.y, iconMenu(s, item.key))
-                        total = Offset.Zero
-                    } else {
-                        dragging = true; drag = total
-                    }
+                    if (first == "move") return@awaitEachGesture // moved before the hold finished: not a pick-up
 
-                    // Phase 2: follow the finger until release.
+                    // Held long enough: the icon lifts. Letting go without moving opens its menu.
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    dragging = true; total = Offset.Zero
+                    var moving = false
+                    var hoverKey: String? = null
+                    var hoverSince = 0L
+                    var armed = false
+
+                    // Phase 2: follow the finger until release; hovering over another icon arms grouping.
                     while (true) {
-                        val ch = awaitPointerEvent().changes.first()
+                        val wait = if (moving && hoverKey != null && !armed) (s.groupHoldMs - (System.currentTimeMillis() - hoverSince)).coerceAtLeast(0L) else -1L
+                        val ev = if (wait >= 0) withTimeoutOrNull(wait) { awaitPointerEvent() } else awaitPointerEvent()
+                        if (ev == null) { // stayed over the same icon long enough
+                            armed = true; s.armedKey = hoverKey
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            continue
+                        }
+                        val ch = ev.changes.first()
                         if (!ch.pressed) break
                         val d = ch.positionChange()
                         if (!moving) {
                             total += d
-                            if (total.getDistance() > slop * 2) { moving = true; dragging = true; s.menu = null; drag = total }
+                            if (total.getDistance() > slop) { moving = true; s.menu = null; drag = total }
                         } else { drag += d; ch.consume() }
+                        if (moving) {
+                            val cc = ((item.c * cellW * dens + drag.x) / (cellW * dens)).roundToInt()
+                            val rr = ((item.r * cellH * dens + drag.y) / (cellH * dens)).roundToInt()
+                            val over = s.desk.firstOrNull { it.key != item.key && it.c == cc && it.r == rr }?.key
+                            if (over != hoverKey) {
+                                hoverKey = over; hoverSince = System.currentTimeMillis(); armed = false; s.armedKey = null
+                                if (over != null && s.groupHoldMs <= 0) { armed = true; s.armedKey = over }
+                            }
+                        }
                     }
                     if (moving) {
                         val px = item.c * cellW * dens + drag.x
                         val py = item.r * cellH * dens + drag.y
-                        s.drop(item.key, (px / (cellW * dens)).roundToInt(), (py / (cellH * dens)).roundToInt())
+                        s.drop(item.key, (px / (cellW * dens)).roundToInt(), (py / (cellH * dens)).roundToInt(), group = armed && hoverKey != null)
+                    } else {
+                        val p = coords?.localToRoot(down.position) ?: down.position
+                        s.menu = MenuSpec(p.x, p.y, iconMenu(s, item.key))
                     }
+                    s.armedKey = null
                     drag = Offset.Zero; dragging = false
                 }
             }
@@ -196,7 +219,9 @@ private fun DeskIcon(s: LauncherState, item: DeskItem, cellW: Float, cellH: Floa
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         val iconSize = if (s.iconLarge) 48.dp else 38.dp
-        val iconBox = if (sel && k == SkinKind.AERO)
+        val armedHere = s.armedKey == item.key
+        val iconBox = if (armedHere) Modifier.background(Pal.selection, RoundedCornerShape(4.dp)).border(2.dp, Pal.focusDots, RoundedCornerShape(4.dp)).padding(3.dp)
+        else if (sel && k == SkinKind.AERO)
             Modifier.background(Pal.iconGlass, RoundedCornerShape(4.dp)).border(1.dp, Pal.iconGlassLine, RoundedCornerShape(4.dp)).padding(3.dp)
         else Modifier.padding(3.dp)
         // Classic and Luna shade a selected icon with the highlight colour, as Explorer did.

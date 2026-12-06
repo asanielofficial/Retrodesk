@@ -78,7 +78,7 @@ fun WindowContent(s: LauncherState, w: Win) {
     when (w.kind) {
         Builtin.MY_PHONE -> MyPhone(s, w)
         Builtin.BIN -> RecycleBin(s)
-        Builtin.NOTEPAD -> Notepad(s)
+        Builtin.NOTEPAD -> Notepad(s, w)
         Builtin.CALC -> Calculator(s.skin)
         Builtin.DISPLAY -> DisplayProps(s, w)
         Builtin.CALENDAR -> DateTime(s, w)
@@ -98,6 +98,7 @@ fun WindowContent(s: LauncherState, w: Win) {
         Builtin.SHUTDOWN -> ShutDown(s, w)
         Builtin.WEB -> WebExplorer(s, w)
         Builtin.CMD -> CommandPrompt(s, w)
+        Builtin.CAMERA -> CameraApp(s, w)
         Builtin.RUN -> RunDialog(s, w)
         Builtin.WEB_TOOL -> WebTool(s, w)
         Builtin.SWITCHER -> {}
@@ -293,12 +294,13 @@ private fun RecycleBin(s: LauncherState) {
 
 // ---------- Notepad ----------
 @Composable
-private fun Notepad(s: LauncherState) {
+private fun Notepad(s: LauncherState, w: Win) {
     val k = s.skin
-    var tv by remember(s.noteRev) { mutableStateOf(TextFieldValue(s.notes, TextRange(0))) }
+    val d = s.noteDoc(w)
+    var tv by remember(d.rev) { mutableStateOf(TextFieldValue(d.text, TextRange(0))) }
     var find by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
-    fun set(v: TextFieldValue) { tv = v; s.saveNotes(v.text) }
+    fun set(v: TextFieldValue) { tv = v; s.saveNotes(d, v.text) }
     /** Replace the selection (or insert at the cursor), as Notepad's Paste and F5 did. */
     fun insert(text: String) {
         val a = tv.selection.min; val b = tv.selection.max
@@ -310,16 +312,16 @@ private fun Notepad(s: LauncherState) {
         if (i < 0) i = tv.text.indexOf(q, 0, ignoreCase = true)
         if (i < 0) status = "Cannot find \u201C$q\u201D" else { tv = tv.copy(selection = TextRange(i, i + q.length)); status = null }
     }
-    fun save() { if (s.noteUri == null || !s.noteSave()) s.noteSaveAs() }
+    fun save() { if (d.uri == null || !s.noteSave(d)) s.noteSaveAs(d) }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
             MenuBarItem(s, "File") {
                 listOf(
-                    MenuItem("New") { s.noteNew() },
-                    MenuItem("Open…") { s.noteOpenPicker() },
+                    MenuItem("New") { s.noteNew(d) },
+                    MenuItem("Open…") { s.noteOpenPicker(d) },
                     MenuItem("Save", bold = true) { save() },
-                    MenuItem("Save As…") { s.noteSaveAs() },
+                    MenuItem("Save As…") { s.noteSaveAs(d) },
                     MenuItem("-"),
                     MenuItem("Send to…", enabled = tv.text.isNotBlank()) { s.shareText(tv.text) },
                 )
@@ -463,7 +465,7 @@ private fun DisplayProps(s: LauncherState, w: Win) {
     val ctx = LocalContext.current
     val pend = remember(w.id) { PendingTheme() }
     Pad {
-        Tabs(k, listOf("Theme", "Desktop", "Behavior", "Keyboard", "System"), w.tab) { w.tab = it }
+        Tabs(k, listOf("Theme", "Desktop", "Behavior", "Apps", "Start menu", "Keyboard", "System"), w.tab) { w.tab = it }
         Column(Modifier.fillMaxWidth().panel(k).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             when (w.tab) {
                 0 -> ThemesTab(s, pend)
@@ -507,6 +509,27 @@ private fun DisplayProps(s: LauncherState, w: Win) {
                         Choice(k, "One tap", !s.tapDouble, radio = true) { s.tapDouble = false; s.saveSettings() }
                         Choice(k, "Double tap", s.tapDouble, radio = true) { s.tapDouble = true; s.saveSettings() }
                     }
+                    Group(k, "Windows") {
+                        Choice(k, "Open RetroDesk programs full screen", s.openFull, radio = false) { s.openFull = !s.openFull; s.saveSettings() }
+                    }
+                    Group(k, "Taskbar") {
+                        Choice(k, "Group windows of the same program", s.taskGroup, radio = false) { s.taskGroup = !s.taskGroup; s.saveSettings() }
+                    }
+                    Group(k, "Menu size") {
+                        listOf("Extra small" to 0.7f, "Small" to 0.85f, "Normal" to 1f, "Large" to 1.25f, "Extra large" to 1.5f).forEach { (n, v) ->
+                            Choice(k, n, s.menuScale == v, radio = true) { s.menuScale = v; s.saveSettings() }
+                        }
+                    }
+                    Group(k, "Hold an icon before it moves") {
+                        listOf("Short" to 300, "Normal" to 500, "Long" to 800).forEach { (n, ms) ->
+                            Choice(k, n, s.iconHoldMs == ms, radio = true) { s.iconHoldMs = ms; s.saveSettings() }
+                        }
+                    }
+                    Group(k, "Hover over an icon before it groups") {
+                        listOf("At once" to 0, "Normal" to 900, "Long" to 1500).forEach { (n, ms) ->
+                            Choice(k, n, s.groupHoldMs == ms, radio = true) { s.groupHoldMs = ms; s.saveSettings() }
+                        }
+                    }
                     Group(k, "Taskbar") {
                         Choice(k, "Tray and clock in the top bar", s.topBar, radio = false) { s.topBar = !s.topBar; s.saveSettings() }
                         Choice(k, "Show seconds", s.seconds, radio = false) { s.seconds = !s.seconds; s.saveSettings() }
@@ -516,7 +539,9 @@ private fun DisplayProps(s: LauncherState, w: Win) {
                         Choice(k, "Pixel-crisp icons (32×32)", s.pixelIcons, radio = false) { s.pixelIcons = !s.pixelIcons; s.saveSettings() }
                     }
                 }
-                3 -> KeyboardTab(s)
+                3 -> AppsTab(s)
+                4 -> StartTab(s)
+                5 -> KeyboardTab(s)
                 else -> SystemTab(s, ctx)
             }
         }
@@ -726,44 +751,6 @@ private fun AccessRow(s: LauncherState, label: String, granted: Boolean, onAllow
 }
 
 // ---------- Date and Time ----------
-@Composable
-private fun DateTime(s: LauncherState, w: Win) {
-    val k = s.skin
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000 - now % 1000) } }
-    val today = Calendar.getInstance()
-    val cal = Calendar.getInstance().apply { set(Calendar.DAY_OF_MONTH, 1); add(Calendar.MONTH, w.month) }
-    val title = java.text.SimpleDateFormat("LLLL yyyy", java.util.Locale.getDefault()).format(cal.time)
-    val first = cal.get(Calendar.DAY_OF_WEEK) - 1
-    val days = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
-    val isThisMonth = w.month == 0
-    Pad {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            SmallButton(k, "◀") { w.month-- }
-            T(title, Modifier.weight(1f), bold = true, align = TextAlign.Center)
-            SmallButton(k, "▶") { w.month++ }
-        }
-        Column(Modifier.fillMaxWidth().field(k).padding(6.dp)) {
-            val cells = listOf("S", "M", "T", "W", "T", "F", "S") + List(first) { "" } + (1..days).map { it.toString() }
-            cells.chunked(7).forEachIndexed { ri, row ->
-                Row(Modifier.fillMaxWidth()) {
-                    row.forEach { c ->
-                        val on = isThisMonth && ri > 0 && c == today.get(Calendar.DAY_OF_MONTH).toString()
-                        Box(Modifier.weight(1f).height(34.dp).then(if (on) Modifier.background(Pal.selection) else Modifier), contentAlignment = Alignment.Center) {
-                            T(c, color = if (on) Pal.selectionText else if (ri == 0) Pal.muted else Pal.text, bold = ri == 0)
-                        }
-                    }
-                    repeat(7 - row.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
-        }
-        T(
-            DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date(now)),
-            Modifier.fillMaxWidth().padding(top = 8.dp), size = 30.sp, align = TextAlign.Center,
-        )
-    }
-}
-
 // ---------- Notifications ----------
 @Composable
 private fun Notifications(s: LauncherState, w: Win) {
@@ -823,14 +810,15 @@ private fun NotifCard(s: LauncherState, n: TrayNotif, app: AppInfo?, live: Boole
     var expanded by remember(n.key) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().field(k).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            // Tap: details window. Long-press: expand in place.
-            Pressable(Modifier.weight(1f), onClick = { s.open(Builtin.NOTIFDETAIL, arg = n.key) }, onLongClick = { expanded = !expanded }) {
+            // Tap: open the app (in a window per your setting). Long-press: expand in place. ⓘ: details window.
+            Pressable(Modifier.weight(1f), onClick = { s.openNotifApp(n) }, onLongClick = { expanded = !expanded }) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     if (n.title.isNotBlank()) T(n.title, bold = true, maxLines = 2)
                     val body = if (expanded && n.bigText.isNotBlank()) n.bigText else n.text.ifBlank { n.bigText }
                     if (body.isNotBlank()) T(body, maxLines = if (expanded) 30 else 3, size = 13.sp)
                 }
             }
+            SmallButton(k, "ⓘ") { s.open(Builtin.NOTIFDETAIL, arg = n.key) }
             if (live && n.clearable) SmallButton(k, "✕") { NotifHub.dismiss(n.key) }
         }
         n.picture?.let { pic ->
@@ -909,7 +897,7 @@ private fun NotifDetail(s: LauncherState, w: Win) {
         if (player != null) MiniPlayer(s, player) else if (live) NotifActions(s, n)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
             SkinButton(k, "Open app", enabled = n.intent != null || app != null) {
-                if (n.intent != null) NotifHub.open(n) else app?.let { s.launch(it.key) }
+                s.openNotifApp(n)
                 s.close(w)
             }
             if (live && n.clearable) SkinButton(k, "Dismiss") { NotifHub.dismiss(n.key); s.close(w) }

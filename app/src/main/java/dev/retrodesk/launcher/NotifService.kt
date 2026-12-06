@@ -60,13 +60,26 @@ object NotifHub {
         runCatching { service?.cancelAllNotifications() }
     }
 
-    fun open(n: TrayNotif) {
-        runCatching { n.intent?.send() }
+    /**
+     * Sends a notification's PendingIntent, explicitly allowing it to start an activity (Android 14+ blocks that
+     * by default, which is why Open app did nothing). False if it was missing, cancelled or refused.
+     */
+    private fun send(pi: PendingIntent?): Boolean {
+        pi ?: return false
+        return runCatching {
+            val opts = if (android.os.Build.VERSION.SDK_INT >= 34)
+                android.app.ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                    .toBundle()
+            else null
+            pi.send(null, 0, null, null, null, null, opts)
+            true
+        }.getOrDefault(false)
     }
 
-    fun act(a: NotifAction) {
-        runCatching { a.intent?.send() }
-    }
+    fun open(n: TrayNotif): Boolean = send(n.intent)
+
+    fun act(a: NotifAction): Boolean = send(a.intent)
 
     /** Sends typed text through a Reply action. */
     fun reply(ctx: Context, a: NotifAction, text: String): Boolean {

@@ -30,3 +30,32 @@ To build from a terminal instead, run `gradle wrapper` once to create `gradlew`,
 - Several windows of one program: "Open in new window" on desktop icons, Start entries and Explorer folders, or "New window" in a window's title-bar menu. Works for My Phone, File Explorer, Calculator, Image Viewer, Media Player, Task Manager, Web Explorer, Command Prompt and Android apps (RetroDesk windows or Android floating windows). Notepad stays single because it holds one global document. Extra windows are titled "(2)", "(3)".
 - Start menu: "RetroDesk Programs" folder with RetroDesk's own programs, above All Programs (and above Programs in the Classic look).
 - Hardware keyboard shortcuts (Shortcuts.kt): Control Panel → Keyboard lists every action; tap one and press new keys to rebind, clear it, restore defaults or switch shortcuts off. Chords need a modifier; the Windows key alone opens Start. Android may swallow some combinations (Alt+Tab on certain phones) before the app sees them.
+
+## v1.3 notes
+- Task Manager: new Processes tab (PID, memory, owner; sort by memory/name/PID; apps only or all; End force-stops an app under Shizuku, otherwise a background kill). Performance adds per-core load (Shizuku), storage and battery. Applications tab gets "New task…" and End uses force-stop under Shizuku.
+- File Explorer: Duplicate, Copy path, Command Prompt here, Invert selection, Open in new window, selected size in the status bar. Hardware keys inside Explorer: Ctrl+A/C/X/V/D, Delete, F2, F5, Alt+Left/Right/Up, Ctrl+Shift+N (ignored while typing in the address or search box).
+- Control Panel → Apps: Android apps (filter All/Installed/System; Uninstall, ⋯ menu with Open, App info, Properties, Force stop, desktop/Start/Quick Launch) and, separately, RetroDesk programs (choose Desktop/Start/Quick Launch for each). System apps can be disabled only under Shizuku.
+
+## v1.4 notes
+- Desktop icons: hold (Control Panel → Behavior: Short/Normal/Long) before an icon lifts and can be dragged; a quick swipe does nothing. Let go without moving and the icon's menu opens. Hovering over another icon (default 0.9 s) arms grouping, filing into a folder or deleting on the Recycle Bin; the target highlights and buzzes. Dropping before it arms just lands in the nearest free cell.
+- Date and Time: tappable days, year/month jumps, Today, week-start Monday option, events from the phone's calendar (asks for Calendar permission) as dots plus a day agenda, New event / Open event / Open Calendar.
+- Control Panel → Apps: ⋯ menu on each RetroDesk program (Open, Properties, Force stop closes all its windows).
+- Control Panel → Start menu: open to All Programs, pinned/most-used counts, hide right-side items, show or hide RetroDesk Programs, user banner, Run, Stand By; All Programs ordering; reset.
+
+## v1.5 notes
+- Control Panel → Behavior → Menu size (Small / Normal / Large / Extra large) scales context menus and the tray flyouts.
+- Tray icons open flyouts: Battery (level bar, status, time to full, current, temperature, health, battery saver), Volume (media, ringtone and alarm sliders, ringer mode, mute) and Internet (Wi-Fi or mobile details, IP, speed estimate, shortcuts to Android's Internet panel and settings). Long-press still shows the tooltip.
+- A notification bell with a divider sits at the far left of the tray (top bar or taskbar) and opens Notifications; a dot shows when something is waiting.
+- Notifications → Open app: the PendingIntent is now sent with background-activity-start allowed (Android 14+ blocked it). v1.5.1: Open app launches the app through the normal launcher path, so it opens in a RetroDesk window when that is your setting.
+- v1.5.2: tapping a notification (in Notifications or its pop-up) opens its app the same way as Open app; the new ⓘ button on each card opens the details window. Menu size gains Extra small.
+
+## v1.6 notes
+- Start menu banner: richer Luna/Aero header (bigger frame, bold name, phone model underneath). Control Panel → Start menu → Your banner: name, picture (silhouette, initial, phone, music, globe, terminal, gear, or your own picture, cropped square), phone model on/off, Classic side-strip text.
+- Start menu size: Narrow / Normal / Wide, and Compact / Normal / Roomy rows.
+- "Also on the right" adds any RetroDesk program to the right column. Hold a pinned app in Start for Move up / Move down.
+
+## v1.7 notes
+- Taskbar groups windows of the same program into one button with a count (Control Panel > Behavior > Taskbar to turn off).
+- Notepad: every document has its own window; opening a file opens a new window unless the current one is empty.
+- New Camera app: photos and video, front/back, flash, timer, zoom, thumbnail. Saves to Pictures/RetroDesk and Movies/RetroDesk. Needs camera and microphone permission.
+- Full screen for RetroDesk programs: covers taskbar and top bar. Enter via window menu > Full screen, F11, or Control Panel > Behavior > Windows. Exit with the faded corner button, F11 or Back.

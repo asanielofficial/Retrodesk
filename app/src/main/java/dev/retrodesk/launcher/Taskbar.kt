@@ -115,7 +115,12 @@ fun Taskbar(s: LauncherState) {
                 .horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            s.windows.filter { !it.kind.dialog }.forEach { w -> key(w.id) { TaskButton(s, w) } }
+            val shown = s.windows.filter { !it.kind.dialog }
+            if (s.taskGroup) {
+                shown.groupBy { it.kind.key + (if (it.kind == Builtin.APPWIN) "#" + it.arg else "") }.forEach { (gk, ws) ->
+                    key(gk) { if (ws.size == 1) TaskButton(s, ws[0]) else TaskGroupButton(s, ws) }
+                }
+            } else shown.forEach { w -> key(w.id) { TaskButton(s, w) } }
             s.androidWins.forEach { w -> key("a:" + w.pkg) { AppTaskButton(s, w) } }
         }
         if (!s.topBar) Tray(s)
@@ -191,7 +196,7 @@ private fun StartButton(s: LauncherState) {
     Pressable(
         Modifier.onGloballyPositioned { s.startRect = it.boundsInRoot() },
         onLongClick = { s.startRect?.let { s.showTip("Click here to begin.", it.right, it.top) } },
-        onClick = { s.allPrograms = false; s.rdPrograms = false; s.startOpen = !s.startOpen },
+        onClick = { s.toggleStart() },
     ) { p ->
         val down = p || open
         val m = when (k) {
@@ -289,6 +294,44 @@ private fun TaskButton(s: LauncherState, w: Win) {
     }
 }
 
+/** One button for several windows of the same program: a count badge, tap for a list, hold for a preview. */
+@Composable
+private fun TaskGroupButton(s: LauncherState, ws: List<Win>) {
+    val k = s.skin
+    val top = ws.maxByOrNull { it.z } ?: ws.first()
+    val active = s.focused in ws
+    val (bounds, track) = rememberBounds()
+    Pressable(
+        Modifier.onGloballyPositioned { r -> val b = r.boundsInRoot(); ws.forEach { s.taskRects[it.id] = b } }.then(track),
+        onLongClick = { bounds()?.let { s.taskPreview = TaskPreview(top, it) } ?: s.tipAbove(s.title(top), null) },
+        onClick = {
+            val b = bounds()
+            val items = buildList {
+                ws.forEach { w -> add(MenuItem(s.title(w), bold = s.focused == w, checked = if (s.focused == w) true else null) { s.taskTap(w) }) }
+                add(MenuItem("-"))
+                if (top.kind.multi) add(MenuItem("New window") { s.open(top.kind, arg = top.arg, newWindow = true) })
+                add(MenuItem("Close all (${ws.size})") { ws.toList().forEach { s.close(it) } })
+            }
+            s.menu = MenuSpec(b?.left ?: 100f, b?.top ?: 100f, items)
+        },
+    ) { p ->
+        val down = p || active
+        val sh = RoundedCornerShape(3.dp)
+        val m = Modifier.size(42.dp, 38.dp).then(
+            when (k) {
+                SkinKind.CLASSIC -> Modifier.bevel(sunken = down, fill = if (active) Pal.light else Pal.face)
+                else -> Modifier.background(Pal.taskButton(down), sh).border(1.dp, Pal.taskButtonLine, sh)
+            },
+        )
+        Box(m, contentAlignment = Alignment.Center) {
+            WinIcon(s, top, 24.dp)
+            Box(Modifier.align(Alignment.BottomEnd).padding(2.dp).background(Pal.selection, CircleShape).padding(horizontal = 4.dp)) {
+                T("${ws.size}", size = 10.sp, bold = true, color = Pal.selectionText)
+            }
+        }
+    }
+}
+
 private enum class Net { WIFI, CELL, NONE }
 
 /** Clock, battery, network and volume, polled once a second. */
@@ -335,6 +378,20 @@ private fun LauncherState.trayTip(text: String, r: Rect?, top: Boolean) {
     if (top) showTip(text, r.center.x, r.bottom, below = true) else showTip(text, r.center.x, r.top)
 }
 
+/** The notification bell at the tray's far left, with a divider after it. Opens Notifications. */
+@Composable
+private fun BellButton(s: LauncherState, top: Boolean) {
+    val (bounds, track) = rememberBounds()
+    val any = NotifHub.items.any { !it.ongoing && !it.media }
+    Pressable(track, onLongClick = { s.trayTip("Notifications", bounds(), top) }, onClick = { s.flyout = null; s.open(Builtin.NOTIFY) }) {
+        Box(Modifier.width(26.dp).then(if (top) Modifier.fillMaxHeight() else Modifier.height(36.dp)), contentAlignment = Alignment.Center) {
+            Image(Glyphs.bell, "Notifications", Modifier.size(if (top) 16.dp else 18.dp))
+            if (any) Box(Modifier.align(Alignment.TopEnd).padding(top = if (top) 4.dp else 6.dp).size(7.dp).background(Pal.alert, CircleShape))
+        }
+    }
+    Box(Modifier.width(1.dp).height(if (top) 14.dp else 22.dp).background(Pal.taskbarDivider))
+}
+
 /** Apps with notifications, as small tray icons. */
 @Composable
 private fun NotifIcons(s: LauncherState, max: Int, size: androidx.compose.ui.unit.Dp) {
@@ -359,10 +416,10 @@ private fun TrayItems(s: LauncherState, st: SysStatus, fg: Color, top: Boolean) 
         }
     }
     val netTip = when (st.net) { Net.WIFI -> "Wi-Fi: Connected"; Net.CELL -> "Mobile data: Connected"; Net.NONE -> "Not connected" }
-    TrayIcon(s, netTip, top, onClick = { s.openIntent(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }) { NetGlyph(st.net, fg) }
-    TrayIcon(s, if (st.muted) "Volume: Muted" else "Volume", top, onClick = { s.showVolume() }) { SpeakerGlyph(st.muted, fg) }
+    TrayIcon(s, netTip, top, onClick = { s.mediaFlyout = false; s.flyout = if (s.flyout == "net") null else "net" }) { NetGlyph(st.net, fg) }
+    TrayIcon(s, if (st.muted) "Volume: Muted" else "Volume", top, onClick = { s.mediaFlyout = false; s.flyout = if (s.flyout == "volume") null else "volume" }) { SpeakerGlyph(st.muted, fg) }
     if (st.battery >= 0) TrayIcon(s, "${st.battery}%" + if (st.charging) " (charging)" else " remaining", top,
-        onClick = { s.openIntent(Intent(Intent.ACTION_POWER_USAGE_SUMMARY)) }) { BatteryGlyph(st.battery, st.charging, fg) }
+        onClick = { s.mediaFlyout = false; s.flyout = if (s.flyout == "battery") null else "battery" }) { BatteryGlyph(st.battery, st.charging, fg) }
     val (bounds, track) = rememberBounds()
     Pressable(
         track,
@@ -386,6 +443,7 @@ private fun Tray(s: LauncherState) {
         SkinKind.AERO -> Modifier.fillMaxHeight()
     }
     Row(bg.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        BellButton(s, top = false)
         if (s.trayIcons) NotifIcons(s, 2, 18.dp)
         TrayItems(s, st, fg, top = false)
     }
@@ -432,7 +490,7 @@ fun TopBar(s: LauncherState, height: androidx.compose.ui.unit.Dp) {
             Row(
                 (if (leftMax != null) Modifier.widthIn(max = leftMax) else Modifier).clipToBounds(),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) { if (s.trayIcons) NotifIcons(s, 6, 16.dp) }
+            ) { BellButton(s, top = true); if (s.trayIcons) NotifIcons(s, 6, 16.dp) }
         }
         val tray = when (k) {
             SkinKind.CLASSIC -> Modifier.padding(vertical = 3.dp).fillMaxHeight().bevel(sunken = true, fill = Pal.face)

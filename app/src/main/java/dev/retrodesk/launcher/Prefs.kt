@@ -151,6 +151,75 @@ class Prefs(ctx: Context) {
         get() = p.getBoolean("iconLarge", true)
         set(v) = p.edit { putBoolean("iconLarge", v) }
 
+    /** Milliseconds to hold an icon before it can be moved, and to hover over another before it groups or deletes. */
+    var iconHoldMs: Int
+        get() = p.getInt("iconHoldMs", 500)
+        set(v) = p.edit { putInt("iconHoldMs", v) }
+    var groupHoldMs: Int
+        get() = p.getInt("groupHoldMs", 900)
+        set(v) = p.edit { putInt("groupHoldMs", v) }
+    var weekMon: Boolean
+        get() = p.getBoolean("weekMon", false)
+        set(v) = p.edit { putBoolean("weekMon", v) }
+    /** Size of context menus and tray flyouts: 0.85 small, 1 normal, 1.25 large, 1.5 extra large. */
+    var menuScale: Float
+        get() = p.getFloat("menuScale", 1f)
+        set(v) = p.edit { putFloat("menuScale", v) }
+    // Start menu customization.
+    var startPinned: Int
+        get() = p.getInt("startPinned", 6)
+        set(v) = p.edit { putInt("startPinned", v) }
+    var startFrequent: Int
+        get() = p.getInt("startFrequent", 5)
+        set(v) = p.edit { putInt("startFrequent", v) }
+    var startHidden: String
+        get() = p.getString("startHidden", "") ?: ""
+        set(v) = p.edit { putString("startHidden", v) }
+    var startUser: String
+        get() = p.getString("startUser", "Owner") ?: "Owner"
+        set(v) = p.edit { putString("startUser", v) }
+    var startBanner: String
+        get() = p.getString("startBanner", "Retrodesk") ?: "Retrodesk"
+        set(v) = p.edit { putString("startBanner", v) }
+    var startAvatar: String
+        get() = p.getString("startAvatar", "user") ?: "user"
+        set(v) = p.edit { putString("startAvatar", v) }
+    var startSub: Boolean
+        get() = p.getBoolean("startSub", true)
+        set(v) = p.edit { putBoolean("startSub", v) }
+    var startWidth: Float
+        get() = p.getFloat("startWidth", 1f)
+        set(v) = p.edit { putFloat("startWidth", v) }
+    var startRows: Int
+        get() = p.getInt("startRows", 1)
+        set(v) = p.edit { putInt("startRows", v) }
+    var startExtra: String
+        get() = p.getString("startExtra", "") ?: ""
+        set(v) = p.edit { putString("startExtra", v) }
+    var taskGroup: Boolean
+        get() = p.getBoolean("taskGroup", true)
+        set(v) = p.edit { putBoolean("taskGroup", v) }
+    var openFull: Boolean
+        get() = p.getBoolean("openFull", false)
+        set(v) = p.edit { putBoolean("openFull", v) }
+    var startRun: Boolean
+        get() = p.getBoolean("startRun", true)
+        set(v) = p.edit { putBoolean("startRun", v) }
+    var startStandby: Boolean
+        get() = p.getBoolean("startStandby", true)
+        set(v) = p.edit { putBoolean("startStandby", v) }
+    var startRetro: Boolean
+        get() = p.getBoolean("startRetro", true)
+        set(v) = p.edit { putBoolean("startRetro", v) }
+    var startHeader: Boolean
+        get() = p.getBoolean("startHeader", true)
+        set(v) = p.edit { putBoolean("startHeader", v) }
+    var startDirectAll: Boolean
+        get() = p.getBoolean("startDirectAll", false)
+        set(v) = p.edit { putBoolean("startDirectAll", v) }
+    var startByUse: Boolean
+        get() = p.getBoolean("startByUse", false)
+        set(v) = p.edit { putBoolean("startByUse", v) }
     var tapDouble: Boolean
         get() = p.getBoolean("tapDouble", false)
         set(v) = p.edit { putBoolean("tapDouble", v) }
