@@ -54,6 +54,10 @@ class MainActivity : ComponentActivity() {
             // Show what went wrong if the last run crashed, with a way to copy it.
             LaunchedEffect(Unit) {
                 if (secureRecovered) { kotlinx.coroutines.delay(600); state.msgBox(DialogSpec("Secure Mode", MsgIcon.INFO, "Secure Mode ended unexpectedly. Its data was erased and your settings are back as they were.")) }
+                if (!SecureMode.on && state.appsPending > 0) {
+                    kotlinx.coroutines.delay(800)
+                    state.msgBox(DialogSpec("Secure Mode", MsgIcon.WARNING, "${state.appsPending} apps are still turned off by Secure Mode. They come back automatically once Shizuku is running, or open Android Settings > Apps and enable them.", listOf("App settings" to { state.openIntent(Intent(android.provider.Settings.ACTION_APPLICATION_SETTINGS)) }, "OK" to {})))
+                }
                 kotlinx.coroutines.delay(900)
                 RetroApp.takeCrash(this@MainActivity)?.let { report ->
                     state.msgBox(DialogSpec(
@@ -88,6 +92,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        state.repin()
         state.notifAccess = NotifHub.hasAccess(this)
         state.filesAccess = hasFilesAccess()
         state.filesChanged()

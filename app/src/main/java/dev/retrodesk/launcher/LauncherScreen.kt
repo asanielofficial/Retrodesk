@@ -72,6 +72,10 @@ fun LauncherScreen(s: LauncherState) {
     // Re-fit icons whenever the grid changes size or the app list changes.
     LaunchedEffect(s.deskW, s.deskH, s.iconLarge, s.repo.apps) { s.normalize() }
     LaunchedEffect(s.deskW, s.deskH) { s.fitWindows() }
+    // Apps Secure Mode disabled and couldn't restore (Shizuku was down at exit or the app was closed): bring them back as soon as Shizuku is ready.
+    LaunchedEffect(ShizukuBridge.status, s.appsPending, SecureMode.on) {
+        if (!SecureMode.on && s.appsPending > 0 && shizukuReady()) s.reenableNow()
+    }
     // Tor follows the Control Panel setting; Web Explorer's proxy follows Tor's state (closed port until it is confirmed).
     LaunchedEffect(s.torWeb, TorNet.state, TorNet.socksPort) {
         if (s.torWeb && TorNet.state == "off") TorNet.start(s.ctx)

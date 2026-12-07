@@ -50,6 +50,60 @@ object SecureMode {
         }.getOrDefault(false)
     }
 
+    // ---------- app lockout (Shizuku) ----------
+    private fun disabledFile(ctx: Context) = File(ctx.filesDir, "secure_disabled.txt")
+
+    /** Packages Secure Mode disabled and has not yet brought back. */
+    fun pending(ctx: Context): List<String> =
+        runCatching { disabledFile(ctx).readLines().map { it.trim() }.filter { it.isNotEmpty() } }.getOrDefault(emptyList())
+
+    /** What is never disabled: RetroDesk, Shizuku, Settings, any home screen, the keyboards in use, the phone dialer. */
+    fun essentials(ctx: Context): Set<String> {
+        val pm = ctx.packageManager
+        val out = HashSet<String>()
+        out += ctx.packageName; out += "moe.shizuku.privileged.api"; out += "com.android.settings"; out += "com.android.emergency"
+        runCatching {
+            pm.queryIntentActivities(android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME), 0)
+                .forEach { out += it.activityInfo.packageName }
+        }
+        runCatching {
+            (android.provider.Settings.Secure.getString(ctx.contentResolver, "enabled_input_methods") ?: "").split(':')
+                .forEach { out += it.substringBefore('/') }
+        }
+        runCatching { (ctx.getSystemService(Context.TELECOM_SERVICE) as android.telecom.TelecomManager).defaultDialerPackage?.let { out += it } }
+        return out
+    }
+
+    /** Every app with a launcher icon that Secure Mode will turn off: (package, label), sorted by label. */
+    fun targets(ctx: Context, keep: Set<String>): List<Pair<String, String>> {
+        val pm = ctx.packageManager
+        val protect = essentials(ctx) + keep
+        return runCatching {
+            pm.queryIntentActivities(android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER), 0)
+                .map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
+                .distinctBy { it.first }.filter { it.first !in protect }.sortedBy { it.second.lowercase() }
+        }.getOrDefault(emptyList())
+    }
+
+    /** Writes the list first (so recovery always knows), then disables the apps. Returns how many were targeted. */
+    fun disableApps(ctx: Context, pkgs: List<String>): Int {
+        if (pkgs.isEmpty()) return 0
+        runCatching { disabledFile(ctx).writeText(pkgs.joinToString("\n")) }
+        privSh("for p in ${pkgs.joinToString(" ")}; do pm disable-user --user 0 \$p; done")
+        return pkgs.size
+    }
+
+    /** Brings back every app Secure Mode disabled. True when nothing is left disabled. */
+    fun reenableApps(ctx: Context): Boolean {
+        val list = pending(ctx)
+        if (list.isEmpty()) { disabledFile(ctx).delete(); return true }
+        privSh("for p in ${list.joinToString(" ")}; do pm enable \$p; done")
+        val still = privSh("pm list packages -d")
+        val left = list.filter { still.contains("package:$it\n") || still.endsWith("package:$it") }
+        if (left.isEmpty()) disabledFile(ctx).delete() else runCatching { disabledFile(ctx).writeText(left.joinToString("\n")) }
+        return left.isEmpty()
+    }
+
     /** Deletes the sandbox, cached files and the clipboard. */
     fun wipe(ctx: Context) {
         runCatching { sandbox(ctx).deleteRecursively() }

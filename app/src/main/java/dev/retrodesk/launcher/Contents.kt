@@ -1147,7 +1147,7 @@ private fun SecureTab(s: LauncherState) {
     Group(k, "Secure Mode") {
         T(
             "A session that leaves nothing behind: Web Explorer only through Tor, files in a private sandbox, " +
-                "Android apps off, screen pinned. Exiting erases the session and restarts RetroDesk.",
+                "every other app turned off, screen pinned. Exiting brings apps back, erases the session and restarts RetroDesk.",
             size = 13.sp, color = Pal.muted,
         )
         if (SecureMode.on) {
@@ -1158,11 +1158,28 @@ private fun SecureTab(s: LauncherState) {
             SkinButton(k, "Enter Secure Mode") { s.secureToggle() }
         }
     }
+    if (s.appsPending > 0 && !SecureMode.on) Group(k, "Apps still off") {
+        T("${s.appsPending} apps are turned off by Secure Mode.", size = 13.sp, color = Pal.alert)
+        SkinButton(k, "Turn them back on") { s.reenableNow() }
+    }
+    val ctx = LocalContext.current
+    var keep by remember { mutableStateOf(s.prefs.secureKeep) }
+    val apps = remember { SecureMode.targets(ctx, emptySet()) }
+    Group(k, "Keep these apps on") {
+        T("Secure Mode turns off every app with an icon except RetroDesk, Shizuku, Settings, your home screen, keyboards and the phone app.", size = 13.sp, color = Pal.muted)
+        apps.forEach { (pkg, label) ->
+            Choice(k, label, pkg in keep, radio = false) {
+                keep = if (pkg in keep) keep - pkg else keep + pkg
+                s.prefs.secureKeep = keep
+            }
+        }
+    }
     Group(k, "While it's on") {
         listOf(
             "Tor connects first; the browser can't go out until it is confirmed.",
             "Browser tabs are private. Downloads, photos and notes go to the sandbox.",
-            "The system file picker, Command Prompt and Android apps are blocked.",
+            "Apps are turned off with Shizuku and come back on exit, or automatically when Shizuku is next running.",
+            "The system file picker and Command Prompt are blocked.",
             "If RetroDesk is closed or crashes, the session is erased the next time it opens.",
         ).forEach { T("• $it", size = 13.sp, color = Pal.muted) }
     }

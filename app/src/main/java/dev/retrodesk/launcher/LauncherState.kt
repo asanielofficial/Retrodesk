@@ -1474,8 +1474,9 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
         if (!shizukuReady()) { error("Secure Mode", "Secure Mode needs Shizuku running and allowed for RetroDesk."); return }
         confirm(
             "Secure Mode",
-            "Web Explorer goes through Tor only. Files live in a private sandbox. Android apps are off, and the screen is pinned. " +
-                "When you exit, everything from this session is erased and RetroDesk restarts.",
+            "Web Explorer goes through Tor only. Files live in a private sandbox. " +
+                "${SecureMode.targets(ctx, prefs.secureKeep).size} apps are turned off and the screen is pinned. " +
+                "When you exit, apps come back, everything from this session is erased and RetroDesk restarts.",
             "Enter",
         ) { enterSecure() }
     }
@@ -1493,6 +1494,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
             val prev = runCatching { privSh("settings get secure lock_to_app_enabled").trim() }.getOrDefault("0")
             runCatching { SecureMode.lockAppFile(ctx).writeText(if (prev == "1") "1" else "0") }
             runCatching { privSh("settings put secure lock_to_app_enabled 1") }
+            runCatching { SecureMode.disableApps(ctx, SecureMode.targets(ctx, prefs.secureKeep).map { it.first }) }
             mainHandler.post {
                 prefs.secureOn = true
                 SecureMode.root = SecureMode.create(ctx)
@@ -1511,6 +1513,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
         Thread {
             val prev = runCatching { SecureMode.lockAppFile(ctx).readText().trim() }.getOrDefault("0")
             runCatching { privSh("settings put secure lock_to_app_enabled ${if (prev == "1") 1 else 0}") }
+            val _back = if (shizukuReady()) runCatching { SecureMode.reenableApps(ctx) }.getOrDefault(false) else false
             mainHandler.post {
                 SecureMode.ending = true
                 webPages.values.forEach { it.destroy() }; webPages.clear(); windows.clear()
@@ -1523,6 +1526,25 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
                 ctx.startActivity(home)
                 mainHandler.postDelayed({ android.os.Process.killProcess(android.os.Process.myPid()) }, 400)
             }
+        }.start()
+    }
+
+    /** Pins the screen again if Android's pinning was left (Back + Overview) during a session. */
+    fun repin() {
+        if (!SecureMode.on) return
+        val a = ctx as? android.app.Activity ?: return
+        val am = a.getSystemService(android.app.ActivityManager::class.java)
+        if (am.lockTaskModeState == android.app.ActivityManager.LOCK_TASK_MODE_NONE) runCatching { a.startLockTask() }
+    }
+
+    /** Apps that Secure Mode disabled and couldn't bring back (Shizuku was down). Tries again whenever Shizuku is ready. */
+    var appsPending by mutableStateOf(SecureMode.pending(ctx).size)
+
+    fun reenableNow() {
+        if (!shizukuReady()) { error("Secure Mode", "Start Shizuku and allow RetroDesk first, then try again."); return }
+        Thread {
+            val ok = SecureMode.reenableApps(ctx)
+            mainHandler.post { appsPending = SecureMode.pending(ctx).size; repo.reload(); if (!ok) error("Secure Mode", "Some apps are still off. In Android Settings > Apps, open the app and tap Enable.") }
         }.start()
     }
 

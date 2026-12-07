@@ -206,6 +206,10 @@ class Prefs(ctx: Context) {
     var secureOn: Boolean
         get() = p.getBoolean("secureOn", false)
         set(v) = p.edit(commit = true) { putBoolean("secureOn", v) }
+    /** Apps Secure Mode leaves enabled, on top of the essentials it always keeps. */
+    var secureKeep: Set<String>
+        get() = (p.getString("secureKeep", "") ?: "").split(',').filter { it.isNotBlank() }.toSet()
+        set(v) = p.edit { putString("secureKeep", v.joinToString(",")) }
     var torWeb: Boolean
         get() = p.getBoolean("torWeb", false)
         set(v) = p.edit { putBoolean("torWeb", v) }

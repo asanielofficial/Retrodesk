@@ -88,3 +88,10 @@ To build from a terminal instead, run `gradle wrapper` once to create `gradlew`,
 - Exit (padlock in the tray, or Start): the sandbox and caches are deleted, the clipboard cleared, settings restored from the snapshot, and RetroDesk restarts as a fresh process.
 - If RetroDesk is closed, crashes or the phone restarts during a session, the session is erased and settings restored the next time RetroDesk opens, with a notice.
 - Not yet: disabling Android apps at the OS level and recovery tools (v2.3). Save-image-from-page is off while Tor or Secure Mode is on, because Android's download service bypasses both.
+
+## v2.3 notes (Secure Mode, step 3 of 3: app lockout and recovery)
+- On entering, every app with a launcher icon is turned off with Shizuku (`pm disable-user`), except RetroDesk, Shizuku, Settings, the home screen, the keyboards in use and the phone app. Control Panel > Secure > "Keep these apps on" adds more.
+- The list is written to disk before anything is disabled. On exit the apps are re-enabled first, then the session is erased.
+- If Shizuku isn't running at exit, or RetroDesk was closed mid-session, the apps stay off until Shizuku is next running, then come back automatically. RetroDesk shows a notice with a shortcut to Android's app settings, and Control Panel > Secure has "Turn them back on".
+- Manual recovery: Android Settings > Apps > (All apps) > pick the app > Enable, or from a computer: `adb shell pm enable <package>`.
+- Screen pinning is re-applied whenever RetroDesk comes to the front, in case the pin was left with Back + Overview.
