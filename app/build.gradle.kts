@@ -14,8 +14,8 @@ android {
         targetSdk = 35
         // GeckoView ships native code for arm64 only in this build; phones from the last decade are arm64.
         ndk { abiFilters += "arm64-v8a" }
-        versionCode = 23
-        versionName = "2.0"
+        versionCode = 24
+        versionName = "2.1"
     }
     // One fixed key for every build, so each new APK installs over the last one as an update.
     // GitHub Actions would otherwise make a fresh debug key per run, and Android refuses to update
@@ -58,6 +58,9 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     val camerax = "1.4.2"
     implementation("com.google.guava:guava:33.4.0-android")
+    // Tor, built in: Web Explorer can route through it.
+    implementation("info.guardianproject:tor-android:0.4.9.11")
+    implementation("info.guardianproject:jtorctl:0.4.5.7")
     implementation("androidx.camera:camera-core:$camerax")
     implementation("androidx.camera:camera-camera2:$camerax")
     implementation("androidx.camera:camera-lifecycle:$camerax")

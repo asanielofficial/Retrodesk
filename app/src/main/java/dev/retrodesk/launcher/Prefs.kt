@@ -202,6 +202,9 @@ class Prefs(ctx: Context) {
     var openFull: Boolean
         get() = p.getBoolean("openFull", false)
         set(v) = p.edit { putBoolean("openFull", v) }
+    var torWeb: Boolean
+        get() = p.getBoolean("torWeb", false)
+        set(v) = p.edit { putBoolean("torWeb", v) }
     var startRun: Boolean
         get() = p.getBoolean("startRun", true)
         set(v) = p.edit { putBoolean("startRun", v) }

@@ -74,3 +74,10 @@ To build from a terminal instead, run `gradle wrapper` once to create `gradlew`,
 - New Clock program: Alarms (analog face, repeat days, label, custom sound file), Timer (several at once, pause/resume), Stopwatch (laps), World clocks (any city, offset from local).
 - Alarms and timers ring even when RetroDesk is closed: an alarm service plays the sound and vibrates, with a Snooze (10 min) and Dismiss notification. They are scheduled as system alarm clocks, so no exact-alarm permission is needed, and they are restored after a restart. Allow notifications when asked (Android 13+).
 - A small clock glyph appears in the tray while an alarm or timer is set; tap it to open Clock. The Analog and Digital clock widgets open Clock when tapped. Run: "clock".
+
+## v2.1 notes (Secure Mode, step 1 of 3: Tor)
+- Tor is built in (tor-android). Control Panel > Behavior > Tor: "Route Web Explorer through Tor". Web Explorer shows "Tor…" until a real request has gone through Tor and check.torproject.org confirms it, then "Tor".
+- Fail closed: until Tor is confirmed, the browser's proxy points at a closed port, so nothing goes out directly. Turning the setting off puts the browser back on the normal network at once.
+- While on: WebRTC, geolocation, DNS-over-HTTPS and prefetching are off, fingerprinting resistance is on, DNS is resolved at the Tor exit.
+- This is not Tor Browser: fingerprinting protection is Firefox's, not Tor Browser's. Add-ons (uBlock Origin) still run.
+- Next: v2.2 Secure Mode shell (Start/Control Panel entry, sandbox storage, wipe on exit, screen pinning); v2.3 Shizuku app disabling and recovery.

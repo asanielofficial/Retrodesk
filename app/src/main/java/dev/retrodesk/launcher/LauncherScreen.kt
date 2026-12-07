@@ -72,6 +72,12 @@ fun LauncherScreen(s: LauncherState) {
     // Re-fit icons whenever the grid changes size or the app list changes.
     LaunchedEffect(s.deskW, s.deskH, s.iconLarge, s.repo.apps) { s.normalize() }
     LaunchedEffect(s.deskW, s.deskH) { s.fitWindows() }
+    // Tor follows the Control Panel setting; Web Explorer's proxy follows Tor's state (closed port until it is confirmed).
+    LaunchedEffect(s.torWeb, TorNet.state, TorNet.socksPort) {
+        if (s.torWeb && TorNet.state == "off") TorNet.start(s.ctx)
+        if (!s.torWeb && TorNet.state != "off") TorNet.stop(s.ctx)
+        Gecko.applyTor(s)
+    }
 
     // Pop a balloon for notifications that arrive while the launcher is showing.
     var seen by remember { mutableLongStateOf(System.currentTimeMillis()) }

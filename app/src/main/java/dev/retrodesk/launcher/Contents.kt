@@ -540,6 +540,17 @@ private fun DisplayProps(s: LauncherState, w: Win) {
                     Group(k, "Windows") {
                         Choice(k, "Open RetroDesk programs full screen", s.openFull, radio = false) { s.openFull = !s.openFull; s.saveSettings() }
                     }
+                    Group(k, "Tor") {
+                        Choice(k, "Route Web Explorer through Tor", s.torWeb, radio = false) { s.torWeb = !s.torWeb; s.saveSettings() }
+                        if (s.torWeb) {
+                            T(
+                                when (TorNet.state) { "on" -> "Connected"; "starting" -> "Connecting"; "error" -> "Not connected"; else -> "Off" } +
+                                    if (TorNet.detail.isNotEmpty() && TorNet.state != "off") " · " + TorNet.detail else "",
+                                size = 13.sp, color = if (TorNet.state == "error") Pal.alert else Pal.muted,
+                            )
+                            if (TorNet.state == "error") SkinButton(k, "Retry") { TorNet.restart(s.ctx) }
+                        }
+                    }
                     Group(k, "Taskbar") {
                         Choice(k, "Group windows of the same program", s.taskGroup, radio = false) { s.taskGroup = !s.taskGroup; s.saveSettings() }
                     }

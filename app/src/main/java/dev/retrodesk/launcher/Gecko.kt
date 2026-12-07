@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.GeckoResult
+import org.mozilla.geckoview.GeckoPreferenceController
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoRuntimeSettings
 import org.mozilla.geckoview.GeckoSession
@@ -86,7 +87,37 @@ object Gecko {
         r.settings.setAutomaticFontSizeAdjustment(false)
         setTextSize(s.prefs.webTextSize)
         setupExtensions(r, s)
+        applyTor(s)
         return r
+    }
+
+    private val TOR_PREFS = listOf(
+        "network.proxy.type", "network.proxy.socks", "network.proxy.socks_port", "network.proxy.socks_version",
+        "network.proxy.socks_remote_dns", "network.proxy.failover_direct", "network.proxy.allow_bypass", "network.proxy.no_proxies_on",
+        "network.trr.mode", "media.peerconnection.enabled", "privacy.resistFingerprinting", "geo.enabled",
+        "network.dns.disablePrefetch", "network.prefetch-next", "network.predictor.enabled", "network.http.speculative-parallel-limit",
+    )
+
+    /**
+     * Sends Web Explorer through Tor, or puts it back on the normal network. Until Tor is confirmed the proxy
+     * points at a closed port, so nothing can leave by another route (no fallback to a direct connection).
+     */
+    fun applyTor(s: LauncherState) {
+        if (rt == null) return
+        val u = GeckoPreferenceController.PREF_BRANCH_USER
+        if (!s.torWeb) { TOR_PREFS.forEach { GeckoPreferenceController.clearGeckoUserPref(it) }; return }
+        val port = if (TorNet.ready) TorNet.socksPort else 1
+        fun i(n: String, v: Int) = GeckoPreferenceController.setGeckoPref(n, v, u)
+        fun b(n: String, v: Boolean) = GeckoPreferenceController.setGeckoPref(n, v, u)
+        fun t(n: String, v: String) = GeckoPreferenceController.setGeckoPref(n, v, u)
+        i("network.proxy.type", 1); t("network.proxy.socks", "127.0.0.1"); i("network.proxy.socks_port", port)
+        i("network.proxy.socks_version", 5); b("network.proxy.socks_remote_dns", true)
+        b("network.proxy.failover_direct", false); b("network.proxy.allow_bypass", false); t("network.proxy.no_proxies_on", "")
+        i("network.trr.mode", 5)                      // no DNS-over-HTTPS side channel
+        b("media.peerconnection.enabled", false)      // WebRTC would reveal the real address
+        b("privacy.resistFingerprinting", true); b("geo.enabled", false)
+        b("network.dns.disablePrefetch", true); b("network.prefetch-next", false); b("network.predictor.enabled", false)
+        i("network.http.speculative-parallel-limit", 0)
     }
 
     fun setTextSize(percent: Int) { rt?.settings?.setFontSizeFactor(percent / 100f) }

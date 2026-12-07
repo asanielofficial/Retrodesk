@@ -121,6 +121,7 @@ fun WebExplorer(s: LauncherState, w: Win) {
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Image(if (t?.secure == true) Glyphs.padlock else Glyphs.web, if (t?.secure == true) "Secure" else null, Modifier.size(18.dp))
+            if (s.torWeb) T(if (TorNet.ready) "Tor" else "Tor…", size = 11.sp, bold = true, color = if (TorNet.ready) Pal.text else Pal.alert, maxLines = 1)
             BasicTextField(
                 address, { address = it },
                 Modifier.weight(1f).onFocusChanged { editing = it.isFocused },

@@ -176,6 +176,8 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     var taskGroup by mutableStateOf(prefs.taskGroup)
     /** New RetroDesk program windows open in pseudo-fullscreen. */
     var openFull by mutableStateOf(prefs.openFull)
+    /** Web Explorer goes through the built-in Tor, and fails closed until Tor is connected. */
+    var torWeb by mutableStateOf(prefs.torWeb)
 
     /** True while the front window is in pseudo-fullscreen, which hides the taskbar and top bar. */
     val immersive: Boolean
@@ -464,7 +466,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     // ---------- settings ----------
     fun saveSettings() {
         prefs.wall = wall; prefs.iconLarge = iconLarge
-        prefs.tapDouble = tapDouble; prefs.weekMon = weekMon; prefs.openFull = openFull; prefs.taskGroup = taskGroup; prefs.menuScale = menuScale; prefs.startPinned = startPinned; prefs.startFrequent = startFrequent; prefs.startHidden = startHidden.joinToString(",")
+        prefs.tapDouble = tapDouble; prefs.weekMon = weekMon; prefs.openFull = openFull; prefs.torWeb = torWeb; prefs.taskGroup = taskGroup; prefs.menuScale = menuScale; prefs.startPinned = startPinned; prefs.startFrequent = startFrequent; prefs.startHidden = startHidden.joinToString(",")
         prefs.startUser = startUser; prefs.startBanner = startBanner; prefs.startAvatar = startAvatar; prefs.startSub = startSub
         prefs.startWidth = startWidth; prefs.startRows = startRows; prefs.startExtra = startExtra.joinToString(",")
         prefs.startRun = startRun; prefs.startStandby = startStandby; prefs.startRetro = startRetro; prefs.startHeader = startHeader; prefs.startDirectAll = startDirectAll; prefs.startByUse = startByUse
