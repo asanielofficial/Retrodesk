@@ -125,15 +125,15 @@ private fun TrackRow(s: LauncherState, t: Track, current: Boolean, onClick: () -
 private fun LibraryTab(s: LauncherState) {
     val k = s.skin
     val ctx = LocalContext.current
-    val tracks by produceState<List<Track>?>(null, s.fsTick, s.filesAccess) { value = Library.load(ctx) }
+    val tracks by produceState<List<Track>?>(null, s.fsTick, (s.filesAccess || SecureMode.on)) { value = Library.load(ctx) }
     var q by remember { mutableStateOf("") }
     val all = tracks
     if (all == null) { T("Looking for music…", Modifier.padding(8.dp), color = Pal.muted); return }
     if (all.isEmpty()) {
         Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            T(if (s.filesAccess) "No music found on this phone." else "Media Player needs file access to find your music.", color = Pal.muted)
-            if (!s.filesAccess) SkinButton(k, "Allow access") { s.requestFilesAccess() }
-            SkinButton(k, "Browse files…") { s.openExplorer(android.os.Environment.getExternalStorageDirectory().path + "/Music") }
+            T(if ((s.filesAccess || SecureMode.on)) "No music found on this phone." else "Media Player needs file access to find your music.", color = Pal.muted)
+            if (!(s.filesAccess || SecureMode.on)) SkinButton(k, "Allow access") { s.requestFilesAccess() }
+            SkinButton(k, "Browse files…") { s.openExplorer(phoneRoot().path + "/Music") }
         }
         return
     }

@@ -28,6 +28,8 @@ class MainActivity : ComponentActivity() {
         hideSystemBars()
 
         prefs = Prefs(this)
+        // A Secure Mode session that was cut short is erased before anything is shown.
+        val secureRecovered = SecureMode.recover(this, prefs)
         // Theme files first, then the three settings, all before the first frame.
         Themes.reset()
         prefs.themeFiles.forEach { ThemeFile.load(it) }
@@ -51,6 +53,7 @@ class MainActivity : ComponentActivity() {
             }
             // Show what went wrong if the last run crashed, with a way to copy it.
             LaunchedEffect(Unit) {
+                if (secureRecovered) { kotlinx.coroutines.delay(600); state.msgBox(DialogSpec("Secure Mode", MsgIcon.INFO, "Secure Mode ended unexpectedly. Its data was erased and your settings are back as they were.")) }
                 kotlinx.coroutines.delay(900)
                 RetroApp.takeCrash(this@MainActivity)?.let { report ->
                     state.msgBox(DialogSpec(

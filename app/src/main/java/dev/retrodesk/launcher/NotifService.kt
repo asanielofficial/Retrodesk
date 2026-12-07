@@ -117,13 +117,15 @@ class NotifService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) = refresh()
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        if (!sbn.isOngoing && !sbn.notification.extras.containsKey(Notification.EXTRA_MEDIA_SESSION) && (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY) == 0) {
+        if (!SecureMode.on && !sbn.isOngoing && !sbn.notification.extras.containsKey(Notification.EXTRA_MEDIA_SESSION) && (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY) == 0) {
             runCatching { NotifHub.remember(convert(sbn)) }
         }
         refresh()
     }
 
     private fun refresh() {
+        // Secure Mode shows no notifications from anything outside RetroDesk.
+        if (SecureMode.on) { NotifHub.items = emptyList(); return }
         val active = runCatching { activeNotifications }.getOrNull() ?: return
         NotifHub.items = active
             .filter { (it.notification.flags and Notification.FLAG_GROUP_SUMMARY) == 0 && it.packageName != packageName }

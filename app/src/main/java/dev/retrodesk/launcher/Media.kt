@@ -91,6 +91,7 @@ class Track(val uri: Uri, val title: String, val artist: String, val album: Stri
 object Library {
     suspend fun load(ctx: Context): List<Track> = withContext(Dispatchers.IO) {
         val out = ArrayList<Track>()
+        if (SecureMode.on) return@withContext out
         val base = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         val cols = arrayOf(
             MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST,

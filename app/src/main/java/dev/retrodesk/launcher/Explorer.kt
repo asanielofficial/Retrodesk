@@ -221,7 +221,7 @@ private fun sdRoot(ctx: android.content.Context): String? =
 
 /** Quick Access: the usual folders that exist, then the ones the user pinned. */
 private fun quickItems(s: LauncherState): List<Pair<String, String>> {
-    val root = Environment.getExternalStorageDirectory()
+    val root = phoneRoot()
     val places = PLACES.map { (dir, label) -> label to File(root, dir).path }.filter { File(it.second).exists() }
     return places + s.quickFolders.filter { File(it).isDirectory }.map { File(it).name to it }
 }
@@ -230,7 +230,7 @@ private fun quickItems(s: LauncherState): List<Pair<String, String>> {
 private fun crumbs(path: String?): List<Pair<String, String?>> {
     val out = mutableListOf<Pair<String, String?>>("My Phone" to null)
     if (path == null) return out
-    val root = Environment.getExternalStorageDirectory().path
+    val root = phoneRoot().path
     val (label, base) = when {
         path == root || path.startsWith("$root/") -> "C:" to root
         path.startsWith("/storage/") -> "D:" to "/storage/" + path.removePrefix("/storage/").substringBefore('/')
@@ -245,7 +245,7 @@ private fun crumbs(path: String?): List<Pair<String, String?>> {
 /** Reads a typed address: "C:\DCIM", "D:\", "/sdcard/Download" or blank for My Phone. Null means no such folder. */
 private fun resolveAddress(ctx: android.content.Context, text: String): Result<String?> {
     val t = text.trim()
-    val root = Environment.getExternalStorageDirectory().path
+    val root = phoneRoot().path
     if (t.isEmpty() || t.equals("My Phone", true)) return Result.success(null)
     val f = when {
         t.length >= 2 && t[1] == ':' && t[0].equals('c', true) -> File(root, t.drop(2).trim('\\', '/').replace('\\', '/'))
@@ -368,9 +368,14 @@ fun Explorer(s: LauncherState, w: Win) {
     }
     fun back() { if (w.history.isNotEmpty()) { w.forward.add(w.path); w.path = w.history.removeAt(w.history.lastIndex); w.query = null } }
     fun forward() { if (w.forward.isNotEmpty()) { w.history.add(w.path); w.path = w.forward.removeAt(w.forward.lastIndex); w.query = null } }
+    LaunchedEffect(SecureMode.on, w.path) {
+        // Secure Mode: File Explorer only ever shows the sandbox.
+        if (SecureMode.on && !SecureMode.inside(w.path)) { w.path = phoneRoot().path; w.query = null }
+    }
     fun up() {
         val p = w.path ?: return
-        val root = Environment.getExternalStorageDirectory().path
+        if (SecureMode.on && p == phoneRoot().path) return
+        val root = phoneRoot().path
         go(if (p == root || File(p).parentFile?.path == "/storage") null else File(p).parent)
     }
     fun commitAddress() {
@@ -445,7 +450,7 @@ fun Explorer(s: LauncherState, w: Win) {
     fun setSort(key: Int) { if (w.sort == key) w.sortDesc = !w.sortDesc else { w.sort = key; w.sortDesc = key == 1 || key == 2 } }
 
     val entries by produceState<List<Entry>?>(
-        null, w.path, w.hidden, w.sort, w.sortDesc, w.foldersFirst, w.filter, w.query, s.fsTick, s.filesAccess,
+        null, w.path, w.hidden, w.sort, w.sortDesc, w.foldersFirst, w.filter, w.query, s.fsTick, (s.filesAccess || SecureMode.on),
     ) {
         val p = w.path
         val q = w.query?.trim().orEmpty()
@@ -722,7 +727,7 @@ fun Explorer(s: LauncherState, w: Win) {
                     },
                 ) {
                     when {
-                        !s.filesAccess -> Column(
+                        !(s.filesAccess || SecureMode.on) -> Column(
                             Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
@@ -805,7 +810,7 @@ fun Explorer(s: LauncherState, w: Win) {
 /** "C:\Download\Music\" style address. */
 internal fun dosPath(path: String?): String {
     if (path == null) return "My Phone"
-    val root = Environment.getExternalStorageDirectory().path
+    val root = phoneRoot().path
     return when {
         path.startsWith(root) -> "C:\\" + path.removePrefix(root).trim('/').replace('/', '\\')
         path.startsWith("/storage/") -> {
@@ -827,7 +832,7 @@ private fun UsageBar(used: Float) {
 @Composable
 private fun DriveList(s: LauncherState, wide: Boolean, go: (String) -> Unit) {
     val ctx = LocalContext.current
-    val root = Environment.getExternalStorageDirectory()
+    val root = phoneRoot()
     val sd = remember { sdRoot(ctx) }
     fun frac(f: File) = f.totalSpace.takeIf { it > 0 }?.let { 1f - f.freeSpace.toFloat() / it } ?: 0f
     Column(Modifier.fillMaxSize().padding(4.dp).verticalScroll(rememberScrollState())) {

@@ -81,3 +81,10 @@ To build from a terminal instead, run `gradle wrapper` once to create `gradlew`,
 - While on: WebRTC, geolocation, DNS-over-HTTPS and prefetching are off, fingerprinting resistance is on, DNS is resolved at the Tor exit.
 - This is not Tor Browser: fingerprinting protection is Firefox's, not Tor Browser's. Add-ons (uBlock Origin) still run.
 - Next: v2.2 Secure Mode shell (Start/Control Panel entry, sandbox storage, wipe on exit, screen pinning); v2.3 Shizuku app disabling and recovery.
+
+## v2.2 notes (Secure Mode, step 2 of 3: the session)
+- Enter from Start (Secure Mode) or Control Panel > Secure. Needs Shizuku running. Entering: snapshots RetroDesk's settings, closes everything, forces Tor on, pins the screen (Shizuku turns Android's screen pinning on, then restores your setting on exit).
+- Sandbox: File Explorer, Notepad, Camera, Images, Media Player and browser downloads work inside a private folder; real phone storage is not shown. Browser tabs are always private. The system file picker, Command Prompt, Android apps and other apps' notifications are blocked.
+- Exit (padlock in the tray, or Start): the sandbox and caches are deleted, the clipboard cleared, settings restored from the snapshot, and RetroDesk restarts as a fresh process.
+- If RetroDesk is closed, crashes or the phone restarts during a session, the session is erased and settings restored the next time RetroDesk opens, with a notice.
+- Not yet: disabling Android apps at the OS level and recovery tools (v2.3). Save-image-from-page is off while Tor or Secure Mode is on, because Android's download service bypasses both.

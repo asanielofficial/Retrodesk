@@ -226,9 +226,9 @@ object Gecko {
     // ---------- downloads ----------
 
     fun downloadDir(s: LauncherState): File {
-        val pub = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val pub = phoneDir(Environment.DIRECTORY_DOWNLOADS)
         pub.mkdirs()
-        return if (s.filesAccess && pub.canWrite()) pub else s.ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: s.ctx.filesDir
+        return if ((s.filesAccess || SecureMode.on) && pub.canWrite()) pub else s.ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: s.ctx.filesDir
     }
 
     fun save(s: LauncherState, name: String, input: InputStream, total: Long, url: String) {
@@ -292,6 +292,7 @@ class WebPage(private val s: LauncherState, private val w: Win) {
     }
 
     fun newTab(url: String?, private: Boolean = false, select: Boolean = true): WebTab {
+        val private = private || SecureMode.on   // Secure Mode never keeps history, cookies or cache
         val t = WebTab(GeckoSession(settings(private)), private)
         wire(t)
         t.session.open(rt)
@@ -404,6 +405,8 @@ class WebPage(private val s: LauncherState, private val w: Win) {
     /** Saves a plain address (an image) with Android's download service. */
     private fun saveUrl(u: String) {
         if (!u.startsWith("http")) { s.error("Download", "This image can't be saved from here."); return }
+        // Android's download service connects by itself, outside Tor and outside the sandbox.
+        if (s.torWeb || SecureMode.on) { s.error("Download", "Saving images this way is off while Tor or Secure Mode is on."); return }
         val name = URLUtil.guessFileName(u, null, null)
         val ok = runCatching {
             val req = android.app.DownloadManager.Request(Uri.parse(u)).apply {

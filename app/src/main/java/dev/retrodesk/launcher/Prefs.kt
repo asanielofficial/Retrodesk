@@ -202,6 +202,10 @@ class Prefs(ctx: Context) {
     var openFull: Boolean
         get() = p.getBoolean("openFull", false)
         set(v) = p.edit { putBoolean("openFull", v) }
+    /** True while a Secure Mode session is running; if it is still true at launch, the session was cut short. */
+    var secureOn: Boolean
+        get() = p.getBoolean("secureOn", false)
+        set(v) = p.edit(commit = true) { putBoolean("secureOn", v) }
     var torWeb: Boolean
         get() = p.getBoolean("torWeb", false)
         set(v) = p.edit { putBoolean("torWeb", v) }

@@ -420,6 +420,7 @@ private fun TrayItems(s: LauncherState, st: SysStatus, fg: Color, top: Boolean) 
     TrayIcon(s, if (st.muted) "Volume: Muted" else "Volume", top, onClick = { s.mediaFlyout = false; s.flyout = if (s.flyout == "volume") null else "volume" }) { SpeakerGlyph(st.muted, fg) }
     if (st.battery >= 0) TrayIcon(s, "${st.battery}%" + if (st.charging) " (charging)" else " remaining", top,
         onClick = { s.mediaFlyout = false; s.flyout = if (s.flyout == "battery") null else "battery" }) { BatteryGlyph(st.battery, st.charging, fg) }
+    if (SecureMode.on) TrayIcon(s, "Secure Mode", top, onClick = { s.secureToggle() }) { Image(Glyphs.padlock, "Secure Mode", Modifier.size(16.dp)) }
     // An alarm or timer is set: a small clock glyph with the next ring time.
     val nextRing = remember(st.now / 5000) { ClockStore.nextEvent(s.prefs) }
     if (nextRing != null) TrayIcon(s, "Next alarm: " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(nextRing)), top, onClick = { s.open(Builtin.CLOCK) }) {

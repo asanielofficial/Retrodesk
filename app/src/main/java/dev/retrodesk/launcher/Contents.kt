@@ -179,10 +179,10 @@ private fun MyPhone(s: LauncherState, w: Win) {
                     KV("IP address", info.ip)
                 }
                 else -> {
-                    val internal = remember { runCatching { StatFs(Environment.getExternalStorageDirectory().path) }.getOrNull() }
-                    val sdDir = remember { ctx.getExternalFilesDirs(null).drop(1).firstOrNull { it != null }?.path?.substringBefore("/Android/") }
+                    val internal = remember { runCatching { StatFs(phoneRoot().path) }.getOrNull() }
+                    val sdDir = remember { if (SecureMode.on) null else ctx.getExternalFilesDirs(null).drop(1).firstOrNull { it != null }?.path?.substringBefore("/Android/") }
                     val sd = remember(sdDir) { sdDir?.let { runCatching { StatFs(it) }.getOrNull() } }
-                    internal?.let { Drive(s, Glyphs.drive, "Internal storage (C:)", it) { s.openExplorer(Environment.getExternalStorageDirectory().path) } }
+                    internal?.let { Drive(s, Glyphs.drive, "Internal storage (C:)", it) { s.openExplorer(phoneRoot().path) } }
                     sd?.let { Drive(s, Glyphs.sd, "SD card (D:)", it) { s.openExplorer(sdDir) } }
                     Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                         SkinButton(k, "Open Explorer") { s.openExplorer(null) }
@@ -493,7 +493,7 @@ private fun DisplayProps(s: LauncherState, w: Win) {
     val ctx = LocalContext.current
     val pend = remember(w.id) { PendingTheme() }
     Pad {
-        Tabs(k, listOf("Theme", "Desktop", "Behavior", "Apps", "Start menu", "Keyboard", "System"), w.tab) { w.tab = it }
+        Tabs(k, listOf("Theme", "Desktop", "Behavior", "Apps", "Start menu", "Keyboard", "Secure", "System"), w.tab) { w.tab = it }
         Column(Modifier.fillMaxWidth().panel(k).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             when (w.tab) {
                 0 -> ThemesTab(s, pend)
@@ -581,6 +581,7 @@ private fun DisplayProps(s: LauncherState, w: Win) {
                 3 -> AppsTab(s)
                 4 -> StartTab(s)
                 5 -> KeyboardTab(s)
+                6 -> SecureTab(s)
                 else -> SystemTab(s, ctx)
             }
         }
@@ -1136,5 +1137,33 @@ private fun ShutDown(s: LauncherState, w: Win) {
         SkinButton(k, "Stand by", Modifier.fillMaxWidth()) { s.close(w); s.standby = true }
         SkinButton(k, "Restart launcher", Modifier.fillMaxWidth()) { s.close(w); s.restartLauncher() }
         SkinButton(k, "Cancel", Modifier.fillMaxWidth()) { s.close(w) }
+    }
+}
+
+/** Control Panel > Secure: what Secure Mode does, whether it can start, and the switch. */
+@Composable
+private fun SecureTab(s: LauncherState) {
+    val k = s.skin
+    Group(k, "Secure Mode") {
+        T(
+            "A session that leaves nothing behind: Web Explorer only through Tor, files in a private sandbox, " +
+                "Android apps off, screen pinned. Exiting erases the session and restarts RetroDesk.",
+            size = 13.sp, color = Pal.muted,
+        )
+        if (SecureMode.on) {
+            T("Secure Mode is on", bold = true)
+            SkinButton(k, "Exit Secure Mode") { s.secureToggle() }
+        } else {
+            T(if (shizukuReady()) "Shizuku: ready" else "Shizuku: not running. Start it and allow RetroDesk first.", size = 13.sp, color = if (shizukuReady()) Pal.muted else Pal.alert)
+            SkinButton(k, "Enter Secure Mode") { s.secureToggle() }
+        }
+    }
+    Group(k, "While it's on") {
+        listOf(
+            "Tor connects first; the browser can't go out until it is confirmed.",
+            "Browser tabs are private. Downloads, photos and notes go to the sandbox.",
+            "The system file picker, Command Prompt and Android apps are blocked.",
+            "If RetroDesk is closed or crashes, the session is erased the next time it opens.",
+        ).forEach { T("• $it", size = 13.sp, color = Pal.muted) }
     }
 }

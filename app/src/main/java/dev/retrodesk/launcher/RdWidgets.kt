@@ -165,7 +165,7 @@ private fun BatteryWidget() {
     val status = b?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
     val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
     val pct = if (level >= 0 && scale > 0) level * 100 / scale else 0
-    val st = remember(tick) { runCatching { StatFs(Environment.getExternalStorageDirectory().path) }.getOrNull() }
+    val st = remember(tick) { runCatching { StatFs(phoneRoot().path) }.getOrNull() }
     val total = st?.totalBytes ?: 0L
     val used = if (st != null) total - st.availableBytes else 0L
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {

@@ -192,12 +192,14 @@ private fun Footer(s: LauncherState) {
     if (k == SkinKind.CLASSIC) {
         Column(m) {
             if (s.startRun) MenuRow(s, null, "Run…", iconOverride = { Image(Glyphs.run, null, Modifier.size(28.dp)) }) { s.startOpen = false; s.open(Builtin.RUN) }
+            MenuRow(s, null, if (SecureMode.on) "Exit Secure Mode" else "Secure Mode", iconOverride = { Image(Glyphs.padlock, null, Modifier.size(28.dp)) }) { s.startOpen = false; s.secureToggle() }
             if (s.startStandby) MenuRow(s, null, "Stand By", iconOverride = { Image(Glyphs.lock, null, Modifier.size(28.dp)) }) { s.startOpen = false; s.standby = true }
             MenuRow(s, null, "Shut Down…", iconOverride = { Image(Glyphs.power, null, Modifier.size(28.dp)) }) { s.open(Builtin.SHUTDOWN) }
         }
     } else {
         Row(m, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
             if (s.startRun) FootButton(k, Glyphs.run, "Run") { s.startOpen = false; s.open(Builtin.RUN) }
+            FootButton(k, Glyphs.padlock, if (SecureMode.on) "Exit" else "Secure") { s.startOpen = false; s.secureToggle() }
             if (s.startStandby) FootButton(k, Glyphs.lock, "Stand By") { s.startOpen = false; s.standby = true }
             FootButton(k, Glyphs.power, "Shut Down", red = true) { s.open(Builtin.SHUTDOWN) }
         }

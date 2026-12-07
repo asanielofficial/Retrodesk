@@ -100,7 +100,7 @@ fun ImageViewer(s: LauncherState, w: Win) {
     if (path == null) {
         Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             T("Open a picture from File Explorer.", color = Pal.muted)
-            SkinButton(k, "Pictures…") { s.openExplorer(android.os.Environment.getExternalStorageDirectory().path + "/" + android.os.Environment.DIRECTORY_PICTURES) }
+            SkinButton(k, "Pictures…") { s.openExplorer(phoneRoot().path + "/" + android.os.Environment.DIRECTORY_PICTURES) }
         }
         return
     }

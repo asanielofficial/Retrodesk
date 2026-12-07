@@ -24,6 +24,7 @@ import androidx.camera.core.UseCaseGroup
 import androidx.camera.core.ViewPort
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.FallbackStrategy
+import androidx.camera.video.FileOutputOptions
 import androidx.camera.video.MediaStoreOutputOptions
 import androidx.camera.video.Quality
 import androidx.camera.video.QualitySelector
@@ -167,12 +168,13 @@ fun CameraApp(s: LauncherState, w: Win) {
             put(MediaStore.Images.Media.DISPLAY_NAME, "$name.jpg"); put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
             if (Build.VERSION.SDK_INT >= 29) put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/RetroDesk")
         }
-        val out = ImageCapture.OutputFileOptions.Builder(ctx.contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv).build()
+        val out = if (SecureMode.on) ImageCapture.OutputFileOptions.Builder(File(File(phoneDir(Environment.DIRECTORY_PICTURES), "RetroDesk").also { it.mkdirs() }, "$name.jpg")).build()
+        else ImageCapture.OutputFileOptions.Builder(ctx.contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv).build()
         imageCapture.targetRotation = previewView.display?.rotation ?: Surface.ROTATION_0
         imageCapture.takePicture(out, main, object : ImageCapture.OnImageSavedCallback {
             override fun onImageSaved(r: ImageCapture.OutputFileResults) {
-                val f = File(File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "RetroDesk"), "$name.jpg")
-                last = f; thumb = thumbOf(ctx, r.savedUri, f); s.filesChanged()
+                val f = File(File(phoneDir(Environment.DIRECTORY_PICTURES), "RetroDesk"), "$name.jpg")
+                last = f; thumb = thumbOf(ctx, if (SecureMode.on) null else r.savedUri, f); s.filesChanged()
             }
             override fun onError(e: ImageCaptureException) { s.error("Camera", e.message ?: "The photo wasn't saved.") }
         })
@@ -184,16 +186,21 @@ fun CameraApp(s: LauncherState, w: Win) {
             put(MediaStore.Video.Media.DISPLAY_NAME, name)
             if (Build.VERSION.SDK_INT >= 29) put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/RetroDesk")
         }
-        val mo = MediaStoreOutputOptions.Builder(ctx.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI).setContentValues(cv).build()
-        var pr = videoCapture.output.prepareRecording(ctx, mo)
+        var pr = if (SecureMode.on) {
+            val vf = File(File(phoneDir(Environment.DIRECTORY_MOVIES), "RetroDesk").also { it.mkdirs() }, "$name.mp4")
+            videoCapture.output.prepareRecording(ctx, FileOutputOptions.Builder(vf).build())
+        } else {
+            val mo = MediaStoreOutputOptions.Builder(ctx.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI).setContentValues(cv).build()
+            videoCapture.output.prepareRecording(ctx, mo)
+        }
         if (s.micOk) pr = pr.withAudioEnabled()
         recording = pr.start(main) { ev ->
             if (ev is VideoRecordEvent.Finalize) {
                 recording = null
                 if (ev.hasError()) s.error("Camera", "The video wasn't saved.")
                 else {
-                    val f = File(File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "RetroDesk"), "$name.mp4")
-                    last = f; thumb = thumbOf(ctx, ev.outputResults.outputUri, f); s.filesChanged()
+                    val f = File(File(phoneDir(Environment.DIRECTORY_MOVIES), "RetroDesk"), "$name.mp4")
+                    last = f; thumb = thumbOf(ctx, if (SecureMode.on) null else ev.outputResults.outputUri, f); s.filesChanged()
                 }
             }
         }
@@ -201,7 +208,7 @@ fun CameraApp(s: LauncherState, w: Win) {
 
     /** Opens File Explorer on the folder the camera saves into. */
     fun gallery() {
-        val dir = File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES), "RetroDesk")
+        val dir = File(phoneDir(android.os.Environment.DIRECTORY_PICTURES), "RetroDesk")
         dir.mkdirs()
         s.openExplorer(dir.path)
     }

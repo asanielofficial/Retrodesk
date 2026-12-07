@@ -82,7 +82,7 @@ private val DOS = mapOf(
 @Composable
 fun CommandPrompt(s: LauncherState, w: Win) {
     val k = s.skin
-    val ses = remember(w.id) { s.cmdSessions.getOrPut(w.id) { CmdSession(android.os.Environment.getExternalStorageDirectory().path).also { it.lines.addAll(banner()) } } }
+    val ses = remember(w.id) { s.cmdSessions.getOrPut(w.id) { CmdSession(phoneRoot().path).also { it.lines.addAll(banner()) } } }
     val scope = rememberCoroutineScope()
     var tv by remember { mutableStateOf(TextFieldValue("")) }
     var busy by remember { mutableStateOf(false) }
@@ -148,7 +148,7 @@ fun CommandPrompt(s: LauncherState, w: Win) {
 }
 
 internal fun banner(): List<String> = listOf(
-    "RetroDesk [Version " + "2.1" + "]",
+    "RetroDesk [Version " + "2.2" + "]",
     if (ShizukuBridge.service != null) "Commands run as the shell user (Shizuku)." else "Shizuku is off: commands run with RetroDesk's own access.",
     "Type HELP for commands.", "",
 )

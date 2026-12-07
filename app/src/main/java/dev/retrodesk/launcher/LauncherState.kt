@@ -544,6 +544,17 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     }
 
     fun noteSaveAs(d: NoteDoc, onDone: (() -> Unit)? = null) {
+        if (SecureMode.on) {
+            // No system picker here: save straight into the sandbox's Documents folder.
+            val dir = phoneDir(android.os.Environment.DIRECTORY_DOCUMENTS).also { it.mkdirs() }
+            val base = (d.name ?: "Note.txt").let { if (it.contains('.')) it else "$it.txt" }
+            var f = java.io.File(dir, base); var n = 1
+            while (f.exists() && d.uri?.path != f.path) f = java.io.File(dir, base.substringBeforeLast('.') + " (${n++})." + base.substringAfterLast('.'))
+            val wasScratch = d.uri == null
+            d.uri = android.net.Uri.fromFile(f); d.name = f.name
+            if (noteSave(d)) { if (wasScratch && d.scratch) prefs.notes = ""; filesChanged(); onDone?.invoke() }
+            return
+        }
         val pick = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain")
             .putExtra(Intent.EXTRA_TITLE, d.name ?: "Untitled.txt")
         requestDocument(pick) { uri ->
@@ -556,6 +567,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     }
 
     fun noteOpenPicker(d: NoteDoc) {
+        if (SecureMode.on) { openExplorer(phoneDir(android.os.Environment.DIRECTORY_DOCUMENTS).also { it.mkdirs() }.path); return }
         val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/*")
             .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("text/*", "application/json", "application/xml"))
         requestDocument(pick) { uri -> if (uri != null) noteOpen(uri, d) }
@@ -574,6 +586,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
 
     /** Starts a system document picker; [cb] gets the chosen file, or null if cancelled. */
     fun requestDocument(intent: Intent, cb: (android.net.Uri?) -> Unit) {
+        if (SecureMode.on) { error("Secure Mode", "The system file picker shows the whole phone, so it is off. Use File Explorer."); return cb(null) }
         val act = ctx as? android.app.Activity ?: return cb(null)
         docCallback = cb
         @Suppress("DEPRECATION")
@@ -628,11 +641,11 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
 
     /** Writes Documents/RetroDesk/retrodesk-autobackup.json at most once a day, when turned on and allowed. */
     fun autoBackupNow(force: Boolean = false) {
-        if (!prefs.autoBackup) return
+        if (!prefs.autoBackup || SecureMode.on || SecureMode.ending) return
         if (!force && System.currentTimeMillis() - prefs.lastAutoBackup < 20L * 3600_000L) return
         runCatching {
             saveSettings(); saveDesk(); saveWidgets(); widgetCtl?.recordProviders()
-            val dir = java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS), "RetroDesk")
+            val dir = java.io.File(phoneDir(android.os.Environment.DIRECTORY_DOCUMENTS), "RetroDesk")
             dir.mkdirs()
             java.io.File(dir, AUTO_BACKUP).writeText(prefs.export(appVersion))
             prefs.lastAutoBackup = System.currentTimeMillis()
@@ -1018,6 +1031,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     // ---------- Android apps in windows ----------
     /** Opens an app the way Control Panel says; falls back to full screen when windows aren't available. */
     fun launchApp(a: AppInfo, newWindow: Boolean = false) {
+        if (SecureMode.on) { error("Secure Mode", "Android apps are turned off in Secure Mode."); return }
         when {
             appWinMode == 1 && ShizukuBridge.status in setOf(ShizukuBridge.Status.READY, ShizukuBridge.Status.CONNECTING, ShizukuBridge.Status.NO_PERMISSION) ->
                 open(Builtin.APPWIN, arg = a.key, newWindow = newWindow)
@@ -1115,7 +1129,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
         if (t.isEmpty()) return "Type something to open."
         val lower = t.lowercase()
         // A file or folder: a DOS-style path, an Android path, or a file:// address.
-        val root = android.os.Environment.getExternalStorageDirectory().path
+        val root = phoneRoot().path
         val asPath = when {
             lower.length >= 2 && lower[1] == ':' && lower[0] == 'c' -> java.io.File(root, t.drop(2).trim('\\', '/').replace('\\', '/'))
             t.startsWith("/") -> java.io.File(t)
@@ -1192,6 +1206,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     fun open(kind: Builtin, tab: Int? = null, arg: String? = null, size: Pair<Float, Float>? = null, newWindow: Boolean = false) {
         startOpen = false; menu = null
         if (kind == Builtin.SWITCHER) { taskPreview = null; switcher = true; return }
+        if (SecureMode.on && kind == Builtin.CMD) { error("Secure Mode", "Command Prompt reaches outside Tor and the sandbox, so it is off."); return }
         val fresh = newWindow && kind.multi
         if (!fresh) windows.firstOrNull { it.kind == kind && it.arg == arg }?.let { w ->
             if (tab != null) w.tab = tab
@@ -1450,6 +1465,67 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
         if (windows.any { !it.min }) home() else windows.forEach { it.min = false }
     }
 
+    // ---------- Secure Mode ----------
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    fun secureToggle() { if (SecureMode.on) confirmExitSecure() else confirmEnterSecure() }
+
+    private fun confirmEnterSecure() {
+        if (!shizukuReady()) { error("Secure Mode", "Secure Mode needs Shizuku running and allowed for RetroDesk."); return }
+        confirm(
+            "Secure Mode",
+            "Web Explorer goes through Tor only. Files live in a private sandbox. Android apps are off, and the screen is pinned. " +
+                "When you exit, everything from this session is erased and RetroDesk restarts.",
+            "Enter",
+        ) { enterSecure() }
+    }
+
+    private fun confirmExitSecure() {
+        confirm("Exit Secure Mode", "Everything from this session will be erased.", "Exit") { exitSecure() }
+    }
+
+    private fun enterSecure() {
+        // 1. Remember exactly how things are, so exiting can put them back.
+        saveSettings(); saveDesk(); saveWidgets(); widgetCtl?.recordProviders()
+        val snap = runCatching { SecureMode.snapshotFile(ctx).writeText(prefs.export(appVersion)) }
+        if (snap.isFailure) { error("Secure Mode", "Couldn't prepare the session."); return }
+        Thread {
+            val prev = runCatching { privSh("settings get secure lock_to_app_enabled").trim() }.getOrDefault("0")
+            runCatching { SecureMode.lockAppFile(ctx).writeText(if (prev == "1") "1" else "0") }
+            runCatching { privSh("settings put secure lock_to_app_enabled 1") }
+            mainHandler.post {
+                prefs.secureOn = true
+                SecureMode.root = SecureMode.create(ctx)
+                SecureMode.on = true
+                prefs.notes = ""; noteDocs.clear()
+                torWeb = true; saveSettings()                 // Tor is part of Secure Mode
+                SecureMode.clearClipboard(ctx)
+                restartLauncher()                              // close everything that was open
+                (ctx as? android.app.Activity)?.let { a -> runCatching { a.startLockTask() } }
+            }
+        }.start()
+    }
+
+    private fun exitSecure() {
+        (ctx as? android.app.Activity)?.let { a -> runCatching { a.stopLockTask() } }
+        Thread {
+            val prev = runCatching { SecureMode.lockAppFile(ctx).readText().trim() }.getOrDefault("0")
+            runCatching { privSh("settings put secure lock_to_app_enabled ${if (prev == "1") 1 else 0}") }
+            mainHandler.post {
+                SecureMode.ending = true
+                webPages.values.forEach { it.destroy() }; webPages.clear(); windows.clear()
+                SecureMode.wipe(ctx)
+                SecureMode.restore(ctx, prefs)
+                SecureMode.on = false; SecureMode.root = null
+                // A new process, so nothing from the session is left in memory.
+                val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setClass(ctx, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                ctx.startActivity(home)
+                mainHandler.postDelayed({ android.os.Process.killProcess(android.os.Process.myPid()) }, 400)
+            }
+        }.start()
+    }
+
     fun restartLauncher() {
         webPages.values.forEach { it.destroy() }; webPages.clear()
         windows.clear(); startOpen = false; menu = null; balloon = null
@@ -1467,7 +1543,7 @@ class FileClip(val files: List<java.io.File>, val cut: Boolean)
 fun explorerName(path: String): String {
     val f = java.io.File(path)
     return when {
-        path == android.os.Environment.getExternalStorageDirectory().path -> "Internal storage (C:)"
+        path == phoneRoot().path -> "Internal storage (C:)"
         f.parentFile?.path == "/storage" -> "SD card (D:)"
         else -> f.name
     }
