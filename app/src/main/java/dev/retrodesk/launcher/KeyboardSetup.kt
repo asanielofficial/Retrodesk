@@ -25,8 +25,12 @@ fun KeyboardSetup(s: LauncherState) {
     LaunchedEffect(Unit) { while (true) { delay(1500); tick++ } }
     @Suppress("UNUSED_EXPRESSION") tick
     val installed = runCatching { ctx.packageManager.getPackageInfo(KB_PKG, 0); true }.getOrDefault(false)
-    val enabled = (Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_INPUT_METHODS) ?: "").contains("$KB_PKG/")
-    val active = (Settings.Secure.getString(ctx.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD) ?: "").startsWith("$KB_PKG/")
+    // Android 14+ hides the enabled-keyboards setting from apps, so ask the input method manager instead.
+    val imm = ctx.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as InputMethodManager
+    val enabled = runCatching { imm.enabledInputMethodList.any { it.packageName == KB_PKG } }.getOrDefault(false)
+    val active = runCatching {
+        (Settings.Secure.getString(ctx.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD) ?: "").startsWith("$KB_PKG/")
+    }.getOrDefault(false)
 
     var height by remember { mutableStateOf(s.prefs.kbHeight) }
     var numbers by remember { mutableStateOf(s.prefs.kbNumbers) }
@@ -46,9 +50,7 @@ fun KeyboardSetup(s: LauncherState) {
         )
         if (installed) {
             if (!enabled) SkinButton(k, "Turn on…") { ctx.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            else if (!active) SkinButton(k, "Switch to it…") {
-                (ctx.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
-            }
+            else if (!active) SkinButton(k, "Switch to it…") { imm.showInputMethodPicker() }
         }
     }
     Group(k, "Size") {

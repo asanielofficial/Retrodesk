@@ -103,3 +103,7 @@ To build from a terminal instead, run `gradle wrapper` once to create `gradlew`,
 - QWERTY, symbols, shift/caps, suggestions and auto-correct (backspace right after a fix undoes it), clipboard history, emoji, PC key row (Esc Tab Ctrl Alt Win arrows Del, Fn for F1 to F12; Ctrl/Alt/Win are sticky: tap once for next key, twice to lock).
 - Secure Mode: keyboard learns nothing, captures no clipboard, hides history. Password fields never learn or capture.
 - Long-press a letter for alternates (drag up into the strip to choose); long-press space switches keyboard.
+
+## v2.4.1 notes
+- Control Panel keyboard status no longer crashes on Android 14+ (enabled keyboards are read through the input method manager).
+- Keyboard leaves room for the gesture bar and shrinks its rows if the window is shorter than asked.

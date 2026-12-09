@@ -87,9 +87,19 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
         requestLayout(); layoutKeys(); invalidate()
     }
 
+    /** Space under the keys taken by the gesture or navigation bar. */
+    private var nav = 0
+
+    @Suppress("DEPRECATION")
+    override fun onApplyWindowInsets(i: android.view.WindowInsets): android.view.WindowInsets {
+        val b = if (android.os.Build.VERSION.SDK_INT >= 30) i.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom else i.systemWindowInsetBottom
+        if (b != nav) { nav = b; requestLayout() }
+        return i
+    }
+
     override fun onMeasure(w: Int, h: Int) {
-        val hh = (stripH0() + unit * baseRows).toInt()
-        setMeasuredDimension(MeasureSpec.getSize(w), hh)
+        val want = (stripH0() + unit * baseRows).toInt() + nav
+        setMeasuredDimension(MeasureSpec.getSize(w), resolveSize(want, h))
     }
 
     private fun stripH0() = 40f * d * skin.scale
@@ -160,7 +170,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
     }
 
     private fun layoutKeys() {
-        val w = width.toFloat(); val h = height.toFloat()
+        val w = width.toFloat(); val h = (height - nav).toFloat()
         if (w <= 0f || h <= 0f) return
         stripH = stripH0()
         val rows = rowsFor()
