@@ -11,3 +11,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "Retrodesk"
 include(":app")
+include(":keyboard")

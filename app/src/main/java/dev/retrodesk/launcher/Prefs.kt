@@ -210,6 +210,22 @@ class Prefs(ctx: Context) {
     var secureKeep: Set<String>
         get() = (p.getString("secureKeep", "") ?: "").split(',').filter { it.isNotBlank() }.toSet()
         set(v) = p.edit { putString("secureKeep", v.joinToString(",")) }
+    /** On-screen keyboard (RetroDesk Keyboard app) settings, sent to it by [ThemeProvider]. */
+    var kbHeight: Int
+        get() = p.getInt("kbHeight", 100)
+        set(v) = p.edit { putInt("kbHeight", v) }
+    var kbNumbers: Boolean
+        get() = p.getBoolean("kbNumbers", true)
+        set(v) = p.edit { putBoolean("kbNumbers", v) }
+    var kbPc: Boolean
+        get() = p.getBoolean("kbPc", true)
+        set(v) = p.edit { putBoolean("kbPc", v) }
+    var kbHaptic: Boolean
+        get() = p.getBoolean("kbHaptic", true)
+        set(v) = p.edit { putBoolean("kbHaptic", v) }
+    var kbSuggest: Boolean
+        get() = p.getBoolean("kbSuggest", true)
+        set(v) = p.edit { putBoolean("kbSuggest", v) }
     var torWeb: Boolean
         get() = p.getBoolean("torWeb", false)
         set(v) = p.edit { putBoolean("torWeb", v) }

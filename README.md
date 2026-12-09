@@ -95,3 +95,11 @@ To build from a terminal instead, run `gradle wrapper` once to create `gradlew`,
 - If Shizuku isn't running at exit, or RetroDesk was closed mid-session, the apps stay off until Shizuku is next running, then come back automatically. RetroDesk shows a notice with a shortcut to Android's app settings, and Control Panel > Secure has "Turn them back on".
 - Manual recovery: Android Settings > Apps > (All apps) > pick the app > Enable, or from a computer: `adb shell pm enable <package>`.
 - Screen pinning is re-applied whenever RetroDesk comes to the front, in case the pin was left with Back + Overview.
+
+## v2.4 notes
+- New companion app **RetroDesk Keyboard** (`:keyboard` module, `dev.retrodesk.keyboard`). The same workflow builds both APKs (artifact holds `RetroDesk.apk` and `RetroDesk-Keyboard.apk`); both use the same keystore.
+- Install both. Turn the keyboard on in Control Panel > Keyboard > On-screen keyboard (Turn on, then Switch).
+- Look follows RetroDesk's theme (Classic, Luna, Aero) through `ThemeProvider`, readable only by apps signed with the same key.
+- QWERTY, symbols, shift/caps, suggestions and auto-correct (backspace right after a fix undoes it), clipboard history, emoji, PC key row (Esc Tab Ctrl Alt Win arrows Del, Fn for F1 to F12; Ctrl/Alt/Win are sticky: tap once for next key, twice to lock).
+- Secure Mode: keyboard learns nothing, captures no clipboard, hides history. Password fields never learn or capture.
+- Long-press a letter for alternates (drag up into the strip to choose); long-press space switches keyboard.
