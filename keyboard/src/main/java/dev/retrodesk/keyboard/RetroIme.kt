@@ -222,7 +222,7 @@ class RetroIme : InputMethodService() {
         view?.invalidate()
     }
 
-    fun setPage(p: Page) { page = p; view?.relayout() }
+    fun goPage(p: Page) { page = p; view?.relayout() }
 
     fun hide() = requestHideSelf(0)
 

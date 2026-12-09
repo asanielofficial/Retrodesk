@@ -619,14 +619,14 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
             }
             PC -> ime.sendKey(KEYCODES[key.id] ?: return)
             FN -> { ime.fnRow = !ime.fnRow; relayout() }
-            PAGE -> ime.setPage(when (key.id) {
+            PAGE -> ime.goPage(when (key.id) {
                 "sym" -> if (ime.page == Page.LETTERS) Page.SYM1 else Page.LETTERS
                 "sym1" -> Page.SYM1
                 "sym2" -> Page.SYM2
                 else -> if (ime.kind == Kind.NUMBER || ime.kind == Kind.PHONE) Page.NUM else Page.LETTERS
             })
-            EMOJI -> ime.setPage(Page.EMOJI)
-            CLIP -> ime.setPage(Page.CLIP)
+            EMOJI -> ime.goPage(Page.EMOJI)
+            CLIP -> ime.goPage(Page.CLIP)
             CAT -> { cat = key.id.substring(4).toInt(); scrollY = 0f }
             CLEAR -> Clips.clearUnpinned()
             BACK -> {}
