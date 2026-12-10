@@ -68,7 +68,7 @@ private fun c(hex: String) = Color(android.graphics.Color.parseColor(hex))
 /** Light palettes, from themes.json. */
 private val LIGHT = listOf(
     Palette(
-        "classic", "Windows Classic", SkinKind.CLASSIC,
+        "bevel", "Bevel", SkinKind.CLASSIC,
         face = c("#c0c0c0"),
         window = c("#ffffff"),
         text = c("#000000"),
@@ -88,7 +88,7 @@ private val LIGHT = listOf(
         hover = c("#c0c0c0"),
     ),
     Palette(
-        "luna", "Luna (XP style)", SkinKind.LUNA,
+        "gel", "Gel", SkinKind.LUNA,
         face = c("#ece9d8"),
         window = c("#ffffff"),
         text = c("#000000"),
@@ -108,7 +108,7 @@ private val LIGHT = listOf(
         hover = c("#f8b331"),
     ),
     Palette(
-        "aero", "Aero (7 style)", SkinKind.AERO,
+        "glass", "Glass", SkinKind.AERO,
         face = c("#f0f0f0"),
         window = c("#ffffff"),
         text = c("#000000"),
@@ -132,7 +132,7 @@ private val LIGHT = listOf(
 /** Dark palettes, same order and ids as [LIGHT]. */
 private val DARK = listOf(
     Palette(
-        "classic", "Windows Classic", SkinKind.CLASSIC,
+        "bevel", "Bevel", SkinKind.CLASSIC,
         face = c("#3c3c3c"),
         window = c("#1e1e1e"),
         text = c("#e4e4e4"),
@@ -152,7 +152,7 @@ private val DARK = listOf(
         hover = c("#3c3c3c"),
     ),
     Palette(
-        "luna", "Luna (XP style)", SkinKind.LUNA,
+        "gel", "Gel", SkinKind.LUNA,
         face = c("#37352e"),
         window = c("#1f1e1a"),
         text = c("#ece9dc"),
@@ -172,7 +172,7 @@ private val DARK = listOf(
         hover = c("#c98f24"),
     ),
     Palette(
-        "aero", "Aero (7 style)", SkinKind.AERO,
+        "glass", "Glass", SkinKind.AERO,
         face = c("#2d2f33"),
         window = c("#1b1d20"),
         text = c("#e6e9ee"),
@@ -195,15 +195,17 @@ private val DARK = listOf(
 
 /** Built-in themes plus any loaded from theme files. Light and dark lists stay in the same order. */
 object Themes {
-    const val DEFAULT = "classic"
+    const val DEFAULT = "bevel"
+    /** Ids from before the rename (classic, luna, aero) still load. */
+    fun canon(id: String?): String? = when (id) { "classic" -> "bevel"; "luna" -> "gel"; "aero" -> "glass"; else -> id }
     private val light = androidx.compose.runtime.mutableStateListOf(*LIGHT.toTypedArray())
     private val dark = androidx.compose.runtime.mutableStateListOf(*DARK.toTypedArray())
     val ids: List<String> get() = light.map { it.id }
     fun all(darkMode: Boolean): List<Palette> = if (darkMode) dark else light
-    fun contains(id: String?) = light.any { it.id == id }
+    fun contains(id: String?) = canon(id).let { c -> light.any { it.id == c } }
     fun builtIn(id: String) = LIGHT.any { it.id == id }
-    /** An unknown id falls back to Windows Classic, keeping the mode. */
-    fun find(id: String?, darkMode: Boolean): Palette = all(darkMode).firstOrNull { it.id == id } ?: all(darkMode).first()
+    /** An unknown id falls back to Bevel, keeping the mode. */
+    fun find(id: String?, darkMode: Boolean): Palette = canon(id).let { c -> all(darkMode).firstOrNull { it.id == c } } ?: all(darkMode).first()
     /** Adds a theme, or replaces the one with the same id. */
     fun add(l: Palette, d: Palette) {
         val i = light.indexOfFirst { it.id == l.id }
@@ -256,7 +258,7 @@ object Theme {
     }
 
     fun apply(id: String?, darkMode: Boolean, colour: String?) {
-        themeId = if (Themes.contains(id)) id!! else Themes.DEFAULT
+        themeId = if (Themes.contains(id)) Themes.canon(id)!! else Themes.DEFAULT
         dark = darkMode
         colourId = Colours.find(colour).id
         current = make(themeId, dark, colourId)
@@ -406,15 +408,15 @@ object ThemeFile {
 
         for (i in 0 until list.length()) {
             val e = list.optJSONObject(i) ?: return "Every theme must be an object"
-            val id = e.optString("id")
+            val id = Themes.canon(e.optString("id")) ?: ""
             if (id.isEmpty()) return "Every theme needs an \"id\""
             val existing = lookUp(id)
-            var (l, d) = if (e.has("base")) lookUp(e.optString("base")) ?: return "$id: unknown base \"${e.optString("base")}\""
+            var (l, d) = if (e.has("base")) lookUp(Themes.canon(e.optString("base")) ?: "") ?: return "$id: unknown base \"${e.optString("base")}\""
                 else existing ?: lookUp(Themes.DEFAULT)!!
             val name = if (e.has("name")) e.optString("name") else existing?.first?.name ?: id
             val style = if (e.has("style")) when (e.optString("style")) {
-                "bevel" -> SkinKind.CLASSIC; "luna" -> SkinKind.LUNA; "aero" -> SkinKind.AERO
-                else -> return "$id: style must be bevel, luna or aero"
+                "bevel", "classic" -> SkinKind.CLASSIC; "gel", "luna" -> SkinKind.LUNA; "glass", "aero" -> SkinKind.AERO
+                else -> return "$id: style must be bevel, gel or glass"
             } else l.style
             l = l.copy(id = id, name = name, style = style); d = d.copy(id = id, name = name, style = style)
             for (mode in listOf("light", "dark")) {

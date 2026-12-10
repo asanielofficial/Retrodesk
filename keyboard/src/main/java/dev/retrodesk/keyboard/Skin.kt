@@ -13,13 +13,40 @@ class KbSkin(
     val haptic: Boolean,
     val suggest: Boolean,
     val secure: Boolean,
+    val oneHand: String = "off",
+    val margin: Int = 0,
+    val gap: Float = 3f,
+    val text: Float = 1f,
+    val click: Boolean = false,
+    val autoFix: Boolean = true,
+    val autoCap: Boolean = true,
+    val doubleSpace: Boolean = true,
+    val swipe: Boolean = true,
+    /** Your words and shortcuts, your symbols page, and your extra long-press letters (from Control Panel). */
+    val words: String = "",
+    val symbols: String = "",
+    val altsRaw: String = "",
 ) {
+    /** Long-press letters from lines like "a = àáâ". */
+    val customAlts: Map<Char, String> by lazy {
+        val m = HashMap<Char, String>()
+        altsRaw.lines().forEach { l ->
+            val i = l.indexOf('=')
+            if (i > 0) {
+                val key = l.substring(0, i).trim()
+                val v = l.substring(i + 1).filter { !it.isWhitespace() }
+                if (key.isNotEmpty() && v.isNotEmpty()) m[key[0].lowercaseChar()] = v
+            }
+        }
+        m
+    }
+
     fun c(k: String): Int = col[k] ?: DEFAULT_COLOURS[k] ?: 0xFF000000.toInt()
 
     companion object {
         private const val URI = "content://dev.retrodesk.launcher.theme/theme"
 
-        /** Windows Classic, used until RetroDesk answers (or when it is not installed). */
+        /** Bevel, used until RetroDesk answers (or when it is not installed). */
         private val DEFAULT_COLOURS = mapOf(
             "face" to 0xFFC0C0C0.toInt(), "window" to 0xFFFFFFFF.toInt(), "text" to 0xFF000000.toInt(),
             "light" to 0xFFFFFFFF.toInt(), "shadow" to 0xFF808080.toInt(), "dark" to 0xFF000000.toInt(),
@@ -31,13 +58,13 @@ class KbSkin(
             "muted" to 0x9E000000.toInt(), "disabled" to 0x73000000.toInt(),
         )
 
-        fun default() = KbSkin("classic", emptyMap(), 1f, true, true, true, true, false)
+        fun default() = KbSkin("bevel", emptyMap(), 1f, true, true, true, true, false)
 
         fun parse(m: Map<String, String>): KbSkin {
             val col = HashMap<String, Int>()
             m.forEach { (k, v) -> if (k.startsWith("c.")) v.toLongOrNull()?.let { col[k.substring(2)] = it.toInt() } }
             return KbSkin(
-                style = m["style"] ?: "classic",
+                style = when (m["style"]) { "gel", "luna" -> "gel"; "glass", "aero" -> "glass"; else -> "bevel" },
                 col = col,
                 scale = ((m["height"]?.toIntOrNull() ?: 100).coerceIn(70, 140)) / 100f,
                 numbers = m["numbers"] != "0",
@@ -45,13 +72,25 @@ class KbSkin(
                 haptic = m["haptic"] != "0",
                 suggest = m["suggest"] != "0",
                 secure = m["secure"] == "1",
+                oneHand = m["onehand"]?.takeIf { it == "left" || it == "right" } ?: "off",
+                margin = (m["margin"]?.toIntOrNull() ?: 0).coerceIn(0, 120),
+                gap = (m["gap"]?.toFloatOrNull() ?: 3f).coerceIn(1f, 8f),
+                text = ((m["text"]?.toIntOrNull() ?: 100).coerceIn(70, 140)) / 100f,
+                click = m["click"] == "1",
+                autoFix = m["autofix"] != "0",
+                autoCap = m["autocap"] != "0",
+                doubleSpace = m["doublespace"] != "0",
+                swipe = m["swipe"] != "0",
+                words = m["words"] ?: "",
+                symbols = m["symbols"] ?: "",
+                altsRaw = m["alts"] ?: "",
             )
         }
 
         fun cached(ctx: Context): KbSkin {
-            val raw = ctx.getSharedPreferences("skin", Context.MODE_PRIVATE).getString("raw", null) ?: return default()
+            val raw = ctx.getSharedPreferences("skin", Context.MODE_PRIVATE).getString("json", null) ?: return default()
             val m = HashMap<String, String>()
-            raw.lines().forEach { l -> val i = l.indexOf('='); if (i > 0) m[l.substring(0, i)] = l.substring(i + 1) }
+            runCatching { val o = org.json.JSONObject(raw); o.keys().forEach { k -> m[k] = o.getString(k) } }
             return if (m.isEmpty()) default() else parse(m)
         }
 
@@ -62,8 +101,9 @@ class KbSkin(
                 while (c.moveToNext()) m[c.getString(0)] = c.getString(1)
             }
             if (m.isEmpty()) null else {
-                ctx.getSharedPreferences("skin", Context.MODE_PRIVATE).edit()
-                    .putString("raw", m.entries.joinToString("\n") { it.key + "=" + it.value }).apply()
+                val o = org.json.JSONObject()
+                m.forEach { (k, v) -> o.put(k, v) }
+                ctx.getSharedPreferences("skin", Context.MODE_PRIVATE).edit().putString("json", o.toString()).apply()
                 parse(m)
             }
         } catch (e: Exception) { null }

@@ -125,9 +125,9 @@ class Prefs(ctx: Context) {
 
     /** Theme id (THEMING.md section 5). Migrates the old "skin" enum the first time. */
     var theme: String
-        get() = p.getString("theme", null)
+        get() = Themes.canon(p.getString("theme", null)
             ?: p.getString("skin", null)?.lowercase()?.takeIf { it in listOf("classic", "luna", "aero") }
-            ?: "classic"
+            ?: "bevel")!!
         set(v) = p.edit { putString("theme", v) }
     var darkMode: Boolean
         get() = p.getBoolean("darkMode", false)
@@ -211,6 +211,43 @@ class Prefs(ctx: Context) {
         get() = (p.getString("secureKeep", "") ?: "").split(',').filter { it.isNotBlank() }.toSet()
         set(v) = p.edit { putString("secureKeep", v.joinToString(",")) }
     /** On-screen keyboard (RetroDesk Keyboard app) settings, sent to it by [ThemeProvider]. */
+    var kbOneHand: String
+        get() = p.getString("kbOneHand", "off") ?: "off"
+        set(v) = p.edit { putString("kbOneHand", v) }
+    var kbMargin: Int
+        get() = p.getInt("kbMargin", 0)
+        set(v) = p.edit { putInt("kbMargin", v) }
+    var kbGap: Int
+        get() = p.getInt("kbGap", 3)
+        set(v) = p.edit { putInt("kbGap", v) }
+    var kbText: Int
+        get() = p.getInt("kbText", 100)
+        set(v) = p.edit { putInt("kbText", v) }
+    var kbClick: Boolean
+        get() = p.getBoolean("kbClick", false)
+        set(v) = p.edit { putBoolean("kbClick", v) }
+    var kbAutoFix: Boolean
+        get() = p.getBoolean("kbAutoFix", true)
+        set(v) = p.edit { putBoolean("kbAutoFix", v) }
+    var kbAutoCap: Boolean
+        get() = p.getBoolean("kbAutoCap", true)
+        set(v) = p.edit { putBoolean("kbAutoCap", v) }
+    var kbDouble: Boolean
+        get() = p.getBoolean("kbDouble", true)
+        set(v) = p.edit { putBoolean("kbDouble", v) }
+    var kbSwipe: Boolean
+        get() = p.getBoolean("kbSwipe", true)
+        set(v) = p.edit { putBoolean("kbSwipe", v) }
+    /** Words and "shortcut = expansion" lines, symbol rows and long-press letters for RetroDesk Keyboard. */
+    var kbWords: String
+        get() = p.getString("kbWords", "") ?: ""
+        set(v) = p.edit { putString("kbWords", v) }
+    var kbSymbols: String
+        get() = p.getString("kbSymbols", "") ?: ""
+        set(v) = p.edit { putString("kbSymbols", v) }
+    var kbAlts: String
+        get() = p.getString("kbAlts", "") ?: ""
+        set(v) = p.edit { putString("kbAlts", v) }
     var kbHeight: Int
         get() = p.getInt("kbHeight", 100)
         set(v) = p.edit { putInt("kbHeight", v) }

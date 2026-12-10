@@ -11,7 +11,7 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 
-enum class Page { LETTERS, SYM1, SYM2, NUM, EMOJI, CLIP }
+enum class Page { LETTERS, SYM1, SYM2, USER, NUM, EMOJI, CLIP }
 enum class Kind { TEXT, EMAIL, URI, NUMBER, PHONE }
 
 /** The input method: turns taps from [KeyboardView] into text and key events for the focused app. */
@@ -28,6 +28,16 @@ class RetroIme : InputMethodService() {
     /** Ctrl, Alt, Win: 0 off, 1 next key, 2 locked. */
     val mods = intArrayOf(0, 0, 0)
     var fnRow = false
+    /** One-handed mode is shown at full width until the next field. */
+    var expanded = false
+    /** Words offered after a swipe: the first is in the text, the rest can replace it. */
+    var gestureAlts: List<String> = emptyList()
+    private var gestureLen = 0
+    /** The word before the one being typed, for context. */
+    var prevWord = ""
+    /** True while the strip shows predicted next words instead of completions. */
+    private var nextMode = false
+    val canSwipe get() = skin.swipe && page == Page.LETTERS && kind == Kind.TEXT && !noSuggest && mods.all { it == 0 }
     var kind = Kind.TEXT
     var enterAction = 0
     private var noSuggest = false
@@ -43,12 +53,13 @@ class RetroIme : InputMethodService() {
         super.onCreate()
         skin = KbSkin.cached(this)
         dict = Dict.get(this)
+        dict.setCustom(skin.words)
         Emoji.recentsInit(this)
         Clips.secure = skin.secure
         Clips.start(this)
     }
 
-    override fun onDestroy() { Clips.stop(); super.onDestroy() }
+    override fun onDestroy() { Clips.stop(); dict.flush(); super.onDestroy() }
 
     override fun onEvaluateFullscreenMode() = false
 
@@ -81,13 +92,14 @@ class RetroIme : InputMethodService() {
         plainEditor = cls == 0
         page = if (kind == Kind.NUMBER || kind == Kind.PHONE) Page.NUM else Page.LETTERS
         shift = 0; autoShift = false
-        mods.fill(0); lastFix = null; skipFix = null
+        mods.fill(0); lastFix = null; skipFix = null; expanded = false; gestureAlts = emptyList(); gestureLen = 0
         refresh()
         view?.relayout()
         Thread {
             val s = KbSkin.fetch(this)
             if (s != null) main.post {
                 skin = s
+                dict.setCustom(s.words)
                 Clips.secure = s.secure
                 if (s.secure) Clips.wipeMemory()
                 refresh(); view?.relayout()
@@ -100,7 +112,10 @@ class RetroIme : InputMethodService() {
         refresh()
     }
 
-    private val learning get() = !skin.secure && skin.suggest && !noSuggest && kind == Kind.TEXT
+    /** Suggestions, corrections and shortcuts are on for this field. */
+    private val suggestOk get() = skin.suggest && !noSuggest && kind == Kind.TEXT
+    /** Words and word pairs may be remembered: never in Secure Mode, never in password fields. */
+    private val learnOk get() = suggestOk && !skin.secure
 
     /** Re-reads the word at the cursor, the suggestions and the automatic capital. */
     fun refresh() {
@@ -109,8 +124,21 @@ class RetroIme : InputMethodService() {
         var i = before.length
         while (i > 0 && (before[i - 1].isLetter() || before[i - 1] == '\'')) i--
         word = before.substring(i)
-        suggestions = if (learning && word.isNotEmpty()) dict.suggest(word) else emptyList()
-        if (shift != 2) {
+        val head = before.substring(0, i)
+        val trimmed = head.trimEnd()
+        var j = trimmed.length
+        while (j > 0 && (trimmed[j - 1].isLetter() || trimmed[j - 1] == '\'')) j--
+        prevWord = if (head.length > trimmed.length && j < trimmed.length) trimmed.substring(j) else ""
+        nextMode = false
+        suggestions = emptyList()
+        if (suggestOk) {
+            if (word.isNotEmpty()) suggestions = dict.suggest(word, prevWord)
+            else if (prevWord.isNotEmpty() && before.endsWith(" ")) {
+                val n = dict.next(prevWord)
+                if (n.isNotEmpty()) { suggestions = n.map { if (shift > 0) it.replaceFirstChar { c -> c.uppercase() } else it }; nextMode = true }
+            }
+        }
+        if (shift != 2 && skin.autoCap) {
             val caps = if (ic != null && kind == Kind.TEXT && !noSuggest) ic.getCursorCapsMode(currentInputEditorInfo?.inputType ?: 0) else 0
             if (caps != 0 && shift == 0) { shift = 1; autoShift = true }
             else if (caps == 0 && autoShift && shift == 1) { shift = 0; autoShift = false }
@@ -122,7 +150,7 @@ class RetroIme : InputMethodService() {
 
     fun type(label: String) {
         val ic = currentInputConnection ?: return
-        lastFix = null
+        lastFix = null; gestureAlts = emptyList(); gestureLen = 0
         val s = if (shift > 0 && label.length == 1 && label[0].isLetter()) label.uppercase() else label
         if (mods.any { it > 0 }) { sendChar(s); return }
         val ends = s.length == 1 && !s[0].isLetterOrDigit() && s[0] != '\''
@@ -132,21 +160,32 @@ class RetroIme : InputMethodService() {
         refresh()
     }
 
-    /** Finishes the word before the cursor: fixes it, or counts it for learning. Returns true if it was changed. */
+    /** Finishes the word before the cursor: expands a shortcut, fixes it, or counts it for learning. Returns true if it was changed. */
     private fun endWord(allowFix: Boolean): Boolean {
         val ic = currentInputConnection ?: return false
         val w = word
-        if (w.isEmpty() || !learning) return false
-        if (allowFix && skin.suggest && !w.equals(skipFix, true)) {
-            val fix = dict.correct(w)
-            if (fix != null) {
+        if (w.isEmpty() || !suggestOk) return false
+        if (allowFix) {
+            val exp = dict.expansion(w)
+            if (exp != null) {
+                val out = if (w[0].isUpperCase()) exp.replaceFirstChar { it.uppercase() } else exp
                 ic.deleteSurroundingText(w.length, 0)
-                ic.commitText(fix, 1)
-                lastFix = w to fix
+                ic.commitText(out, 1)
+                lastFix = w to out
                 return true
             }
+            if (skin.autoFix && !w.equals(skipFix, true)) {
+                val fix = dict.correct(w)
+                if (fix != null) {
+                    ic.deleteSurroundingText(w.length, 0)
+                    ic.commitText(fix, 1)
+                    lastFix = w to fix
+                    if (learnOk) dict.notePair(prevWord, fix)
+                    return true
+                }
+            }
         }
-        dict.learn(w)
+        if (learnOk) { dict.learn(w); dict.notePair(prevWord, w) }
         return false
     }
 
@@ -154,8 +193,8 @@ class RetroIme : InputMethodService() {
         val ic = currentInputConnection ?: return
         if (mods.any { it > 0 }) { sendKey(KeyEvent.KEYCODE_SPACE); return }
         val now = SystemClock.uptimeMillis()
-        lastFix = null
-        if (now - lastSpace < 500 && kind == Kind.TEXT && !noSuggest) {
+        lastFix = null; gestureAlts = emptyList(); gestureLen = 0
+        if (skin.doubleSpace && now - lastSpace < 500 && kind == Kind.TEXT && !noSuggest) {
             val b = ic.getTextBeforeCursor(2, 0)?.toString() ?: ""
             if (b.length == 2 && b[1] == ' ' && b[0].isLetterOrDigit()) {
                 ic.deleteSurroundingText(1, 0); ic.commitText(". ", 1); lastSpace = 0; refresh(); return
@@ -172,6 +211,12 @@ class RetroIme : InputMethodService() {
     fun backspace() {
         val ic = currentInputConnection ?: return
         if (mods.any { it > 0 }) { sendKey(KeyEvent.KEYCODE_DEL); return }
+        if (gestureLen > 0) {
+            ic.deleteSurroundingText(gestureLen, 0)
+            gestureLen = 0; gestureAlts = emptyList(); lastFix = null
+            refresh(); return
+        }
+        gestureAlts = emptyList()
         lastFix?.let { (orig, fix) ->
             if ((ic.getTextBeforeCursor(fix.length + 1, 0)?.toString() ?: "") == fix + " ") {
                 ic.deleteSurroundingText(fix.length + 1, 0)
@@ -191,25 +236,59 @@ class RetroIme : InputMethodService() {
 
     fun enter() {
         val ic = currentInputConnection ?: return
-        lastFix = null
+        lastFix = null; gestureAlts = emptyList(); gestureLen = 0
         if (mods.any { it > 0 }) { sendKey(KeyEvent.KEYCODE_ENTER); return }
         endWord(false)
         if (enterAction != 0) ic.performEditorAction(enterAction) else sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
         refresh()
     }
 
-    fun pick(i: Int) {
+    /** A swiped word: types the best match and a space, and keeps the other matches for the strip. */
+    fun gesture(cands: List<String>) {
         val ic = currentInputConnection ?: return
-        val s = suggestions.getOrNull(i) ?: return
-        ic.deleteSurroundingText(word.length, 0)
-        ic.commitText("$s ", 1)
-        if (i == 0) dict.learn(s) else lastFix = null
+        val cap = { w: String -> if (shift == 2) w.uppercase() else if (shift == 1) w.replaceFirstChar { it.uppercase() } else w }
+        val before = ic.getTextBeforeCursor(1, 0)?.toString() ?: ""
+        val lead = if (before.isNotEmpty() && before[0].isLetterOrDigit()) " " else ""
+        val w = cap(cands[0])
+        ic.commitText("$lead$w ", 1)
+        gestureLen = w.length + 1
+        gestureAlts = cands.map(cap)
+        if (learnOk) dict.notePair(prevWord, w)
+        if (shift == 1) { shift = 0; autoShift = false }
+        lastFix = null
         refresh()
     }
 
-    fun paste(text: String) { currentInputConnection?.commitText(text, 1); lastFix = null; refresh() }
+    fun pickGesture(i: Int) {
+        val ic = currentInputConnection ?: return
+        val w = gestureAlts.getOrNull(i) ?: return
+        if (i > 0) {
+            ic.deleteSurroundingText(gestureLen, 0)
+            ic.commitText("$w ", 1)
+            gestureLen = w.length + 1
+            gestureAlts = listOf(w) + gestureAlts.filterIndexed { k, _ -> k != i && k != 0 } + gestureAlts[0]
+            gestureAlts = gestureAlts.distinct().take(3)
+        }
+        refresh()
+    }
 
-    fun emoji(e: String) { currentInputConnection?.commitText(e, 1); Emoji.used(e); lastFix = null; refresh() }
+    fun pick(i: Int) {
+        val ic = currentInputConnection ?: return
+        val s = suggestions.getOrNull(i) ?: return
+        gestureAlts = emptyList(); gestureLen = 0
+        ic.deleteSurroundingText(word.length, 0)
+        ic.commitText("$s ", 1)
+        if (learnOk) {
+            if (!nextMode && i == 0) dict.learn(s)
+            dict.notePair(prevWord, s)
+        }
+        lastFix = null
+        refresh()
+    }
+
+    fun paste(text: String) { currentInputConnection?.commitText(text, 1); lastFix = null; gestureAlts = emptyList(); gestureLen = 0; refresh() }
+
+    fun emoji(e: String) { currentInputConnection?.commitText(e, 1); Emoji.used(e); lastFix = null; gestureAlts = emptyList(); gestureLen = 0; refresh() }
 
     fun toggleShift(double: Boolean) {
         shift = if (double) 2 else if (shift == 0) 1 else 0
@@ -225,6 +304,15 @@ class RetroIme : InputMethodService() {
     fun goPage(p: Page) { page = p; view?.relayout() }
 
     fun hide() = requestHideSelf(0)
+
+    /** Moves the cursor one step, for swiping along the space bar. */
+    fun moveCursor(dir: Int) {
+        sendDownUpKeyEvents(if (dir < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT)
+        lastFix = null
+        refresh()
+    }
+
+    fun toggleExpanded() { expanded = !expanded; view?.relayout() }
 
     fun picker() { (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker() }
 
@@ -246,7 +334,7 @@ class RetroIme : InputMethodService() {
         for ((k, f) in held.reversed()) { ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, k, 0, meta)); meta = meta and f.inv() }
         for (i in 0..2) if (mods[i] == 1) mods[i] = 0
         if (shift == 1) { shift = 0; autoShift = false }
-        lastFix = null
+        lastFix = null; gestureAlts = emptyList(); gestureLen = 0
         view?.invalidate()
     }
 

@@ -30,7 +30,30 @@ class Dict(ctx: Context) {
         }.start()
     }
 
-    fun known(w: String): Boolean = rank.containsKey(w.lowercase()) || (learned[w.lowercase()] ?: 0) >= 2
+    // ---- Your own words and shortcuts (from Control Panel) ---------------------------------
+    @Volatile private var shortcuts: Map<String, String> = emptyMap()
+    @Volatile private var mine: List<String> = emptyList()
+    private var mineSig: String? = null
+
+    /** Lines of "word", or "shortcut = what it expands to". */
+    fun setCustom(text: String) {
+        if (text == mineSig) return
+        mineSig = text
+        val sc = HashMap<String, String>(); val ws = ArrayList<String>()
+        text.lines().forEach { l ->
+            val i = l.indexOf('=')
+            if (i > 0) { val k = l.substring(0, i).trim().lowercase(); val v = l.substring(i + 1).trim(); if (k.isNotEmpty() && v.isNotEmpty()) sc[k] = v }
+            else if (l.isNotBlank()) ws.add(l.trim())
+        }
+        shortcuts = sc; mine = ws
+    }
+
+    fun expansion(w: String): String? = shortcuts[w.lowercase()]
+
+    fun known(w: String): Boolean {
+        val l = w.lowercase()
+        return rank.containsKey(l) || (learned[l] ?: 0) >= 2 || shortcuts.containsKey(l) || mine.any { it.equals(w, true) }
+    }
 
     /** Counts a word the user typed. Two uses make it known. */
     fun learn(w: String, now: Boolean = false) {
@@ -41,22 +64,141 @@ class Dict(ctx: Context) {
         sp.edit().putString("w", learned.entries.joinToString("\n") { it.key + ":" + it.value }).apply()
     }
 
-    fun forgetAll() { learned.clear(); sp.edit().clear().apply() }
+    fun forgetAll() { learned.clear(); userPairs.clear(); sp.edit().clear().apply(); bsp.edit().clear().apply() }
 
-    /** The typed text first, then up to two completions, learned words ahead of the list. */
-    fun suggest(typed: String): List<String> {
+    // ---- Context: which word tends to follow which ----------------------------------------
+    private val seedPairs = HashMap<String, HashMap<String, Int>>()
+    private val userPairs = HashMap<String, HashMap<String, Int>>()
+    private val bsp = ctx.getSharedPreferences("pairs", Context.MODE_PRIVATE)
+    private var pending = 0
+    init { loadPairs(ctx) }
+
+    private fun loadPairs(ctx: Context) {
+        runCatching {
+            ctx.assets.open("bigrams.txt").bufferedReader().useLines { ls ->
+                ls.forEach { l ->
+                    val p = l.trim().split(' ')
+                    if (p.size >= 3 && p[0] == "~") {
+                        for (i in 1 until p.size - 1) seedPairs.getOrPut(p[i]) { HashMap() }.let { m -> if (!m.containsKey(p[i + 1])) m[p[i + 1]] = 3 }
+                    } else if (p.size >= 2) { val m = seedPairs.getOrPut(p[0]) { HashMap() }; for (i in 1 until p.size) m[p[i]] = p.size - i }
+                }
+            }
+        }
+        (bsp.getString("p", "") ?: "").lines().forEach { l ->
+            val a = l.split(' ')
+            if (a.size == 3) a[2].toIntOrNull()?.let { userPairs.getOrPut(a[0]) { HashMap() }[a[1]] = it }
+        }
+    }
+
+    private fun counts(prev: String): Map<String, Int> {
+        val u = userPairs[prev]; val s = seedPairs[prev]
+        if (u == null) return s ?: emptyMap()
+        if (s == null) return u
+        val m = HashMap(s); u.forEach { (k, v) -> m[k] = (m[k] ?: 0) + v * 2 }
+        return m
+    }
+
+    /** Remembers that [next] followed [prev]. */
+    fun notePair(prev: String, next: String) {
+        val p = prev.lowercase(); val n = next.lowercase()
+        if (p.isEmpty() || n.isEmpty() || p == n && p.length < 2) return
+        val m = userPairs.getOrPut(p) { HashMap() }
+        m[n] = (m[n] ?: 0) + 1
+        if (userPairs.size > 2500) userPairs.keys.take(300).forEach { userPairs.remove(it) }
+        if (++pending >= 12) flush()
+    }
+
+    fun flush() {
+        pending = 0
+        val sb = StringBuilder()
+        userPairs.forEach { (p, m) -> m.forEach { (n, c) -> sb.append(p).append(' ').append(n).append(' ').append(c).append('\n') } }
+        bsp.edit().putString("p", sb.toString()).apply()
+    }
+
+    /** Words that most often follow [prev]. */
+    fun next(prev: String): List<String> =
+        counts(prev.lowercase()).entries.sortedByDescending { it.value }.take(3).map { it.key }
+
+    /**
+     * The typed text first, then your shortcut's expansion, then up to two completions: your words,
+     * learned words, words that follow [prev], then the list by rank.
+     */
+    fun suggest(typed: String, prev: String = ""): List<String> {
         val lower = typed.lowercase()
         val out = ArrayList<String>(3)
         out.add(typed)
-        for ((w, n) in learned) { if (out.size >= 3) break; if (n >= 2 && w != lower && w.startsWith(lower)) out.add(matchCase(typed, w)) }
-        if (ready) {
-            var i = 0
-            while (i < words.size && out.size < 3) {
-                val w = words[i++]
-                if (w.length > lower.length && w.startsWith(lower)) out.add(matchCase(typed, w))
-            }
+        shortcuts[lower]?.let { out.add(if (typed[0].isUpperCase()) it.replaceFirstChar { c -> c.uppercase() } else it) }
+        fun add(w: String) {
+            if (out.size >= 3 || w == lower || w.length <= lower.length || !w.startsWith(lower, true)) return
+            val c = matchCase(typed, w)
+            if (!out.contains(c)) out.add(c)
+        }
+        mine.forEach { add(it.lowercase()) }
+        for ((w, n) in learned) if (n >= 2) add(w)
+        if (prev.isNotEmpty()) counts(prev.lowercase()).entries.sortedByDescending { it.value }.forEach { add(it.key) }
+        if (ready) { var i = 0; while (i < words.size && out.size < 3) add(words[i++]) }
+        return out
+    }
+
+    private fun resample(p: List<Float>, n: Int): FloatArray {
+        val m = p.size / 2
+        val out = FloatArray(n * 2)
+        val cum = FloatArray(m)
+        for (i in 1 until m) cum[i] = cum[i - 1] + Math.hypot((p[2 * i] - p[2 * i - 2]).toDouble(), (p[2 * i + 1] - p[2 * i - 1]).toDouble()).toFloat()
+        val total = cum[m - 1]
+        var j = 1
+        for (i in 0 until n) {
+            val t = if (n == 1) 0f else total * i / (n - 1)
+            while (j < m - 1 && cum[j] < t) j++
+            val seg = cum[j] - cum[j - 1]
+            val f = if (seg <= 0f) 0f else ((t - cum[j - 1]) / seg).coerceIn(0f, 1f)
+            out[2 * i] = p[2 * j - 2] + (p[2 * j] - p[2 * j - 2]) * f
+            out[2 * i + 1] = p[2 * j - 1] + (p[2 * j + 1] - p[2 * j - 1]) * f
         }
         return out
+    }
+
+    /**
+     * Words whose key-to-key path looks most like the swipe, best first. [path] is x,y pairs; [centers] gives each
+     * letter key's centre; [kw] is a key's width. Words start and end near where the finger did, and common words win ties.
+     */
+    fun swipe(path: List<Float>, centers: Map<Char, Pair<Float, Float>>, kw: Float, prev: String = ""): List<String> {
+        if (!ready || path.size < 6 || kw <= 0f) return emptyList()
+        val n = 24
+        val user = resample(path, n)
+        val sx = path[0]; val sy = path[1]; val ex = path[path.size - 2]; val ey = path[path.size - 1]
+        val r = kw * 1.6f
+        fun near(ch: Char, x: Float, y: Float): Boolean {
+            val c = centers[ch] ?: return false
+            return Math.hypot((c.first - x).toDouble(), (c.second - y).toDouble()) <= r
+        }
+        val ctxWords = if (prev.isEmpty()) emptyMap() else counts(prev.lowercase())
+        val best = ArrayList<Pair<Float, String>>()
+        val pts = ArrayList<Float>(40)
+        fun consider(w: String, i: Int) {
+            if (w.length < 2 || !near(w[0], sx, sy) || !near(w[w.length - 1], ex, ey)) return
+            pts.clear()
+            var prevCh = ' '
+            for (ch in w) {
+                if (ch == prevCh || ch == '\'') continue
+                prevCh = ch
+                val c = centers[ch] ?: continue
+                pts.add(c.first); pts.add(c.second)
+            }
+            if (pts.size < 4) return
+            val ideal = resample(pts, n)
+            var d = 0f
+            for (k in 0 until n) d += Math.hypot((user[2 * k] - ideal[2 * k]).toDouble(), (user[2 * k + 1] - ideal[2 * k + 1]).toDouble()).toFloat()
+            var score = d / (n * kw) + 0.1f * Math.log(1.0 + i).toFloat()
+            if ((ctxWords[w] ?: 0) > 0) score -= 0.3f
+            best.add(score to w)
+        }
+        mine.forEach { consider(it.lowercase(), 0) }
+        for ((w, c) in learned) if (c >= 2) consider(w, 50)
+        val limit = minOf(words.size, 20000)
+        for (i in 0 until limit) consider(words[i], i)
+        best.sortBy { it.first }
+        return best.map { it.second }.distinct().take(3)
     }
 
     /** A near-certain fix for a word that is not in the list, or null. */

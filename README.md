@@ -107,3 +107,17 @@ To build from a terminal instead, run `gradle wrapper` once to create `gradlew`,
 ## v2.4.1 notes
 - Control Panel keyboard status no longer crashes on Android 14+ (enabled keyboards are read through the input method manager).
 - Keyboard leaves room for the gesture bar and shrinks its rows if the window is shorter than asked.
+
+## v2.5 notes
+- Themes renamed to match Classic-Look: Windows Classic is now Bevel, Luna is Gel, Aero is Glass. Saved settings and theme files that use the old ids (classic, luna, aero) still load.
+
+## v2.6 notes
+- Keyboard: fits itself to the part of its window that is really on screen (bottom row no longer cut off), plus a Bottom margin setting; landscape height capped.
+- Keyboard: one-handed mode (left/right, expand button in the strip), key spacing, key text size, click sound, swipe along space to move the cursor, separate auto-correct / capital / double-space switches, a try-it field in Control Panel.
+
+## v2.7 notes
+- Keyboard: swipe typing. Drag over the letters; the best match is typed with a space, and two other matches show in the strip to swap in. Backspace right after a swipe removes the whole word. Switch it off in Control Panel > Keyboard > Typing.
+
+## v2.8 notes
+- Keyboard context: predicts the next word from word pairs (a small built-in list plus what you type), ranks completions and swipe results by the previous word. Nothing is learned in Secure Mode or password fields.
+- Control Panel > Keyboard: My words (own words, and shortcuts like omw = on my way), My symbols (a user page reached with the star key, with presets), Long-press letters (extra items per key).

@@ -29,7 +29,7 @@ class ThemeProvider : ContentProvider() {
         val out = MatrixCursor(arrayOf("k", "v"))
         fun put(k: String, v: String) { out.addRow(arrayOf<Any>(k, v)) }
         fun col(n: String, c: Color) = put("c.$n", c.toArgb().toLong().and(0xFFFFFFFFL).toString())
-        put("style", when (Pal.style) { SkinKind.CLASSIC -> "classic"; SkinKind.LUNA -> "luna"; SkinKind.AERO -> "aero" })
+        put("style", when (Pal.style) { SkinKind.CLASSIC -> "bevel"; SkinKind.LUNA -> "gel"; SkinKind.AERO -> "glass" })
         put("dark", if (Pal.isDark) "1" else "0")
         col("face", Pal.face); col("window", Pal.window); col("text", Pal.text); col("light", Pal.light)
         col("shadow", Pal.shadow); col("dark", Pal.dark); col("edge", Pal.edge); col("border", Pal.border)
@@ -43,6 +43,18 @@ class ThemeProvider : ContentProvider() {
         put("pc", if (prefs.kbPc) "1" else "0")
         put("haptic", if (prefs.kbHaptic) "1" else "0")
         put("suggest", if (prefs.kbSuggest) "1" else "0")
+        put("onehand", prefs.kbOneHand)
+        put("margin", prefs.kbMargin.toString())
+        put("gap", prefs.kbGap.toString())
+        put("text", prefs.kbText.toString())
+        put("click", if (prefs.kbClick) "1" else "0")
+        put("autofix", if (prefs.kbAutoFix) "1" else "0")
+        put("autocap", if (prefs.kbAutoCap) "1" else "0")
+        put("doublespace", if (prefs.kbDouble) "1" else "0")
+        put("swipe", if (prefs.kbSwipe) "1" else "0")
+        put("words", prefs.kbWords.take(8000))
+        put("symbols", prefs.kbSymbols.take(2000))
+        put("alts", prefs.kbAlts.take(2000))
         put("secure", if (prefs.secureOn || SecureMode.on) "1" else "0")
         return out
     }

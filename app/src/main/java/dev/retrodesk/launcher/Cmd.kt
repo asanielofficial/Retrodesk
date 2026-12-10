@@ -148,7 +148,7 @@ fun CommandPrompt(s: LauncherState, w: Win) {
 }
 
 internal fun banner(): List<String> = listOf(
-    "RetroDesk [Version " + "2.4.1" + "]",
+    "RetroDesk [Version " + "2.8" + "]",
     if (ShizukuBridge.service != null) "Commands run as the shell user (Shizuku)." else "Shizuku is off: commands run with RetroDesk's own access.",
     "Type HELP for commands.", "",
 )
