@@ -52,6 +52,8 @@ class ThemeProvider : ContentProvider() {
         put("autocap", if (prefs.kbAutoCap) "1" else "0")
         put("doublespace", if (prefs.kbDouble) "1" else "0")
         put("swipe", if (prefs.kbSwipe) "1" else "0")
+        val fx = Pal.fx
+        put("fx.radius", fx.radius.toString()); put("fx.gloss", fx.gloss.toString()); put("fx.highlight", fx.innerHighlight.toString())
         put("words", prefs.kbWords.take(8000))
         put("symbols", prefs.kbSymbols.take(2000))
         put("alts", prefs.kbAlts.take(2000))

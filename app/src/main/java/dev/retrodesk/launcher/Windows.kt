@@ -72,8 +72,8 @@ fun WindowFrame(s: LauncherState, w: Win) {
 
     val frameShape = when {
         w.max || full -> RectangleShape
-        k == SkinKind.LUNA -> RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)
-        k == SkinKind.AERO -> RoundedCornerShape(8.dp)
+        k == SkinKind.LUNA -> RoundedCornerShape(topStart = Pal.fx.titleRadius.dp, topEnd = Pal.fx.titleRadius.dp)
+        k == SkinKind.AERO -> RoundedCornerShape(Pal.fx.titleRadius.dp)
         else -> RectangleShape
     }
     val frame = if (full) Modifier.background(Pal.face) else when (k) {
@@ -107,8 +107,8 @@ fun WindowFrame(s: LauncherState, w: Win) {
         if (!full) TitleBar(s, w, focused)
         val body = if (full) Modifier else when (k) {
             SkinKind.CLASSIC -> Modifier.padding(top = 2.dp).background(Pal.face)
-            SkinKind.LUNA -> Modifier.background(Pal.face)
-            SkinKind.AERO -> Modifier.border(1.dp, Pal.outline).background(Pal.face)
+            SkinKind.LUNA -> Modifier.windowFace()
+            SkinKind.AERO -> Modifier.border(1.dp, Pal.outline).windowFace()
         }
         Box(body.weight(1f).fillMaxWidth()) {
             WindowContent(s, w)
@@ -163,10 +163,8 @@ private fun TitleBar(s: LauncherState, w: Win, focused: Boolean) {
     // Title gradient: left to right in classic, top to bottom otherwise; aero adds a glass sheen.
     val bar = when (k) {
         SkinKind.CLASSIC -> Modifier.height(30.dp).background(Pal.titleBrush(focused)).padding(start = 6.dp, end = 3.dp)
-        SkinKind.LUNA -> Modifier.height(34.dp).background(Pal.titleBrush(focused)).padding(start = 8.dp, end = 5.dp)
-        SkinKind.AERO -> Modifier.height(32.dp).drawBehind {
-            drawRect(Pal.titleSheen, Offset.Zero, androidx.compose.ui.geometry.Size(size.width, size.height / 2))
-        }.padding(start = 2.dp)
+        SkinKind.LUNA -> Modifier.height(34.dp).background(Pal.titleBrush(focused)).drawBehind { drawTitleEffects(SkinKind.LUNA) }.padding(start = 8.dp, end = 5.dp)
+        SkinKind.AERO -> Modifier.height(32.dp).drawBehind { drawTitleEffects(SkinKind.AERO) }.padding(start = 2.dp)
     }
     val titleColor = if (focused) Pal.titleText else Pal.titleText.copy(alpha = 0.7f)
     val shadow = when (k) {

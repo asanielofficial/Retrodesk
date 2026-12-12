@@ -26,6 +26,10 @@ class KbSkin(
     val words: String = "",
     val symbols: String = "",
     val altsRaw: String = "",
+    /** Button effects from Classic-Look: corner radius (dp), gloss and inner highlight strengths. */
+    val radius: Float = 3f,
+    val gloss: Float = 0f,
+    val highlight: Float = 0f,
 ) {
     /** Long-press letters from lines like "a = àáâ". */
     val customAlts: Map<Char, String> by lazy {
@@ -84,6 +88,9 @@ class KbSkin(
                 words = m["words"] ?: "",
                 symbols = m["symbols"] ?: "",
                 altsRaw = m["alts"] ?: "",
+                radius = (m["fx.radius"]?.toFloatOrNull() ?: 3f).coerceIn(0f, 32f),
+                gloss = (m["fx.gloss"]?.toFloatOrNull() ?: when (m["style"]) { "gel", "luna" -> 0.28f; "glass", "aero" -> 0.45f; else -> 0f }).coerceIn(0f, 1f),
+                highlight = (m["fx.highlight"]?.toFloatOrNull() ?: when (m["style"]) { "gel", "luna" -> 0.55f; "glass", "aero" -> 0.7f; else -> 0f }).coerceIn(0f, 1f),
             )
         }
 

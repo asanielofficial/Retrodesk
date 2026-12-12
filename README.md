@@ -121,3 +121,6 @@ To build from a terminal instead, run `gradle wrapper` once to create `gradlew`,
 ## v2.8 notes
 - Keyboard context: predicts the next word from word pairs (a small built-in list plus what you type), ranks completions and swipe results by the previous word. Nothing is learned in Secure Mode or password fields.
 - Control Panel > Keyboard: My words (own words, and shortcuts like omw = on my way), My symbols (a user page reached with the star key, with presets), Long-press letters (extra items per key).
+
+## v2.9 notes
+- Follows Classic-Look commit a7ae73c (effects): Gel and Glass buttons get gloss, inner highlight and hover glow; window bodies get the top gradient and (Glass) the diagonal sheen; caption bars get the sheen, reflections and highlight; corner radii come from the theme. Theme files may carry an `effects` object (validated by name and range). The keyboard keys use the same radius, gloss and highlight.

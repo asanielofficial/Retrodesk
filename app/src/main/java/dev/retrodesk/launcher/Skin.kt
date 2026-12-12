@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
@@ -57,10 +58,40 @@ data class Palette(
     val buttonOutline: Color? = null, val hoverTop: Color? = null, val hoverBottom: Color? = null,
     val closeButton: Color? = null, val titleButton: Color? = null, val titleGlyph: Color? = null,
     val tooltip: Color? = null, val tooltipText: Color? = null, val tooltipOutline: Color? = null,
+    /** Effect overrides from a theme file (see [Effects]); names left out keep the style's default. */
+    val effects: Map<String, Float> = emptyMap(),
 ) {
     /** Dark when the face's perceived brightness is under half (THEMING.md section 2). */
     val isDark: Boolean
         get() = kotlin.math.sqrt(0.241f * face.red * face.red + 0.691f * face.green * face.green + 0.068f * face.blue * face.blue) < 0.5f
+}
+
+/**
+ * The gloss, highlight, glow and gradient strengths of THEMING.md section 4 ("Effects"). Radii are dp, the rest 0 to 1.
+ * Highlights and sheens are already halved here for dark palettes.
+ */
+data class Effects(
+    val radius: Float, val titleRadius: Float, val gloss: Float, val innerHighlight: Float, val glow: Float,
+    val titleSheen: Float, val windowSheen: Float, val windowGradient: Float,
+) {
+    companion object {
+        val NAMES = listOf("radius", "titleRadius", "gloss", "innerHighlight", "glow", "titleSheen", "windowSheen", "windowGradient")
+        fun defaults(style: SkinKind) = when (style) {
+            SkinKind.CLASSIC -> Effects(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
+            SkinKind.LUNA -> Effects(3f, 7f, 0.28f, 0.55f, 0.6f, 0.18f, 0f, 0.03f)
+            SkinKind.AERO -> Effects(3f, 6f, 0.45f, 0.7f, 0.8f, 0.4f, 0.22f, 0.06f)
+        }
+        fun resolve(style: SkinKind, dark: Boolean, o: Map<String, Float>): Effects {
+            val d = defaults(style)
+            val h = if (dark) 0.5f else 1f
+            return Effects(
+                radius = o["radius"] ?: d.radius, titleRadius = o["titleRadius"] ?: d.titleRadius,
+                gloss = (o["gloss"] ?: d.gloss) * h, innerHighlight = (o["innerHighlight"] ?: d.innerHighlight) * h,
+                glow = o["glow"] ?: d.glow, titleSheen = (o["titleSheen"] ?: d.titleSheen) * h,
+                windowSheen = (o["windowSheen"] ?: d.windowSheen) * h, windowGradient = o["windowGradient"] ?: d.windowGradient,
+            )
+        }
+    }
 }
 
 private fun c(hex: String) = Color(android.graphics.Color.parseColor(hex))
@@ -418,7 +449,19 @@ object ThemeFile {
                 "bevel", "classic" -> SkinKind.CLASSIC; "gel", "luna" -> SkinKind.LUNA; "glass", "aero" -> SkinKind.AERO
                 else -> return "$id: style must be bevel, gel or glass"
             } else l.style
-            l = l.copy(id = id, name = name, style = style); d = d.copy(id = id, name = name, style = style)
+            var fxMap = l.effects
+            if (e.has("effects")) {
+                val fo = e.optJSONObject("effects") ?: return "$id.effects must be an object"
+                fxMap = fxMap.toMutableMap()
+                for (k in fo.keys()) {
+                    if (k !in Effects.NAMES) return "$id.effects: unknown effect \"$k\""
+                    val v = fo.optDouble(k, Double.NaN)
+                    val max = if (k == "radius" || k == "titleRadius") 32.0 else 1.0
+                    if (v.isNaN() || v < 0.0 || v > max) return "$id.effects.$k: expected a number from 0 to ${if (max > 1) "32" else "1"}"
+                    fxMap[k] = v.toFloat()
+                }
+            }
+            l = l.copy(id = id, name = name, style = style, effects = fxMap); d = d.copy(id = id, name = name, style = style, effects = fxMap)
             for (mode in listOf("light", "dark")) {
                 var pal = if (mode == "dark") d else l
                 val obj = if (e.has(mode)) e.optJSONObject(mode) ?: return "$id.$mode must be an object" else null
@@ -512,6 +555,9 @@ object Pal {
     /** Aero hover gradient. */
     val hoverTop get() = p.hoverTop ?: if (p.isDark) AERO_HOVER_TOP_DARK else AERO_HOVER_TOP
     val hoverBottom get() = p.hoverBottom ?: if (p.isDark) AERO_HOVER_BOTTOM_DARK else AERO_HOVER_BOTTOM
+    /** Effect strengths for the current theme and mode. */
+    val fx: Effects get() = Effects.resolve(p.style, p.isDark, p.effects)
+
     /** Window frame behind the client area (luna, aero), active or not. */
     fun frame(active: Boolean): Color = if (active) p.title2 else desaturate(p.title2)
 
@@ -735,29 +781,77 @@ fun Modifier.sunken(k: SkinKind, fill: Color? = null, radius: Dp = 0.dp): Modifi
 fun Modifier.raised(k: SkinKind, pressed: Boolean, hovered: Boolean = false): Modifier = when (k) {
     SkinKind.CLASSIC -> bevel(sunken = pressed)
     SkinKind.LUNA -> drawBehind {
-        val r = CornerRadius(3.dp.toPx())
         val top = if (pressed) Pal.pressedTop else Pal.buttonTop
         val bottom = if (pressed) Pal.pressedBottom else Pal.buttonBottom
-        drawRoundRect(Brush.verticalGradient(listOf(top, bottom)), cornerRadius = r)
-        drawRoundRect(Pal.lunaButtonLine, cornerRadius = r, style = Stroke(1.dp.toPx()))
-        if (hovered && !pressed) {
-            val i = 1.5f.dp.toPx()
-            drawRoundRect(Pal.hover, Offset(i, i), Size(size.width - 2 * i, size.height - 2 * i), CornerRadius(2.dp.toPx()), style = Stroke(i))
-        }
+        drawEffectButton(Pal.fx, SkinKind.LUNA, top, bottom, Pal.lunaButtonLine, pressed, hovered)
     }
     SkinKind.AERO -> drawBehind {
-        val r = CornerRadius(3.dp.toPx())
         val (top, bottom) = when {
             hovered -> Pal.hoverTop to Pal.hoverBottom
             pressed -> Pal.pressedTop to Pal.pressedBottom
             else -> Pal.buttonTop to Pal.buttonBottom
         }
-        drawRoundRect(
-            Brush.verticalGradient(0f to top, 0.48f to darker(top, 0.03f), 0.52f to brighter(bottom, 0.05f), 1f to bottom),
-            cornerRadius = r,
-        )
-        drawRoundRect(if (hovered) Pal.hover else Pal.aeroButtonLine, cornerRadius = r, style = Stroke(1.dp.toPx()))
+        drawEffectButton(Pal.fx, SkinKind.AERO, top, bottom, if (hovered) Pal.hover else Pal.aeroButtonLine, pressed, hovered)
     }
+}
+
+/**
+ * THEMING.md "Effects" for a button: base gradient, gloss (gel fades out over 55% of the height, glass is a hard
+ * edge at 50%), inner highlight, outline, then the hover glow. A press drops the highlight and cuts the gloss to 30%.
+ */
+private fun DrawScope.drawEffectButton(fx: Effects, style: SkinKind, top: Color, bottom: Color, line: Color, pressed: Boolean, hovered: Boolean) {
+    val rad = fx.radius.dp.toPx()
+    val r = CornerRadius(rad)
+    drawRoundRect(Brush.verticalGradient(listOf(top, bottom)), cornerRadius = r)
+    val gloss = if (pressed) fx.gloss * 0.3f else fx.gloss
+    if (gloss > 0f) {
+        val path = androidx.compose.ui.graphics.Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, size.height, r)) }
+        clipPath(path) {
+            if (style == SkinKind.LUNA) drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = gloss), 1f to Color.Transparent, endY = size.height * 0.55f), size = Size(size.width, size.height * 0.55f))
+            else drawRect(Color.White.copy(alpha = gloss), size = Size(size.width, size.height * 0.5f))
+        }
+    }
+    if (fx.innerHighlight > 0f && !pressed) {
+        val inset = maxOf(1f, rad * 0.6f)
+        drawLine(Color.White.copy(alpha = fx.innerHighlight), Offset(inset, 1.5f.dp.toPx()), Offset(size.width - inset, 1.5f.dp.toPx()), 1.dp.toPx())
+    }
+    drawRoundRect(line, cornerRadius = r, style = Stroke(1.dp.toPx()))
+    if (hovered && !pressed && fx.glow > 0f) {
+        for (i in 1..3) {
+            val o = i * 2.dp.toPx()
+            drawRoundRect(
+                Pal.hover.copy(alpha = fx.glow * (0.55f - 0.15f * (i - 1)) * Pal.hover.alpha), Offset(-o, -o), Size(size.width + 2 * o, size.height + 2 * o),
+                CornerRadius(rad + o), style = Stroke(2.dp.toPx()),
+            )
+        }
+    }
+}
+
+/** A window body: face colour, lightened toward the top by `windowGradient`, then the glass `windowSheen`. */
+fun Modifier.windowFace(): Modifier = drawBehind {
+    val fx = Pal.fx
+    drawRect(Pal.face)
+    if (fx.windowGradient > 0f) drawRect(Brush.verticalGradient(0f to lerp(Pal.face, Color.White, fx.windowGradient), 0.6f to Pal.face, 1f to Pal.face))
+    if (fx.windowSheen > 0f) drawRect(Brush.linearGradient(listOf(Color.White.copy(alpha = fx.windowSheen), Color.Transparent), Offset.Zero, Offset(size.width * 0.38f, size.width * 0.38f)))
+}
+
+/** Caption bar effects: gel's white fade over the top 45%, glass's upper-half gloss and two diagonal reflections, and the inner highlight. */
+fun DrawScope.drawTitleEffects(style: SkinKind) {
+    val fx = Pal.fx
+    if (style == SkinKind.LUNA && fx.titleSheen > 0f)
+        drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = fx.titleSheen), 1f to Color.Transparent, endY = size.height * 0.45f), size = Size(size.width, size.height * 0.45f))
+    if (style == SkinKind.AERO) {
+        if (fx.gloss > 0f) drawRect(Color.White.copy(alpha = fx.gloss * 0.8f), size = Size(size.width, size.height / 2))
+        if (fx.titleSheen > 0f) for ((pos, k) in listOf(0.3f to 1f, 0.7f to 0.6f)) {
+            val cx = size.width * pos; val bw = size.width * 0.14f; val skew = size.height * 0.5f
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(cx - bw + skew, 0f); lineTo(cx + bw + skew, 0f); lineTo(cx + bw - skew, size.height); lineTo(cx - bw - skew, size.height); close()
+            }
+            drawPath(path, Brush.horizontalGradient(0f to Color.Transparent, 0.5f to Color.White.copy(alpha = fx.titleSheen * k), 1f to Color.Transparent, startX = cx - bw - skew, endX = cx + bw + skew))
+        }
+    }
+    if (style != SkinKind.CLASSIC && fx.innerHighlight > 0f)
+        drawLine(Color.White.copy(alpha = fx.innerHighlight), Offset(0f, 1.dp.toPx()), Offset(size.width, 1.dp.toPx()), 1.dp.toPx())
 }
 
 /** Fields, lists and trees are sunken, on the window colour. */
