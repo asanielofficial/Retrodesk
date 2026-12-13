@@ -124,3 +124,9 @@ To build from a terminal instead, run `gradle wrapper` once to create `gradlew`,
 
 ## v2.9 notes
 - Follows Classic-Look commit a7ae73c (effects): Gel and Glass buttons get gloss, inner highlight and hover glow; window bodies get the top gradient and (Glass) the diagonal sheen; caption bars get the sheen, reflections and highlight; corner radii come from the theme. Theme files may carry an `effects` object (validated by name and range). The keyboard keys use the same radius, gloss and highlight.
+
+## v3.0 notes
+- Control Panel > Editor: live theme editor. Built-in themes are copied; saved themes are standard theme files (light and dark) with a `retrodesk` block for RetroDesk-only extras, which other frameworks ignore.
+- Editable: every colour token (HSV picker and hex, optional tokens resettable), the 8 effects, style, text size, font (9 system families), title bar height, frame width, window shadow, window/taskbar/top-bar opacity, taskbar height, wallpaper dimming and tint, plus colour overrides for taskbar, top bar, menus, Start banner and desktop labels.
+- Save, Discard, Share/Copy (JSON) and Delete. Edit a saved theme to update it in place.
+- Theme file extras: `"retrodesk": {"font": "serif", "fontScale": 1.1, "taskbarHeight": 52, "light": {"taskbar": "#203040"}, "dark": {...}}`.

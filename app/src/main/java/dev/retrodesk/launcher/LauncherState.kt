@@ -488,6 +488,29 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
         return null
     }
 
+    private fun themeFileId(j: String): String? = runCatching {
+        val arr = org.json.JSONObject(j).optJSONArray("themes")
+        if (arr != null && arr.length() == 1) arr.getJSONObject(0).optString("id") else null
+    }.getOrNull()
+
+    /** Reloads the theme list from the saved files, dropping any unsaved editor draft. */
+    fun reloadThemes() { Themes.reset(); prefs.themeFiles.forEach { ThemeFile.load(it) } }
+
+    /** Saves an edited theme as its own file, replacing an earlier save of the same id, and switches to it. */
+    fun saveEditedTheme(id: String, json: String) {
+        prefs.themeFiles = prefs.themeFiles.filterNot { themeFileId(it) == id } + json
+        reloadThemes()
+        setTheme(id, Theme.dark, Colours.DEFAULT)
+    }
+
+    fun isSavedTheme(id: String) = prefs.themeFiles.any { themeFileId(it) == id }
+
+    fun deleteEditedTheme(id: String) {
+        prefs.themeFiles = prefs.themeFiles.filterNot { themeFileId(it) == id }
+        reloadThemes()
+        setTheme(if (Themes.contains(Theme.themeId)) Theme.themeId else Themes.DEFAULT, Theme.dark, Colours.DEFAULT)
+    }
+
     /** Removes every installed theme file and falls back to a built-in theme if needed. */
     fun clearThemeFiles() {
         prefs.themeFiles = emptyList()

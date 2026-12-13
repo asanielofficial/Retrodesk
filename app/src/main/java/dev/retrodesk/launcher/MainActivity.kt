@@ -73,7 +73,10 @@ class MainActivity : ComponentActivity() {
                 kotlinx.coroutines.delay(1200)
                 intent?.getStringExtra("open")?.let { state.launch(it) }
             }
-            LauncherScreen(state)
+            val dens0 = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(dens0.density, dens0.fontScale * Pal.rd("fontScale")),
+            ) { LauncherScreen(state) }
         }
     }
 

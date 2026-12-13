@@ -76,20 +76,21 @@ fun WindowFrame(s: LauncherState, w: Win) {
         k == SkinKind.AERO -> RoundedCornerShape(Pal.fx.titleRadius.dp)
         else -> RectangleShape
     }
+    val fw = Pal.rd("frameWidth"); val sh = Pal.rd("shadow")
     val frame = if (full) Modifier.background(Pal.face) else when (k) {
-        SkinKind.CLASSIC -> Modifier.bevel().padding(3.dp)
-        SkinKind.LUNA -> Modifier.shadow(8.dp, frameShape).clip(frameShape)
-            .background(Pal.frame(focused)).padding(start = 3.dp, end = 3.dp, bottom = 3.dp)
-        SkinKind.AERO -> Modifier.shadow(14.dp, frameShape).clip(frameShape)
+        SkinKind.CLASSIC -> Modifier.bevel().padding((3f + fw).coerceAtLeast(0f).dp)
+        SkinKind.LUNA -> Modifier.shadow((8f * sh).dp, frameShape).clip(frameShape)
+            .background(Pal.frame(focused)).padding(start = (3f + fw).coerceAtLeast(0f).dp, end = (3f + fw).coerceAtLeast(0f).dp, bottom = (3f + fw).coerceAtLeast(0f).dp)
+        SkinKind.AERO -> Modifier.shadow((14f * sh).dp, frameShape).clip(frameShape)
             .background(Pal.titleBrush(focused))
             .border(1.dp, Pal.dark, frameShape)
-            .padding(start = 6.dp, end = 6.dp, bottom = 6.dp)
+            .padding(start = (6f + fw).coerceAtLeast(0f).dp, end = (6f + fw).coerceAtLeast(0f).dp, bottom = (6f + fw).coerceAtLeast(0f).dp)
     }
 
     Column(
         place.zIndex(1f + w.z)
             // Show Desktop held: windows fade to outlines so the desktop shows through.
-            .alpha(if (s.peek) 0.08f else 1f)
+            .alpha(if (s.peek) 0.08f else Pal.rd("windowAlpha"))
             .drawWithContent {
                 if (size.width >= 1f && size.height >= 1f) {
                     layer.record(this, layoutDirection, IntSize(size.width.toInt(), size.height.toInt())) {
@@ -160,11 +161,12 @@ private fun SizeGrip(s: LauncherState, w: Win, modifier: Modifier) {
 @Composable
 private fun TitleBar(s: LauncherState, w: Win, focused: Boolean) {
     val k = s.skin
+    val th = Pal.rd("titleHeight")
     // Title gradient: left to right in classic, top to bottom otherwise; aero adds a glass sheen.
     val bar = when (k) {
-        SkinKind.CLASSIC -> Modifier.height(30.dp).background(Pal.titleBrush(focused)).padding(start = 6.dp, end = 3.dp)
-        SkinKind.LUNA -> Modifier.height(34.dp).background(Pal.titleBrush(focused)).drawBehind { drawTitleEffects(SkinKind.LUNA) }.padding(start = 8.dp, end = 5.dp)
-        SkinKind.AERO -> Modifier.height(32.dp).drawBehind { drawTitleEffects(SkinKind.AERO) }.padding(start = 2.dp)
+        SkinKind.CLASSIC -> Modifier.height((30f + th).dp).background(Pal.titleBrush(focused)).padding(start = 6.dp, end = 3.dp)
+        SkinKind.LUNA -> Modifier.height((34f + th).dp).background(Pal.titleBrush(focused)).drawBehind { drawTitleEffects(SkinKind.LUNA) }.padding(start = 8.dp, end = 5.dp)
+        SkinKind.AERO -> Modifier.height((32f + th).dp).drawBehind { drawTitleEffects(SkinKind.AERO) }.padding(start = 2.dp)
     }
     val titleColor = if (focused) Pal.titleText else Pal.titleText.copy(alpha = 0.7f)
     val shadow = when (k) {

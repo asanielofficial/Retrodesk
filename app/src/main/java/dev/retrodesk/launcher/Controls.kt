@@ -47,7 +47,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-val UiFont = FontFamily.SansSerif
+val UiFont: FontFamily get() = Rd.family(Pal.fontKey)
 
 @Composable
 fun T(

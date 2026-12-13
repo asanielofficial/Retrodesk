@@ -63,7 +63,7 @@ import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Date
 
-val TASKBAR_H = 48.dp
+val TASKBAR_H: androidx.compose.ui.unit.Dp get() = Pal.rd("taskbarHeight").dp
 
 @Composable
 fun Taskbar(s: LauncherState) {
@@ -71,12 +71,12 @@ fun Taskbar(s: LauncherState) {
     // Keep Android-app buttons in step with windows opening and closing.
     LaunchedEffect(Unit) { while (true) { s.refreshAndroidWins(); delay(2500) } }
     val bg = when (k) {
-        SkinKind.CLASSIC -> Modifier.background(Pal.face).drawBehind {
+        SkinKind.CLASSIC -> Modifier.background(Pal.taskbar(), alpha = Pal.rd("taskbarAlpha")).drawBehind {
             drawRect(Pal.light, Offset.Zero, Size(size.width, 1.dp.toPx()))
             drawRect(Pal.edge, Offset(0f, 1.dp.toPx()), Size(size.width, 1.dp.toPx()))
         }
-        SkinKind.LUNA -> Modifier.background(Pal.taskbar())
-        SkinKind.AERO -> Modifier.background(Pal.taskbar())
+        SkinKind.LUNA -> Modifier.background(Pal.taskbar(), alpha = Pal.rd("taskbarAlpha"))
+        SkinKind.AERO -> Modifier.background(Pal.taskbar(), alpha = Pal.rd("taskbarAlpha"))
             .drawBehind { drawRect(Pal.taskbarHighlight, Offset.Zero, Size(size.width, 1.dp.toPx())) }
     }
     Row(
@@ -487,13 +487,13 @@ fun TopBar(s: LauncherState, height: androidx.compose.ui.unit.Dp) {
     val leftMax = if (hole != null && cx >= wPx / 3 && cx <= wPx * 2 / 3) ((hole.left / dens).dp - startPad - 8.dp).coerceAtLeast(0.dp) else null
 
     val bg = when (k) {
-        SkinKind.CLASSIC -> Modifier.background(Pal.face).drawBehind {
+        SkinKind.CLASSIC -> Modifier.background(Pal.topBar(), alpha = Pal.rd("topBarAlpha")).drawBehind {
             val p = 1.dp.toPx()
             drawRect(Pal.shadow, Offset(0f, size.height - 2 * p), Size(size.width, p))
             drawRect(Pal.dark, Offset(0f, size.height - p), Size(size.width, p))
         }
-        SkinKind.LUNA -> Modifier.background(Pal.taskbar())
-        SkinKind.AERO -> Modifier.background(Pal.taskbar())
+        SkinKind.LUNA -> Modifier.background(Pal.topBar(), alpha = Pal.rd("topBarAlpha"))
+        SkinKind.AERO -> Modifier.background(Pal.topBar(), alpha = Pal.rd("topBarAlpha"))
             .drawBehind { drawRect(Pal.taskbarHighlight, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) }
     }
     val fg = Pal.onTaskbar
