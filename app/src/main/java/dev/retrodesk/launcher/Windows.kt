@@ -54,6 +54,11 @@ import kotlin.math.roundToInt
 
 @Composable
 fun WindowFrame(s: LauncherState, w: Win) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalActive provides (s.focused == w)) { WindowFrameBody(s, w) }
+}
+
+@Composable
+private fun WindowFrameBody(s: LauncherState, w: Win) {
     // Each window records its frame into a layer the switcher and taskbar previews redraw.
     // Created before the early return so a minimised window keeps its last picture.
     val layer = rememberGraphicsLayer()

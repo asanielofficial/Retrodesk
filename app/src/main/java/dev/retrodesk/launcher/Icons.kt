@@ -280,6 +280,8 @@ object Glyphs {
         Builtin.CAMERA -> camera
         Builtin.CLOCK -> clock
         Builtin.RUN -> run
+        Builtin.INSTALLER -> gadget
+        Builtin.PLUGIN -> gadget
     }
 
     /** Icon for a file by extension. */
@@ -308,6 +310,7 @@ fun EntryIcon(s: LauncherState, key: String, size: Dp, modifier: Modifier = Modi
         b == Builtin.BIN && (s.bin.isNotEmpty() || s.binHasFiles) -> Glyphs.binFull
         b != null -> Glyphs.forBuiltin(b)
         isFolder -> Glyphs.folder
+        key.startsWith(PROG_KEY) || key.startsWith(PLUG_KEY) -> Glyphs.web
         else -> null
     }
     when {

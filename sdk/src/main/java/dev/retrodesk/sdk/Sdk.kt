@@ -1,0 +1,93 @@
+package dev.retrodesk.sdk
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+
+/**
+ * The contract between RetroDesk and its plugins.
+ *
+ * A plugin is an ordinary Android APK, signed with the RetroDesk key, that contains no Compose or SDK
+ * classes of its own (compileOnly): RetroDesk loads the APK's code into its own process, so a plugin draws
+ * inside a RetroDesk window with RetroDesk's theme, and uses the launcher's permissions.
+ *
+ * Manifest of a plugin:
+ *   <service android:name=".Marker" android:exported="true">
+ *     <intent-filter><action android:name="dev.retrodesk.PLUGIN"/></intent-filter>
+ *     <meta-data android:name="dev.retrodesk.plugin.class" android:value="com.example.MyPlugin"/>
+ *     <meta-data android:name="dev.retrodesk.plugin.sdk" android:value="1"/>
+ *     <meta-data android:name="dev.retrodesk.plugin.permissions" android:value="sms"/>   (optional)
+ *   </service>
+ */
+const val SDK_VERSION = 1
+
+interface RetroPlugin {
+    val name: String
+    /** Draws the plugin's window. Read [LocalHost] for the host services. */
+    @Composable fun Content()
+}
+
+val LocalHost = staticCompositionLocalOf<PluginHost> { error("RetroDesk host is not available") }
+
+/** Theme colours, read fresh on every call so a composable that reads them follows theme changes. */
+class PluginColors(
+    val face: Color, val window: Color, val text: Color, val muted: Color, val light: Color, val shadow: Color,
+    val border: Color, val selection: Color, val selectionText: Color, val titleStart: Color, val titleEnd: Color, val alert: Color,
+)
+
+class SmsThread(val address: String, val name: String?, val last: String, val date: Long, val type: Int, val count: Int)
+/** [type] is 1 for received and 2 for sent. */
+class SmsMessage(val body: String, val date: Long, val type: Int)
+
+interface SmsApi {
+    /** True when RetroDesk may read text messages. */
+    fun canRead(): Boolean
+    fun threads(): List<SmsThread>
+    fun messages(address: String): List<SmsMessage>
+    /** Sends a text message. Returns null on success or the reason it failed. */
+    fun send(address: String, text: String): String?
+    /** Opens the phone's messaging app with the number and text ready (it sends RCS when it can). */
+    fun compose(address: String, text: String)
+}
+
+/** Controls drawn the way the current RetroDesk theme draws them. */
+interface PluginUi {
+    @Composable fun label(text: String, modifier: Modifier, size: Float, bold: Boolean, color: Color, maxLines: Int)
+    @Composable fun button(text: String, modifier: Modifier, enabled: Boolean, onClick: () -> Unit)
+    @Composable fun textField(value: String, onValue: (String) -> Unit, modifier: Modifier, placeholder: String, password: Boolean)
+    /** A sunken area, like a list box. */
+    @Composable fun panel(modifier: Modifier, content: @Composable () -> Unit)
+    /** The theme's selection look (gradient, outline, gloss) behind a selected row. */
+    fun selected(modifier: Modifier): Modifier
+}
+
+interface PluginHost {
+    val ui: PluginUi
+    val colors: PluginColors
+    val sms: SmsApi
+    /** False in Secure Mode, which blocks direct network use. */
+    val online: Boolean
+    fun toast(text: String)
+    fun getPref(key: String): String?
+    fun setPref(key: String, value: String)
+}
+
+// ---- Convenience wrappers with default arguments ----
+@Composable
+fun Label(text: String, modifier: Modifier = Modifier, size: Float = 14f, bold: Boolean = false, color: Color = Color.Unspecified, maxLines: Int = Int.MAX_VALUE) =
+    LocalHost.current.ui.label(text, modifier, size, bold, color, maxLines)
+
+@Composable
+fun Button(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) =
+    LocalHost.current.ui.button(text, modifier, enabled, onClick)
+
+@Composable
+fun TextField(value: String, onValue: (String) -> Unit, modifier: Modifier = Modifier, placeholder: String = "", password: Boolean = false) =
+    LocalHost.current.ui.textField(value, onValue, modifier, placeholder, password)
+
+@Composable
+fun Panel(modifier: Modifier = Modifier, content: @Composable () -> Unit) = LocalHost.current.ui.panel(modifier, content)
+
+@Composable
+fun Modifier.selectedRow(): Modifier = LocalHost.current.ui.selected(this)

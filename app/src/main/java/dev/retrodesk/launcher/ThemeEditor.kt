@@ -82,12 +82,7 @@ private fun fmt(v: Float, unit: String): String {
     return t + (if (unit == "dp") " dp" else if (unit == "x") "×" else "")
 }
 
-private fun effectDefault(style: SkinKind, name: String) = Effects.defaults(style).let {
-    when (name) {
-        "radius" -> it.radius; "titleRadius" -> it.titleRadius; "gloss" -> it.gloss; "innerHighlight" -> it.innerHighlight
-        "glow" -> it.glow; "titleSheen" -> it.titleSheen; "windowSheen" -> it.windowSheen; else -> it.windowGradient
-    }
-}
+private fun effectDefault(style: SkinKind, name: String) = Effects.defaults(style).get(name)
 
 private fun parseHex(t: String): Color? {
     val h = t.trim().removePrefix("#")

@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
@@ -78,13 +79,23 @@ data class Palette(
 data class Effects(
     val radius: Float, val titleRadius: Float, val gloss: Float, val innerHighlight: Float, val glow: Float,
     val titleSheen: Float, val windowSheen: Float, val windowGradient: Float,
+    val selectionLift: Float = 0f, val selectionSink: Float = 0f, val selectionOutline: Float = 0f, val selectionRim: Float = 0f,
+    val selectionGloss: Float = 0f, val inactiveSelection: Float = 0.55f, val fieldShade: Float = 0f,
 ) {
+    fun get(name: String): Float = when (name) {
+        "radius" -> radius; "titleRadius" -> titleRadius; "gloss" -> gloss; "innerHighlight" -> innerHighlight; "glow" -> glow
+        "titleSheen" -> titleSheen; "windowSheen" -> windowSheen; "windowGradient" -> windowGradient
+        "selectionLift" -> selectionLift; "selectionSink" -> selectionSink; "selectionOutline" -> selectionOutline
+        "selectionRim" -> selectionRim; "selectionGloss" -> selectionGloss; "inactiveSelection" -> inactiveSelection
+        else -> fieldShade
+    }
     companion object {
-        val NAMES = listOf("radius", "titleRadius", "gloss", "innerHighlight", "glow", "titleSheen", "windowSheen", "windowGradient")
+        val NAMES = listOf("radius", "titleRadius", "gloss", "innerHighlight", "glow", "titleSheen", "windowSheen", "windowGradient",
+            "selectionLift", "selectionSink", "selectionOutline", "selectionRim", "selectionGloss", "inactiveSelection", "fieldShade")
         fun defaults(style: SkinKind) = when (style) {
-            SkinKind.CLASSIC -> Effects(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
-            SkinKind.LUNA -> Effects(3f, 7f, 0.28f, 0.55f, 0.6f, 0.18f, 0f, 0.03f)
-            SkinKind.AERO -> Effects(3f, 6f, 0.45f, 0.7f, 0.8f, 0.4f, 0.22f, 0.06f)
+            SkinKind.CLASSIC -> Effects(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0.55f, 0f)
+            SkinKind.LUNA -> Effects(3f, 7f, 0.28f, 0.55f, 0.6f, 0.18f, 0f, 0.03f, 0.18f, 0.12f, 0.4f, 0.33f, 0f, 0.55f, 0.08f)
+            SkinKind.AERO -> Effects(3f, 6f, 0.45f, 0.7f, 0.8f, 0.4f, 0.22f, 0.06f, 0.1f, 0.15f, 0.4f, 0.32f, 0.27f, 0.55f, 0.08f)
         }
         fun resolve(style: SkinKind, dark: Boolean, o: Map<String, Float>): Effects {
             val d = defaults(style)
@@ -94,6 +105,10 @@ data class Effects(
                 gloss = (o["gloss"] ?: d.gloss) * h, innerHighlight = (o["innerHighlight"] ?: d.innerHighlight) * h,
                 glow = o["glow"] ?: d.glow, titleSheen = (o["titleSheen"] ?: d.titleSheen) * h,
                 windowSheen = (o["windowSheen"] ?: d.windowSheen) * h, windowGradient = o["windowGradient"] ?: d.windowGradient,
+                selectionLift = o["selectionLift"] ?: d.selectionLift, selectionSink = o["selectionSink"] ?: d.selectionSink,
+                selectionOutline = o["selectionOutline"] ?: d.selectionOutline, selectionRim = (o["selectionRim"] ?: d.selectionRim) * h,
+                selectionGloss = (o["selectionGloss"] ?: d.selectionGloss) * h, inactiveSelection = o["inactiveSelection"] ?: d.inactiveSelection,
+                fieldShade = ((o["fieldShade"] ?: d.fieldShade) * (if (dark) 3.75f else 1f)).coerceAtMost(1f),
             )
         }
     }
@@ -663,7 +678,7 @@ object Pal {
     /** Group box legend: plain text in classic, the selection blue in the others. */
     val legend get() = if (p.style == SkinKind.CLASSIC) p.text else if (p.isDark) brighter(p.selection, 0.6f) else darker(p.selection, 0.25f)
     /** Checkbox tick and radio dot. */
-    val mark get() = p.text
+    val mark get() = if (p.style == SkinKind.CLASSIC) p.text else darker(p.selection, 0.3f)
     /** Radio ring: border, or in bevel shadow mixed 20% toward text. */
     val radioRing get() = if (p.style == SkinKind.CLASSIC) mix(p.shadow, p.text, 0.2f) else p.border
     /** Menus: face in bevel, otherwise window. */
@@ -999,7 +1014,47 @@ fun DrawScope.drawTitleEffects(style: SkinKind) {
 }
 
 /** Fields, lists and trees are sunken, on the window colour. */
-fun Modifier.field(k: SkinKind) = sunken(k, Pal.window, if (k == SkinKind.AERO) 2.dp else 0.dp)
+fun Modifier.field(k: SkinKind) = sunken(k, Pal.window, if (k == SkinKind.AERO) 2.dp else 0.dp).drawBehind {
+    val a = Pal.fx.fieldShade
+    if (a > 0f) drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = a), Color.Transparent), 0f, 6.dp.toPx()), Offset.Zero, Size(size.width, minOf(6.dp.toPx(), size.height)))
+}
+
+/** The selection look of THEMING.md section 4 ("Selection and backgrounds"): gradient, gloss, rim and outline per style. */
+fun DrawScope.drawSelection(topLeft: Offset, area: Size, active: Boolean = true) {
+    val fx = Pal.fx
+    val base = if (active) Pal.selection
+        else mix(desaturate(Pal.selection, 0.3f), Pal.face, fx.inactiveSelection)
+    val top = if (fx.selectionLift > 0f) brighter(base, fx.selectionLift) else base
+    val bottom = if (fx.selectionSink > 0f) darker(base, fx.selectionSink) else base
+    val r = fx.radius.dp.toPx()
+    if (r <= 0f && top == bottom && fx.selectionOutline <= 0f && fx.selectionRim <= 0f && fx.selectionGloss <= 0f) { drawRect(base, topLeft, area); return }
+    val half = 0.5f
+    val o = Offset(topLeft.x + half, topLeft.y + half); val sz = Size(area.width - 1f, area.height - 1f)
+    val cr = CornerRadius(r)
+    drawRoundRect(Brush.verticalGradient(listOf(top, bottom), o.y, o.y + sz.height), o, sz, cr)
+    if (fx.selectionGloss > 0f) drawRoundRect(Color.White.copy(alpha = fx.selectionGloss), o, Size(sz.width, sz.height / 2f), cr)
+    if (fx.selectionRim > 0f) {
+        val c = Color.White.copy(alpha = fx.selectionRim)
+        if (Pal.style == SkinKind.AERO) drawRoundRect(c, Offset(o.x + 1f, o.y + 1f), Size(sz.width - 2f, sz.height - 2f), CornerRadius(maxOf(0f, r - 1f)), style = Stroke(1f))
+        else drawLine(c, Offset(o.x + r, o.y + 1f), Offset(o.x + sz.width - r, o.y + 1f), 1f)
+    }
+    if (fx.selectionOutline > 0f) drawRoundRect(darker(base, fx.selectionOutline * (if (active) 1f else 0.625f)), o, sz, cr, style = Stroke(1f))
+}
+
+/** A selected row, bar or block: the selection colour drawn in the current style. */
+fun Modifier.selectionFill(active: Boolean? = null): Modifier = composed {
+    val a = active ?: LocalActive.current
+    drawBehind { drawSelection(Offset.Zero, size, a) }
+}
+
+/** False inside a window that does not have focus, so its selections draw muted. */
+val LocalActive = androidx.compose.runtime.compositionLocalOf { true }
+
+/** The shadow just inside the top edge of menus and lists (`fieldShade`). */
+fun Modifier.topShade(): Modifier = drawBehind {
+    val a = Pal.fx.fieldShade
+    if (a > 0f) drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = a), Color.Transparent), 0f, 6.dp.toPx()), Offset.Zero, Size(size.width, minOf(6.dp.toPx(), size.height)))
+}
 
 /** Menus, dialogs, group panels and tab pages are raised, on the face colour. */
 fun Modifier.panel(k: SkinKind) = when (k) {

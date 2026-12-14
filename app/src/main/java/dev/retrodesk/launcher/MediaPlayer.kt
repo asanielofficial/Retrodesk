@@ -109,7 +109,7 @@ private fun NowPlaying(s: LauncherState, w: Win) {
 private fun TrackRow(s: LauncherState, t: Track, current: Boolean, onClick: () -> Unit) {
     val k = s.skin
     Pressable(Modifier.fillMaxWidth(), onClick = onClick) { p ->
-        val hl = if (current || p) Modifier.background(Pal.selection) else Modifier
+        val hl = if (current || p) Modifier.selectionFill() else Modifier
         val fg = if (current || p) Pal.selectionText else Pal.text
         Row(hl.fillMaxWidth().padding(horizontal = 6.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {

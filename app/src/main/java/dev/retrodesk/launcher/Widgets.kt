@@ -432,7 +432,7 @@ fun GadgetPicker(s: LauncherState, w: Win) {
                 items(rdShown, key = { "rd:" + it.name }) { e ->
                     Pressable(Modifier.fillMaxWidth(), onClick = { s.close(w); s.addRdWidget(e) }) { p ->
                         Row(
-                            Modifier.fillMaxWidth().then(if (p) Modifier.background(Pal.selection) else Modifier).padding(horizontal = 8.dp, vertical = 6.dp),
+                            Modifier.fillMaxWidth().then(if (p) Modifier.selectionFill() else Modifier).padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { Image(Glyphs.gadget, null, Modifier.size(36.dp)) }
@@ -464,7 +464,7 @@ fun GadgetPicker(s: LauncherState, w: Win) {
                     val (cx, cy) = s.cellsFor(e.info.minWidth / d, e.info.minHeight / d)
                     Pressable(Modifier.fillMaxWidth(), onClick = { s.close(w); ctl?.add(e.info) }) { p ->
                         Row(
-                            Modifier.fillMaxWidth().then(if (p) Modifier.background(Pal.selection) else Modifier).padding(horizontal = 8.dp, vertical = 6.dp),
+                            Modifier.fillMaxWidth().then(if (p) Modifier.selectionFill() else Modifier).padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {

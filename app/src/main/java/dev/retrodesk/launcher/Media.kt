@@ -503,7 +503,7 @@ fun MediaFlyout(s: LauncherState, modifier: Modifier = Modifier) {
     val k = s.skin
     val look = when (k) {
         SkinKind.CLASSIC -> Modifier.bevel().padding(4.dp)
-        else -> Modifier.background(Pal.menu, RoundedCornerShape(6.dp)).border(1.dp, Pal.border, RoundedCornerShape(6.dp)).padding(6.dp)
+        else -> Modifier.background(Pal.menu, RoundedCornerShape(6.dp)).topShade().border(1.dp, Pal.border, RoundedCornerShape(6.dp)).padding(6.dp)
     }
     Column(modifier.width(300.dp).then(look), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         LocalMiniPlayer(s)

@@ -14,8 +14,8 @@ android {
         targetSdk = 35
         // GeckoView ships native code for arm64 only in this build; phones from the last decade are arm64.
         ndk { abiFilters += "arm64-v8a" }
-        versionCode = 34
-        versionName = "3.0"
+        versionCode = 39
+        versionName = "3.5"
     }
     // One fixed key for every build, so each new APK installs over the last one as an update.
     // GitHub Actions would otherwise make a fresh debug key per run, and Android refuses to update
@@ -51,6 +51,7 @@ tasks.matching { it.name.endsWith("AarMetadata") }.configureEach { enabled = fal
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
+    implementation(project(":sdk"))
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")

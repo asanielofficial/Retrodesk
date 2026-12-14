@@ -186,8 +186,8 @@ private fun MenuPanel(s: LauncherState, m: MenuSpec, origin: Offset, onSub: (Men
     val gutter = 30.dp * sc
     val look = when (k) {
         SkinKind.CLASSIC -> Modifier.bevel(fill = Pal.menu).padding(3.dp)
-        SkinKind.LUNA -> Modifier.shadow(4.dp).background(Pal.menu).border(1.dp, Pal.outline).padding(2.dp)
-        SkinKind.AERO -> Modifier.shadow(6.dp, RoundedCornerShape(4.dp)).background(Pal.menu, RoundedCornerShape(4.dp))
+        SkinKind.LUNA -> Modifier.shadow(4.dp).background(Pal.menu).topShade().border(1.dp, Pal.outline).padding(2.dp)
+        SkinKind.AERO -> Modifier.shadow(6.dp, RoundedCornerShape(4.dp)).background(Pal.menu, RoundedCornerShape(4.dp)).topShade()
             .border(1.dp, Pal.outline, RoundedCornerShape(4.dp))
             .drawBehind {
                 // Icon gutter: a pale strip with a hairline, as in Windows 7.
@@ -240,7 +240,7 @@ private fun MenuPanel(s: LauncherState, m: MenuSpec, origin: Offset, onSub: (Men
                         k == SkinKind.AERO -> Modifier
                             .background(Brush.verticalGradient(listOf(Pal.hoverTop, Pal.hoverBottom)), RoundedCornerShape(3.dp))
                             .border(1.dp, Pal.hover, RoundedCornerShape(3.dp))
-                        else -> Modifier.background(Pal.selection)
+                        else -> Modifier.selectionFill()
                     }
                     // Aero's glass hover is light, so its text stays in the text colour.
                     val fg = when { !item.enabled -> Pal.disabled; p && k != SkinKind.AERO -> Pal.selectionText; else -> Pal.text }
@@ -356,7 +356,7 @@ private fun DragChip(s: LauncherState, d: FileDrag, origin: Offset) {
     Row(
         Modifier.zIndex(100f)
             .offset { IntOffset((d.pos.x - origin.x).roundToInt() + 8, (d.pos.y - origin.y).roundToInt() - 40) }
-            .background(Pal.selection).padding(horizontal = 8.dp, vertical = 4.dp),
+            .selectionFill().padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         androidx.compose.foundation.Image(if (d.files[0].isDirectory) Glyphs.folder else Glyphs.forFile(d.files[0].name), null, Modifier.size(20.dp))

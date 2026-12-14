@@ -271,7 +271,7 @@ private fun ColumnScope.TimerTab(s: LauncherState) {
                 }
                 Box(Modifier.fillMaxWidth().height(8.dp).background(Pal.face).border(1.dp, Pal.outline)) {
                     val frac = if (t.totalMs > 0) 1f - left.toFloat() / t.totalMs else 1f
-                    Box(Modifier.fillMaxHeight().fillMaxWidth(frac.coerceIn(0f, 1f)).background(Pal.selection))
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(frac.coerceIn(0f, 1f)).selectionFill())
                 }
             }
         }
@@ -335,7 +335,7 @@ private fun ColumnScope.WorldTab(s: LauncherState) {
         androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().weight(1f).padding(top = 6.dp)) {
             items(shown, key = { it }) { id ->
                 Pressable(Modifier.fillMaxWidth(), onClick = { if (id !in zones) commit(zones + id); adding = false; q = "" }) { p ->
-                    Row(Modifier.fillMaxWidth().then(if (p) Modifier.background(Pal.selection) else Modifier).padding(horizontal = 6.dp, vertical = 8.dp)) {
+                    Row(Modifier.fillMaxWidth().then(if (p) Modifier.selectionFill() else Modifier).padding(horizontal = 6.dp, vertical = 8.dp)) {
                         T(city(id), Modifier.weight(1f), color = if (p) Pal.selectionText else Pal.text, maxLines = 1)
                         T(id.substringBefore('/'), color = if (p) Pal.selectionMuted else Pal.muted, size = 12.sp, maxLines = 1)
                     }

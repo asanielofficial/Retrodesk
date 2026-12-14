@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="RChat" android:allowBackup="false">
+        <!-- Marks this APK as a RetroDesk plugin; RetroDesk finds it by the action and loads the class named below. -->
+        <service android:name=".Marker" android:exported="true">
+            <intent-filter><action android:name="dev.retrodesk.PLUGIN" /></intent-filter>
+            <meta-data android:name="dev.retrodesk.plugin.class" android:value="dev.retrodesk.plugin.rchat.RChatPlugin" />
+            <meta-data android:name="dev.retrodesk.plugin.sdk" android:value="1" />
+            <meta-data android:name="dev.retrodesk.plugin.permissions" android:value="sms" />
+        </service>
+    </application>
+</manifest>

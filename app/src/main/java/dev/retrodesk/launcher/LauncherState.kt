@@ -50,7 +50,9 @@ enum class Builtin(val id: String, val label: String, val w: Float, val h: Float
     CLOCK("clock", "Clock", 340f, 500f),
     RUN("run", "Run", 320f, 190f, dialog = true),
     /** Web Explorer's Downloads, History, Favorites and Add-ons windows; the argument says which. */
-    WEB_TOOL("webtool", "Web Explorer", 340f, 440f);
+    WEB_TOOL("webtool", "Web Explorer", 340f, 440f),
+    INSTALLER("packages", "Package Manager", 360f, 520f),
+    PLUGIN("plugin", "Plugin", 360f, 540f);
 
     val key get() = "b:$id"
 
@@ -266,6 +268,13 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
             androidx.core.app.ActivityCompat.requestPermissions(it, arrayOf(android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO), 9)
         }
     }
+    /** Programs that declare the "sms" permission get SMS and contacts access on first launch. */
+    fun requestSmsAccess() {
+        val need = listOf(android.Manifest.permission.READ_SMS, android.Manifest.permission.SEND_SMS, android.Manifest.permission.READ_CONTACTS)
+            .filter { androidx.core.content.ContextCompat.checkSelfPermission(ctx, it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
+        if (need.isEmpty()) return
+        (ctx as? android.app.Activity)?.let { androidx.core.app.ActivityCompat.requestPermissions(it, need.toTypedArray(), 11) }
+    }
     fun requestCalendarAccess() {
         (ctx as? android.app.Activity)?.let {
             androidx.core.app.ActivityCompat.requestPermissions(it, arrayOf(android.Manifest.permission.READ_CALENDAR), 8)
@@ -402,8 +411,8 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     /** RetroDesk's own programs, for the Start menu folder. */
     fun retroPrograms(): List<String> = listOf(
         Builtin.MY_PHONE, Builtin.EXPLORER, Builtin.WEB, Builtin.NOTEPAD, Builtin.CALC, Builtin.MEDIA, Builtin.IMAGES,
-        Builtin.CMD, Builtin.CAMERA, Builtin.CLOCK, Builtin.TASKMGR, Builtin.DISPLAY, Builtin.CALENDAR, Builtin.BIN, Builtin.RUN,
-    ).map { it.key }
+        Builtin.CMD, Builtin.CAMERA, Builtin.CLOCK, Builtin.TASKMGR, Builtin.DISPLAY, Builtin.CALENDAR, Builtin.BIN, Builtin.RUN, Builtin.INSTALLER,
+    ).map { it.key } + programKeys()
     var menu by mutableStateOf<MenuSpec?>(null)
     var balloon by mutableStateOf<TrayNotif?>(null)
     var standby by mutableStateOf(false)
@@ -680,8 +689,10 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     }
 
     // ---------- entries ----------
-    fun label(key: String): String = if (key.startsWith(FILE_KEY)) java.io.File(key.removePrefix(FILE_KEY)).name.ifBlank { "/" } else Builtin.of(key)?.label ?: folder(key)?.name ?: repo.find(key)?.label ?: "Missing app"
-    fun exists(key: String) = if (key.startsWith(FILE_KEY)) java.io.File(key.removePrefix(FILE_KEY)).exists() else Builtin.of(key) != null || folder(key) != null || repo.find(key) != null
+    fun programKeys(): List<String> = Programs.items.map { PROG_KEY + it.id } + Plugins.items.map { PLUG_KEY + it.pkg }
+
+    fun label(key: String): String = if (key.startsWith(PLUG_KEY)) (Plugins.find(key.removePrefix(PLUG_KEY))?.label ?: "Missing plugin") else if (key.startsWith(PROG_KEY)) (Programs.find(key.removePrefix(PROG_KEY))?.name ?: "Missing program") else if (key.startsWith(FILE_KEY)) java.io.File(key.removePrefix(FILE_KEY)).name.ifBlank { "/" } else Builtin.of(key)?.label ?: folder(key)?.name ?: repo.find(key)?.label ?: "Missing app"
+    fun exists(key: String) = if (key.startsWith(PLUG_KEY)) Plugins.find(key.removePrefix(PLUG_KEY)) != null else if (key.startsWith(PROG_KEY)) Programs.find(key.removePrefix(PROG_KEY)) != null else if (key.startsWith(FILE_KEY)) java.io.File(key.removePrefix(FILE_KEY)).exists() else Builtin.of(key) != null || folder(key) != null || repo.find(key) != null
     fun folder(key: String): Folder? = if (key.startsWith("f:")) folders.firstOrNull { it.key == key } else null
 
     /** Title-bar and taskbar text for a window. */
@@ -698,13 +709,15 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
         Builtin.IMAGES -> (w.path?.let { java.io.File(it).name + " - " } ?: "") + "Image Viewer"
         Builtin.NOTEPAD -> noteDoc(w).let { (if (it.dirty) "*" else "") + (it.name ?: "Untitled") + " - Notepad" }
         Builtin.WEB -> (w.caption?.takeIf { it.isNotBlank() }?.let { "$it - " } ?: "") + "Web Explorer"
+        Builtin.INSTALLER -> "Package Manager"
+        Builtin.PLUGIN -> Plugins.find(w.arg)?.label ?: "Plugin"
         Builtin.WEB_TOOL -> when (w.arg) { "downloads" -> "Downloads"; "history" -> "History"; "favorites" -> "Favorites"; "addons" -> "Add-ons"; else -> "Web Explorer" }
         else -> w.kind.label
     }
 
     /** Everything that can be launched, for All Programs and Search. */
     fun allEntries(): List<String> {
-        val b = listOf(Builtin.MY_PHONE, Builtin.EXPLORER, Builtin.NOTEPAD, Builtin.CALC, Builtin.MEDIA, Builtin.IMAGES, Builtin.TASKMGR, Builtin.DISPLAY, Builtin.CALENDAR, Builtin.WEB, Builtin.CMD, Builtin.CAMERA, Builtin.CLOCK).map { it.key }
+        val b = listOf(Builtin.MY_PHONE, Builtin.EXPLORER, Builtin.NOTEPAD, Builtin.CALC, Builtin.MEDIA, Builtin.IMAGES, Builtin.TASKMGR, Builtin.DISPLAY, Builtin.CALENDAR, Builtin.WEB, Builtin.CMD, Builtin.CAMERA, Builtin.CLOCK, Builtin.INSTALLER).map { it.key } + programKeys()
         val all = b + repo.apps.map { it.key }
         return if (startByUse) { usageTick; all.sortedWith(compareByDescending<String> { usage[it] ?: 0 }.thenBy { label(it).lowercase() }) }
         else all.sortedBy { label(it).lowercase() }
@@ -1007,6 +1020,14 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
         val b = Builtin.of(key)
         val f = folder(key)
         when {
+            key.startsWith(PLUG_KEY) -> Plugins.find(key.removePrefix(PLUG_KEY))?.let { p ->
+                if ("sms" in p.permissions) requestSmsAccess()
+                open(Builtin.PLUGIN, arg = p.pkg)
+            }
+            key.startsWith(PROG_KEY) -> Programs.find(key.removePrefix(PROG_KEY))?.let { p ->
+                if ("sms" in p.permissions) requestSmsAccess()
+                openUrl(Programs.url(ctx, p))
+            }
             key.startsWith(FILE_KEY) -> openPath(java.io.File(key.removePrefix(FILE_KEY)))
             b != null -> open(b)
             f != null -> open(Builtin.FOLDER, arg = f.id)
@@ -1162,6 +1183,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
         if (lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("about:") || lower.startsWith("file://")) { openUrl(t); return null }
         // Programs: exact name, then the start of a name, from the built-in programs and the installed apps.
         val names = mapOf("camera" to Builtin.CAMERA.key, "clock" to Builtin.CLOCK.key, "timedate.cpl" to Builtin.CLOCK.key, "cmd" to Builtin.CMD.key, "command" to Builtin.CMD.key, "explorer" to Builtin.EXPLORER.key, "notepad" to Builtin.NOTEPAD.key,
+            "packages" to Builtin.INSTALLER.key, "pkgmgr" to Builtin.INSTALLER.key, "setup" to Builtin.INSTALLER.key,
             "calc" to Builtin.CALC.key, "taskmgr" to Builtin.TASKMGR.key, "control" to Builtin.DISPLAY.key, "iexplore" to Builtin.WEB.key,
             "mplayer2" to Builtin.MEDIA.key, "wmplayer" to Builtin.MEDIA.key)
         names[lower.removeSuffix(".exe")]?.let { launch(it); return null }

@@ -411,6 +411,7 @@ fun Explorer(s: LauncherState, w: Win) {
         when {
             isImage(f) -> s.viewImage(f.path)
             isAudio(f) -> s.playFile(f)
+            f.extension.lowercase() in listOf("apk", "rdpkg") -> s.open(Builtin.INSTALLER, arg = f.path)
             isThemeFile(f) -> installTheme(f)
             isBackupFile(f) -> restoreFrom(f)
             f.extension.lowercase() in listOf("html", "htm", "xhtml") -> s.openUrl(android.net.Uri.fromFile(f).toString())
@@ -486,6 +487,7 @@ fun Explorer(s: LauncherState, w: Win) {
                 add(MenuItem("Open", bold = true) { if (e.dir) go(e.file.path) else openFile(e.file) })
                 if (e.dir) add(MenuItem("Open in new window") { s.openExplorer(e.file.path, newWindow = true) })
                 if (w.query != null) add(MenuItem("Open containing folder") { go(dir.path) })
+                if (!e.dir && e.file.extension.lowercase() in listOf("apk", "rdpkg")) add(MenuItem("Install") { s.open(Builtin.INSTALLER, arg = e.file.path) })
                 if (!e.dir && isThemeFile(e.file)) add(MenuItem("Install theme") { installTheme(e.file) })
                 if (!e.dir && isBackupFile(e.file)) add(MenuItem("Restore settings from this") { restoreFrom(e.file) })
                 if (!e.dir && isText(e.file)) add(MenuItem("Edit in Notepad") { editInNotepad(e.file) })
@@ -675,7 +677,7 @@ fun Explorer(s: LauncherState, w: Win) {
                             parts.forEachIndexed { i, (label, path) ->
                                 if (i > 0) T("\u203A", color = Pal.muted, size = 13.sp)
                                 Pressable(onClick = { go(path) }) { p ->
-                                    T(label, Modifier.padding(horizontal = 4.dp, vertical = 6.dp).then(if (p) Modifier.background(Pal.selection) else Modifier),
+                                    T(label, Modifier.padding(horizontal = 4.dp, vertical = 6.dp).then(if (p) Modifier.selectionFill() else Modifier),
                                         color = if (p) Pal.selectionText else Pal.text, size = 13.sp, maxLines = 1)
                                 }
                             }
@@ -705,7 +707,7 @@ fun Explorer(s: LauncherState, w: Win) {
         }
 
         if (w.selected.isNotEmpty()) Row(
-            Modifier.fillMaxWidth().background(Pal.selection).padding(horizontal = 8.dp, vertical = 2.dp),
+            Modifier.fillMaxWidth().selectionFill().padding(horizontal = 8.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             T("${w.selected.size} selected" + w.selected.sumOf { File(it).let { f -> if (f.isFile) f.length() else 0L } }.let { if (it > 0) " · ${Files.size(it)}" else "" } + " · hold for actions", Modifier.weight(1f), color = Pal.selectionText, size = 13.sp, maxLines = 1)
@@ -747,7 +749,7 @@ fun Explorer(s: LauncherState, w: Win) {
                                         val picked = e.file.path in w.selected
                                         val cut = s.fileClip?.let { c -> c.cut && e.file in c.files } == true
                                         Column(
-                                            Modifier.fillMaxWidth().padding(2.dp).then(if (picked) Modifier.background(Pal.selection) else Modifier)
+                                            Modifier.fillMaxWidth().padding(2.dp).then(if (picked) Modifier.selectionFill() else Modifier)
                                                 .fileGestures(s, { dragTargets(e) }, { tapped(e) }, { x, y -> s.menu = MenuSpec(x, y, itemMenu(e)) })
                                                 .padding(4.dp),
                                             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -853,7 +855,7 @@ private fun QuickPanel(s: LauncherState, current: String?, go: (String?) -> Unit
             val on = path == current
             Pressable(Modifier.fillMaxWidth(), onClick = { go(path) }) { p ->
                 Row(
-                    Modifier.fillMaxWidth().then(if (p || on) Modifier.background(Pal.selection) else Modifier).height(34.dp).padding(horizontal = 6.dp),
+                    Modifier.fillMaxWidth().then(if (p || on) Modifier.selectionFill() else Modifier).height(34.dp).padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Image(if (path == null) Glyphs.myPhone else Glyphs.folder, null, Modifier.size(20.dp))
@@ -868,7 +870,7 @@ private fun QuickPanel(s: LauncherState, current: String?, go: (String?) -> Unit
 private fun PlainRow(s: LauncherState, icon: ImageVector, name: String, detail: String?, used: Float?, onClick: () -> Unit) {
     Pressable(Modifier.fillMaxWidth(), onClick = onClick) { p ->
         Row(
-            Modifier.fillMaxWidth().then(if (p) Modifier.background(Pal.selection) else Modifier).heightIn(min = 46.dp).padding(horizontal = 8.dp, vertical = 4.dp),
+            Modifier.fillMaxWidth().then(if (p) Modifier.selectionFill() else Modifier).heightIn(min = 46.dp).padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Image(icon, null, Modifier.size(30.dp))
@@ -889,7 +891,7 @@ private fun FileRow(s: LauncherState, e: Entry, picked: Boolean, details: Boolea
     val df = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
     val dd = remember { DateFormat.getDateInstance(DateFormat.SHORT) }
     Row(
-        Modifier.fillMaxWidth().then(if (picked) Modifier.background(Pal.selection) else Modifier).then(gestures)
+        Modifier.fillMaxWidth().then(if (picked) Modifier.selectionFill() else Modifier).then(gestures)
             .height(if (details) 36.dp else 44.dp).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {

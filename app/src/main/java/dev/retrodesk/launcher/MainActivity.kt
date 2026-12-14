@@ -34,6 +34,8 @@ class MainActivity : ComponentActivity() {
         Themes.reset()
         prefs.themeFiles.forEach { ThemeFile.load(it) }
         Theme.apply(prefs.theme, prefs.darkMode, prefs.colour)
+        Programs.reload(this)
+        Plugins.reload(this)
         repo = AppRepo(this, lifecycleScope)
         state = LauncherState(this, repo, prefs)
         state.widgetCtl = WidgetController(this, state)
@@ -95,6 +97,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        Plugins.reload(this)
         state.repin()
         state.notifAccess = NotifHub.hasAccess(this)
         state.filesAccess = hasFilesAccess()

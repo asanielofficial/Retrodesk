@@ -121,7 +121,7 @@ fun DateTime(s: LauncherState, w: Win) {
                         val has = events[key]?.isNotEmpty() == true
                         Pressable(Modifier.weight(1f).height(40.dp), onClick = { w.selDay = key }) { _ ->
                             val bg = when {
-                                isToday -> Modifier.background(Pal.selection)
+                                isToday -> Modifier.selectionFill()
                                 isSel -> Modifier.border(2.dp, Pal.selection)
                                 else -> Modifier
                             }

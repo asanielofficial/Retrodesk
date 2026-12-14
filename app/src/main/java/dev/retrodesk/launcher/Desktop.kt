@@ -229,7 +229,7 @@ private fun DeskIcon(s: LauncherState, item: DeskItem, cellW: Float, cellH: Floa
         Box(iconBox) { EntryIcon(s, item.key, iconSize, tint = tint) }
         val labelBg = when {
             !sel -> Modifier
-            k == SkinKind.CLASSIC -> Modifier.background(Pal.selection).drawBehind {
+            k == SkinKind.CLASSIC -> Modifier.selectionFill().drawBehind {
                 // Dotted focus rectangle.
                 drawRect(
                     Pal.focusDots, style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(1.dp.toPx(), 1.dp.toPx()))),

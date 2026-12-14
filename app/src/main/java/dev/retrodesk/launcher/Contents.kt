@@ -102,6 +102,8 @@ fun WindowContent(s: LauncherState, w: Win) {
         Builtin.CLOCK -> ClockApp(s, w)
         Builtin.RUN -> RunDialog(s, w)
         Builtin.WEB_TOOL -> WebTool(s, w)
+        Builtin.INSTALLER -> PackageManager(s, w)
+        Builtin.PLUGIN -> PluginWindow(s, w)
         Builtin.SWITCHER -> {}
     }
 }
@@ -271,7 +273,7 @@ private fun RecycleBin(s: LauncherState) {
                     val on = i.id in picked
                     Pressable(Modifier.fillMaxWidth(), onClick = { if (on) picked.remove(i.id) else picked.add(i.id) }) { p ->
                         Row(
-                            Modifier.fillMaxWidth().then(if (on || p) Modifier.background(Pal.selection) else Modifier).padding(horizontal = 6.dp, vertical = 4.dp),
+                            Modifier.fillMaxWidth().then(if (on || p) Modifier.selectionFill() else Modifier).padding(horizontal = 6.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Image(if (i.isDir) Glyphs.folder else Glyphs.forFile(i.name), null, Modifier.size(26.dp))
@@ -430,8 +432,8 @@ fun MenuBarItem(s: LauncherState, label: String, items: () -> List<MenuItem>) {
     ) { p ->
         val hl = when {
             !p -> Modifier
-            s.skin == SkinKind.CLASSIC -> Modifier.background(Pal.selection)
-            else -> Modifier.background(Pal.selection)
+            s.skin == SkinKind.CLASSIC -> Modifier.selectionFill()
+            else -> Modifier.selectionFill()
         }
         T(label, hl.padding(horizontal = 10.dp, vertical = 6.dp), color = if (p) Pal.selectionText else Pal.text, size = 14.sp)
     }
@@ -505,7 +507,7 @@ private fun DisplayProps(s: LauncherState, w: Win) {
                                 val on = s.wall == id
                                 Pressable(Modifier.fillMaxWidth(), onClick = { s.wall = id; s.saveSettings() }) {
                                     Row(
-                                        Modifier.fillMaxWidth().then(if (on) Modifier.background(Pal.selection) else Modifier).padding(horizontal = 8.dp).height(38.dp),
+                                        Modifier.fillMaxWidth().then(if (on) Modifier.selectionFill() else Modifier).padding(horizontal = 8.dp).height(38.dp),
                                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
                                         Wallpaper(s.skin, id, Modifier.size(26.dp, 18.dp).border(1.dp, Pal.dark), preview = true)
@@ -620,7 +622,7 @@ private fun ThemesTab(s: LauncherState, pend: PendingTheme) {
                 val on = pend.id == t.id
                 Pressable(Modifier.fillMaxWidth(), onClick = { pend.id = t.id }) {
                     Row(
-                        Modifier.fillMaxWidth().then(if (on) Modifier.background(Pal.selection) else Modifier).padding(horizontal = 8.dp).height(36.dp),
+                        Modifier.fillMaxWidth().then(if (on) Modifier.selectionFill() else Modifier).padding(horizontal = 8.dp).height(36.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         T(t.name, Modifier.weight(1f), color = if (on) Pal.selectionText else Pal.text, maxLines = 1)
@@ -766,7 +768,7 @@ private fun LinkRow(s: LauncherState, icon: androidx.compose.ui.graphics.vector.
     val k = s.skin
     Pressable(Modifier.fillMaxWidth(), onClick = onClick) { p ->
         Row(
-            Modifier.fillMaxWidth().then(if (p) Modifier.background(Pal.selection) else Modifier).defaultMinSize(minHeight = 40.dp).padding(horizontal = 6.dp, vertical = 4.dp),
+            Modifier.fillMaxWidth().then(if (p) Modifier.selectionFill() else Modifier).defaultMinSize(minHeight = 40.dp).padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Image(icon, null, Modifier.size(22.dp))
@@ -976,7 +978,7 @@ private fun Search(s: LauncherState, w: Win) {
             if (q.isNotBlank()) {
                 Pressable(Modifier.fillMaxWidth(), onClick = { s.close(w); s.webSearch(q.trim()) }) { p ->
                     Row(
-                        Modifier.fillMaxWidth().then(if (p) Modifier.background(Pal.selection) else Modifier).height(42.dp).padding(horizontal = 8.dp),
+                        Modifier.fillMaxWidth().then(if (p) Modifier.selectionFill() else Modifier).height(42.dp).padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Image(Glyphs.search, null, Modifier.size(26.dp))
@@ -1003,7 +1005,7 @@ private fun SearchRow(s: LauncherState, key: String, onOpen: () -> Unit) {
         onClick = onOpen,
     ) { p ->
         Row(
-            Modifier.fillMaxWidth().then(if (p) Modifier.background(Pal.selection) else Modifier).height(42.dp).padding(horizontal = 8.dp),
+            Modifier.fillMaxWidth().then(if (p) Modifier.selectionFill() else Modifier).height(42.dp).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             EntryIcon(s, key, 26.dp)

@@ -135,7 +135,11 @@ fun Choice(k: SkinKind, label: String, checked: Boolean, radio: Boolean, onClick
         }
         Canvas(shaped) {
             if (!checked) return@Canvas
-            if (radio) drawCircle(mark, size.minDimension * 0.2f)
+            if (radio) {
+                val rad = size.minDimension * 0.2f
+                if (k == SkinKind.CLASSIC) drawCircle(mark, rad)
+                else drawCircle(Brush.verticalGradient(listOf(brighter(Pal.selection, 0.25f), darker(Pal.selection, 0.3f)), center.y - rad, center.y + rad), rad)
+            }
             else {
                 val s = size.width
                 drawLine(mark, Offset(s * 0.22f, s * 0.52f), Offset(s * 0.42f, s * 0.72f), s * 0.14f, StrokeCap.Square)
@@ -175,13 +179,17 @@ fun Tabs(k: SkinKind, labels: List<String>, current: Int, onPick: (Int) -> Unit)
     ) {
         labels.forEachIndexed { i, l ->
             val on = i == current
-            val sh = RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)
-            // Front tab in face, back tabs in light and 3 lower; luna and aero add a stripe on the front tab.
+            val rr = Pal.fx.radius.dp
+            val sh = RoundedCornerShape(topStart = rr, topEnd = rr)
+            // Front tab in face, lightened toward the top; back tabs shade from light down 5%; the front tab carries a selection bar.
             val m = Modifier.offset(y = if (on) 0.dp else 3.dp).defaultMinSize(minHeight = if (on) 38.dp else 35.dp)
             val styled = when (k) {
                 SkinKind.CLASSIC -> m.bevel(fill = if (on) Pal.tabFront else Pal.tabBack)
-                else -> m.background(if (on) Pal.tabFront else Pal.tabBack, sh).border(1.dp, Pal.outline, sh)
-                    .then(if (on) Modifier.drawTopLine(Pal.tabStripe) else Modifier)
+                else -> m.background(
+                    if (on) Brush.verticalGradient(listOf(mix(Pal.tabFront, Color.White, (Pal.fx.windowGradient * 6f).coerceIn(0f, 1f)), Pal.tabFront))
+                    else Brush.verticalGradient(listOf(Pal.tabBack, mix(Pal.tabBack, Color.Black, 0.05f))), sh,
+                ).border(1.dp, Pal.outline, sh)
+                    .then(if (on) Modifier.drawTopLine(Pal.selection) else Modifier)
             }
             Box(styled.clickable { onPick(i) }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { T(l, maxLines = 1) }
         }
@@ -189,7 +197,7 @@ fun Tabs(k: SkinKind, labels: List<String>, current: Int, onPick: (Int) -> Unit)
 }
 
 private fun Modifier.drawTopLine(c: Color) = drawWithContent {
-    drawContent(); drawRect(c, Offset.Zero, Size(size.width, 2.dp.toPx()))
+    drawContent(); drawRect(c, Offset.Zero, Size(size.width, 4.dp.toPx()))
 }
 
 /** Caption button glyphs. */
@@ -222,7 +230,7 @@ fun UsageBar(k: SkinKind, fraction: Float, modifier: Modifier = Modifier) {
         val end = inset + (size.width - 2 * inset) * fraction.coerceIn(0f, 1f)
         var x = inset
         while (x < end) {
-            drawRect(Pal.selection, Offset(x, inset), Size(minOf(bw, end - x), size.height - 2 * inset))
+            drawSelection(Offset(x, inset), Size(minOf(bw, end - x), size.height - 2 * inset))
             x += bw + gap
         }
     }

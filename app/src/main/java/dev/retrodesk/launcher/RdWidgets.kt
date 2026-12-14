@@ -144,7 +144,7 @@ private fun MonthWidget(s: LauncherState) {
                     val d = r * 7 + c - lead + 1
                     val isToday = d == today
                     Box(
-                        Modifier.weight(1f).fillMaxHeight().then(if (isToday) Modifier.background(Pal.selection) else Modifier),
+                        Modifier.weight(1f).fillMaxHeight().then(if (isToday) Modifier.selectionFill() else Modifier),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (d in 1..days) T("$d", size = 11.sp, color = if (isToday) Pal.selectionText else Pal.text, align = TextAlign.Center, maxLines = 1)
@@ -182,7 +182,7 @@ private fun Meter(label: String, frac: Float, text: String) {
             T(text, size = 12.sp, color = Pal.muted, maxLines = 1)
         }
         Box(Modifier.fillMaxWidth().height(12.dp).background(Pal.face).border(1.dp, Pal.outline)) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(frac.coerceIn(0f, 1f)).background(Pal.selection))
+            Box(Modifier.fillMaxHeight().fillMaxWidth(frac.coerceIn(0f, 1f)).selectionFill())
         }
     }
 }

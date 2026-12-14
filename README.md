@@ -130,3 +130,31 @@ To build from a terminal instead, run `gradle wrapper` once to create `gradlew`,
 - Editable: every colour token (HSV picker and hex, optional tokens resettable), the 8 effects, style, text size, font (9 system families), title bar height, frame width, window shadow, window/taskbar/top-bar opacity, taskbar height, wallpaper dimming and tint, plus colour overrides for taskbar, top bar, menus, Start banner and desktop labels.
 - Save, Discard, Share/Copy (JSON) and Delete. Edit a saved theme to update it in place.
 - Theme file extras: `"retrodesk": {"font": "serif", "fontScale": 1.1, "taskbarHeight": 52, "light": {"taskbar": "#203040"}, "dark": {...}}`.
+
+## v3.1 notes
+- Synced to classic-look 3072f02 (selection and backgrounds). Seven new effects (selectionLift, selectionSink, selectionOutline, selectionRim, selectionGloss, inactiveSelection, fieldShade), valid in theme files and in the editor.
+- Gel and glass draw selections (rows, menu items, progress blocks) as a gradient with outline, rim and gloss; bevel stays flat.
+- Tabs: rounded tops, lightened front tab with a 4 dp selection bar, shaded back tabs. Tick marks use a darker selection. Fields and lists get the inner top shade (stronger on dark).
+- Not yet done: gradient radio dot, selection look on menus drawn outside RetroDesk's list rows, inactive (unfocused) selections.
+
+## v3.2 notes
+- Finishes the classic-look 3072f02 sync: gradient radio dot (gel, glass), top shade on menus and flyouts, and muted selections inside windows without focus (`LocalActive`, set per window).
+
+## v3.3 notes
+- Package Manager (Start > Programs, Run: `packages`): a setup wizard that installs Android APKs and RetroDesk programs from a file (Browse, Downloads, or open an .apk/.rdpkg in File Explorer) or from a catalog URL.
+- APKs install silently when Shizuku is running (`pm install`), otherwise through Android's installer (RetroDesk asks for "Install unknown apps" once).
+- RetroDesk program = `.rdpkg` zip with `app.json` (`id`, `name`, `version`, `description`, `entry`) plus a web app. Installed under the app's private folder, opened in Web Explorer, listed in Start, can be put on the desktop, removed from the Programs tab.
+- Catalog: JSON `{"packages":[{"id","name","version","description","url","type":"apk|rdpkg","sha256"}]}`; when `sha256` is given the download is verified. Downloads are blocked in Secure Mode.
+
+## v3.4 notes
+- RChat (bundled package, Package Manager > Install > Included with RetroDesk): encrypted group chat (room name + passphrase, AES-GCM, over any ntfy server, default ntfy.sh) and a Phone (SMS) view with threads, contact names and sending.
+- RCS: Android gives no API for other apps to read or send RCS. RChat's "RCS" button opens your messaging app with the number and text ready; Google Messages sends it as RCS when both sides support it. RCS conversations are not shown in RChat.
+- Programs get the current theme as query parameters (style, mode, radius, colour tokens). Programs that list `"permissions": ["sms"]` in app.json also get a localhost bridge (token-protected, local pages only) and SMS/Contacts permission is requested on launch.
+- Sent texts only appear in the phone's database when RetroDesk is the default messaging app; RChat keeps its own copy otherwise.
+
+## v3.5 notes
+- Plugin APKs: native apps that run inside RetroDesk windows with no web engine. New module `:sdk` (the contract) and `:plugin-rchat` (RChat 2.0, native Compose: encrypted ntfy rooms and Phone SMS/RCS hand-off). CI now also outputs `RetroDesk-RChat.apk`; replace the workflow in your repo with `.github/workflows/build-apk.yml` from this zip.
+- How it works: a plugin is an APK signed with the RetroDesk key whose manifest has a `dev.retrodesk.PLUGIN` service with meta-data naming its `RetroPlugin` class. RetroDesk loads the APK's code into its own process (parent-first class loader, so Compose and the SDK come from the launcher) and draws it with the current theme through `PluginUi` (labels, buttons, text fields, panels, selection look). It uses the launcher's permissions; SMS is requested on first launch for plugins that list `sms`.
+- Install by opening the plugin APK in Package Manager (wizard says "RetroDesk plugin"); manage under Package Manager > Programs > Plugins. Plugins appear in Start and can go on the desktop.
+- Only same-key plugins load. Plugin code has the launcher's full trust, so install only your own builds. SDK version is checked (`dev.retrodesk.plugin.sdk` = 1).
+- The web RChat package (.rdpkg) is still included; the plugin is the preferred version and uses the same room format.

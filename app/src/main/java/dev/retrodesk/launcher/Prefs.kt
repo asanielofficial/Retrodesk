@@ -238,6 +238,11 @@ class Prefs(ctx: Context) {
     var kbSwipe: Boolean
         get() = p.getBoolean("kbSwipe", true)
         set(v) = p.edit { putBoolean("kbSwipe", v) }
+    /** Package Manager: address of the catalog JSON. */
+    var catalogUrl: String
+        get() = p.getString("catalogUrl", "") ?: ""
+        set(v) = p.edit { putString("catalogUrl", v) }
+
     /** Words and "shortcut = expansion" lines, symbol rows and long-press letters for RetroDesk Keyboard. */
     var kbWords: String
         get() = p.getString("kbWords", "") ?: ""

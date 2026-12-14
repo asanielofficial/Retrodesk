@@ -268,7 +268,7 @@ fun MenuRow(
         val hl = when {
             !p -> Modifier
             light -> Modifier.background(Pal.taskbarHighlight, RoundedCornerShape(3.dp))
-            k == SkinKind.CLASSIC -> Modifier.background(Pal.selection)
+            k == SkinKind.CLASSIC -> Modifier.selectionFill()
             else -> Modifier.background(Pal.selection, RoundedCornerShape(if (k == SkinKind.AERO) 3.dp else 0.dp))
         }
         val fg = when {
