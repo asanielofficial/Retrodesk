@@ -52,7 +52,8 @@ enum class Builtin(val id: String, val label: String, val w: Float, val h: Float
     /** Web Explorer's Downloads, History, Favorites and Add-ons windows; the argument says which. */
     WEB_TOOL("webtool", "Web Explorer", 340f, 440f),
     INSTALLER("packages", "Package Manager", 360f, 520f),
-    PLUGIN("plugin", "Plugin", 360f, 540f);
+    PLUGIN("plugin", "Plugin", 360f, 540f),
+    PROGRAM("program", "Program", 360f, 540f);
 
     val key get() = "b:$id"
 
@@ -711,6 +712,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
         Builtin.WEB -> (w.caption?.takeIf { it.isNotBlank() }?.let { "$it - " } ?: "") + "Web Explorer"
         Builtin.INSTALLER -> "Package Manager"
         Builtin.PLUGIN -> Plugins.find(w.arg)?.label ?: "Plugin"
+        Builtin.PROGRAM -> Programs.find(w.arg ?: "")?.name ?: "Program"
         Builtin.WEB_TOOL -> when (w.arg) { "downloads" -> "Downloads"; "history" -> "History"; "favorites" -> "Favorites"; "addons" -> "Add-ons"; else -> "Web Explorer" }
         else -> w.kind.label
     }
@@ -1026,7 +1028,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
             }
             key.startsWith(PROG_KEY) -> Programs.find(key.removePrefix(PROG_KEY))?.let { p ->
                 if ("sms" in p.permissions) requestSmsAccess()
-                openUrl(Programs.url(ctx, p))
+                open(Builtin.PROGRAM, arg = p.id)
             }
             key.startsWith(FILE_KEY) -> openPath(java.io.File(key.removePrefix(FILE_KEY)))
             b != null -> open(b)
@@ -1435,7 +1437,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
         windows.remove(w); taskRects.remove(w.id)
         if (snapPreview?.first == w) snapPreview = null
         if (taskPreview?.w == w) taskPreview = null
-        if (w.kind == Builtin.WEB) webPages.remove(w.id)?.destroy()
+        if (w.kind == Builtin.WEB || w.kind == Builtin.PROGRAM) webPages.remove(w.id)?.destroy()
         if (w.kind == Builtin.APPWIN) appDisplays.remove(w.id)?.let { id -> runCatching { ShizukuBridge.service?.release(id) } }
         if (w.kind == Builtin.MSGBOX) dialogs.remove(w.arg)
         if (w.kind == Builtin.NOTEPAD) noteDocs.remove(w.id)

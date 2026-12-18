@@ -104,6 +104,7 @@ fun WindowContent(s: LauncherState, w: Win) {
         Builtin.WEB_TOOL -> WebTool(s, w)
         Builtin.INSTALLER -> PackageManager(s, w)
         Builtin.PLUGIN -> PluginWindow(s, w)
+        Builtin.PROGRAM -> ProgramWindow(s, w)
         Builtin.SWITCHER -> {}
     }
 }

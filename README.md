@@ -158,3 +158,6 @@ To build from a terminal instead, run `gradle wrapper` once to create `gradlew`,
 - Install by opening the plugin APK in Package Manager (wizard says "RetroDesk plugin"); manage under Package Manager > Programs > Plugins. Plugins appear in Start and can go on the desktop.
 - Only same-key plugins load. Plugin code has the launcher's full trust, so install only your own builds. SDK version is checked (`dev.retrodesk.plugin.sdk` = 1).
 - The web RChat package (.rdpkg) is still included; the plugin is the preferred version and uses the same room format.
+
+## v3.6 notes
+- RetroDesk programs (.rdpkg) now open in a window of their own (`Builtin.PROGRAM`): the page fills the window with no address bar, tabs or toolbar, titled with the page title. It still uses the Gecko engine underneath, shares nothing visible with Web Explorer, keeps state while minimised, and closes with its window.

@@ -282,6 +282,7 @@ object Glyphs {
         Builtin.RUN -> run
         Builtin.INSTALLER -> gadget
         Builtin.PLUGIN -> gadget
+        Builtin.PROGRAM -> gadget
     }
 
     /** Icon for a file by extension. */
