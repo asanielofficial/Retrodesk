@@ -14,6 +14,14 @@ const val WEB_DEFAULT_HOME = "https://www.google.com/"
 data class WidgetItem(val id: Int, val x: Float, val y: Float, val w: Float, val h: Float)
 
 /** Small settings store. Lists are kept as delimited strings; keys never contain '|' or '@'. */
+/** HyperBoard options and their defaults (the keyboard uses the same defaults). */
+val KB_EXTRA = mapOf(
+    "layout" to "qwerty", "corner" to "-1", "font" to "sans", "bold" to "0", "popup" to "1", "hints" to "0",
+    "longms" to "380", "vibe" to "0", "cursor" to "14", "repeat" to "45", "emojikey" to "1", "clipkey" to "1",
+    "tools" to "1", "toolbar" to "settings,gif,sticker,image,emoji,clip",
+    "gifsrc" to "klipy", "imgsrc" to "openverse", "klipykey" to "", "giphykey" to "", "safe" to "1",
+)
+
 class Prefs(ctx: Context) {
     private val p = ctx.getSharedPreferences("retrodesk", Context.MODE_PRIVATE)
 
@@ -210,7 +218,7 @@ class Prefs(ctx: Context) {
     var secureKeep: Set<String>
         get() = (p.getString("secureKeep", "") ?: "").split(',').filter { it.isNotBlank() }.toSet()
         set(v) = p.edit { putString("secureKeep", v.joinToString(",")) }
-    /** On-screen keyboard (RetroDesk Keyboard app) settings, sent to it by [ThemeProvider]. */
+    /** On-screen keyboard (HyperBoard app) settings, sent to it by [ThemeProvider]. */
     var kbOneHand: String
         get() = p.getString("kbOneHand", "off") ?: "off"
         set(v) = p.edit { putString("kbOneHand", v) }
@@ -243,7 +251,7 @@ class Prefs(ctx: Context) {
         get() = p.getString("catalogUrl", "") ?: ""
         set(v) = p.edit { putString("catalogUrl", v) }
 
-    /** Words and "shortcut = expansion" lines, symbol rows and long-press letters for RetroDesk Keyboard. */
+    /** Words and "shortcut = expansion" lines, symbol rows and long-press letters for HyperBoard. */
     var kbWords: String
         get() = p.getString("kbWords", "") ?: ""
         set(v) = p.edit { putString("kbWords", v) }
@@ -253,6 +261,9 @@ class Prefs(ctx: Context) {
     var kbAlts: String
         get() = p.getString("kbAlts", "") ?: ""
         set(v) = p.edit { putString("kbAlts", v) }
+    /** Newer keyboard options, kept as text and sent to HyperBoard as they are. */
+    fun kbx(k: String): String = p.getString("kbx_$k", null) ?: KB_EXTRA.getValue(k)
+    fun setKbx(k: String, v: String) = p.edit { putString("kbx_$k", v) }
     var kbHeight: Int
         get() = p.getInt("kbHeight", 100)
         set(v) = p.edit { putInt("kbHeight", v) }

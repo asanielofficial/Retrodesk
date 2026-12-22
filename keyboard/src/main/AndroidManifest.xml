@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- GIF, sticker and image search. Blocked by the keyboard itself in Secure Mode. -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- RetroDesk's theme provider (the keyboard follows RetroDesk's look). -->
     <queries>
@@ -8,12 +10,12 @@
     </queries>
 
     <application
-        android:label="RetroDesk Keyboard"
+        android:label="HyperBoard"
         android:icon="@drawable/ic_keyboard"
         android:allowBackup="false">
         <service
             android:name=".RetroIme"
-            android:label="RetroDesk Keyboard"
+            android:label="HyperBoard"
             android:exported="true"
             android:permission="android.permission.BIND_INPUT_METHOD">
             <intent-filter>
@@ -21,5 +23,12 @@
             </intent-filter>
             <meta-data android:name="android.view.im" android:resource="@xml/method" />
         </service>
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="dev.retrodesk.keyboard.media"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/media_paths" />
+        </provider>
     </application>
 </manifest>

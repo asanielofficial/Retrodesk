@@ -1,6 +1,7 @@
 package dev.retrodesk.keyboard
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -10,6 +11,8 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.text.TextUtils
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
@@ -33,6 +36,20 @@ private const val CLIP = 10
 private const val FN = 11
 private const val CAT = 12
 private const val CLEAR = 13
+private const val TAB = 14
+private const val SOURCE = 15
+
+/** Letter rows for each layout. */
+private val LAYOUTS = mapOf(
+    "qwerty" to listOf("qwertyuiop", "asdfghjkl", "zxcvbnm"),
+    "qwertz" to listOf("qwertzuiop", "asdfghjkl", "yxcvbnm"),
+    "azerty" to listOf("azertyuiop", "qsdfghjklm", "wxcvbn"),
+    "dvorak" to listOf("pyfgcrl", "aoeuidhtns", "qjkxbmwvz"),
+    "colemak" to listOf("qwfpgjluy", "arstdhneio", "zxcvbkm"),
+)
+
+/** One tile of the quick settings page. */
+private class Opt(val name: String, val value: String, val on: () -> Unit)
 
 private class Key(val id: String, val label: String, val w: Float = 1f, val kind: Int = CHAR, val alts: String = "")
 private class Placed(val key: Key, val vis: RectF, val hit: RectF)
@@ -91,8 +108,14 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
     private val unit get() = 46f * d * skin.scale
     private val baseRows get() = (if (skin.numbers) 5 else 4) + (if (skin.pc) 1 else 0)
 
-    fun relayout() {
-        scrollY = 0f; cat = 0; alts = emptyList()
+    fun relayout(keepScroll: Boolean = false) {
+        if (!keepScroll) { scrollY = 0f; cat = 0 }
+        alts = emptyList()
+        text.typeface = Typeface.create(
+            when (skin.font) { "serif" -> Typeface.SERIF; "mono" -> Typeface.MONOSPACE; else -> Typeface.SANS_SERIF },
+            if (skin.bold) Typeface.BOLD else Typeface.NORMAL,
+        )
+        Media.changed = { if (ime.page.isMedia) invalidate() }
         requestLayout(); layoutKeys(); invalidate()
     }
 
@@ -113,7 +136,8 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
 
     override fun onMeasure(w: Int, h: Int) {
         val cap = (screenHeight() * (if (resources.displayMetrics.widthPixels > screenHeight()) 0.62f else 0.5f)).toInt()
-        val want = minOf((stripH0() + unit * baseRows).toInt() + nav, cap)
+        val rows = baseRows + if (ime.page.isMedia || ime.page == Page.SETTINGS) 1.5f else 0f
+        val want = minOf((stripH0() + unit * rows).toInt() + nav, cap)
         setMeasuredDimension(MeasureSpec.getSize(w), resolveSize(want, h))
     }
 
@@ -155,8 +179,8 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
         val onSym = ime.page == Page.SYM1 || ime.page == Page.SYM2 || ime.page == Page.USER
         return listOf(
             Key("sym", if (ime.page == Page.LETTERS) "?123" else "ABC", 1.4f, PAGE),
-            Key("emoji", "", 1f, EMOJI), Key("clip", "", 1f, CLIP),
-        ) + (if (onSym) listOf(Key("user", "", 1f, PAGE)) else emptyList()) + listOf(
+        ) + (if (skin.emojiKey) listOf(Key("emoji", "", 1f, EMOJI)) else emptyList()) +
+            (if (skin.clipKey) listOf(Key("clip", "", 1f, CLIP)) else emptyList()) + (if (onSym) listOf(Key("user", "", 1f, PAGE)) else emptyList()) + listOf(
             k(sep), Key("space", "", if (onSym) 3f else 4f, SPACE), k("."), Key("enter", "", 1.4f, ENTER),
         )
     }
@@ -171,7 +195,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
 
     private fun rowsFor(): List<List<Key>> {
         val out = ArrayList<List<Key>>()
-        val pcOn = skin.pc && ime.page != Page.EMOJI && ime.page != Page.CLIP
+        val pcOn = skin.pc && !ime.page.isBody && ime.search == null
         if (pcOn) out.add(pcRow())
         when (ime.page) {
             Page.NUM -> {
@@ -183,9 +207,15 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
             }
             Page.LETTERS -> {
                 if (skin.numbers) out.add(row("1234567890"))
-                out.add(row("qwertyuiop"))
-                out.add(listOf(Key("", "", 0.5f, SPACER)) + row("asdfghjkl") + Key("", "", 0.5f, SPACER))
-                out.add(listOf(Key("shift", "", 1.5f, SHIFT)) + row("zxcvbnm") + Key("back", "", 1.5f, BACK))
+                val set = LAYOUTS[skin.layout] ?: LAYOUTS.getValue("qwerty")
+                fun padded(s: String): List<Key> {
+                    val side = (10 - s.length) / 2f
+                    return if (side <= 0f) row(s) else listOf(Key("", "", side, SPACER)) + row(s) + Key("", "", side, SPACER)
+                }
+                out.add(padded(set[0]))
+                out.add(padded(set[1]))
+                val edge = maxOf(1.2f, (10 - set[2].length) / 2f)
+                out.add(listOf(Key("shift", "", edge, SHIFT)) + row(set[2]) + Key("back", "", edge, BACK))
                 out.add(bottomRow())
             }
             Page.SYM1 -> {
@@ -215,6 +245,11 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
                     cats.indices.map { Key("cat:${it + 1}", cats[it].icon, 1f, CAT) } + Key("back", "", 1.5f, BACK))
             }
             Page.CLIP -> out.add(listOf(Key("abc", "ABC", 1.5f, PAGE), Key("clear", "", 1f, CLEAR), Key("", "", 3f, SPACER), Key("back", "", 1.5f, BACK)))
+            Page.GIF, Page.STICKER, Page.IMAGE -> out.add(listOf(
+                Key("abc", "ABC", 1.4f, PAGE), Key("tab:GIF", "GIF", 1.1f, TAB), Key("tab:STICKER", "", 1.1f, TAB), Key("tab:IMAGE", "", 1.1f, TAB),
+                Key("source", Media.sourceName(ime.page, skin), 2.6f, SOURCE), Key("back", "", 1.3f, BACK),
+            ))
+            Page.SETTINGS -> out.add(listOf(Key("abc", "ABC", 1.5f, PAGE), Key("", "", 5f, SPACER), Key("back", "", 1.5f, BACK)))
         }
         return out
     }
@@ -227,7 +262,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
         if (w <= 0f || h <= 0f) return
         stripH = stripH0()
         val rows = rowsFor()
-        val body = ime.page == Page.EMOJI || ime.page == Page.CLIP
+        val body = ime.page.isBody
         val rowH = if (body) unit else (h - stripH) / rows.size
         val list = ArrayList<List<Placed>>()
         val g = skin.gap * d
@@ -261,7 +296,12 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
         c.drawColor(s.c("face"))
         c.save(); c.translate(ox, 0f)
         drawStrip(c)
-        if (ime.page == Page.EMOJI) drawEmoji(c) else if (ime.page == Page.CLIP) drawClips(c)
+        when {
+            ime.page == Page.EMOJI -> drawEmoji(c)
+            ime.page == Page.CLIP -> drawClips(c)
+            ime.page.isMedia -> drawMedia(c)
+            ime.page == Page.SETTINGS -> drawOptions(c)
+        }
         val pressedKeys = touches.values.mapNotNull { if (!it.long || alts.isEmpty()) it.key else null }
         for (row in placed) for (p in row) {
             val key = p.key
@@ -272,6 +312,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
                 MOD -> ime.mods[key.id.substring(1).toInt()] > 0
                 FN -> false
                 CAT -> key.id == "cat:$cat"
+                TAB -> key.id == "tab:${ime.page.name}"
                 else -> false
             }
             drawKey(c, p.vis, pressed, on, accent = key.kind == ENTER)
@@ -284,6 +325,15 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
             paint.style = Paint.Style.STROKE; paint.strokeWidth = 5f * d; paint.strokeCap = Paint.Cap.ROUND; paint.strokeJoin = Paint.Join.ROUND
             paint.shader = null; paint.color = (s.c("selection") and 0x00FFFFFF) or 0xB0000000.toInt()
             c.drawPath(path, paint); paint.style = Paint.Style.FILL
+        }
+        if (s.popup && !ime.password && alts.isEmpty()) for (t in touches.values) {
+            val p = t.key ?: continue
+            if (p.key.kind != CHAR || t.gesture || t.long || p.vis.top - p.vis.height() < 0f) continue
+            val grow = p.vis.width() * 0.18f
+            val up = RectF(p.vis.left - grow, p.vis.top - p.vis.height() * 1.1f, p.vis.right + grow, p.vis.top - 2 * d)
+            drawKey(c, up, pressed = false, on = false)
+            val ch = if (ime.shift > 0 && p.key.label[0].isLetter()) p.key.label.uppercase() else p.key.label
+            label(c, ch, up.centerX(), up.centerY(), up, s.c("text"), 0.55f)
         }
         c.restore()
     }
@@ -302,7 +352,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
             rf.set(r.left + w, r.top + w, r.right - w, r.bottom - w)
             edges(c, rf, w, tl2, br2)
         } else {
-            val rad = s.radius * d
+            val rad = (if (s.corner >= 0) s.corner.toFloat() else s.radius) * d
             val top = if (sel) s.c("selection") else if (pressed) s.c("pressedTop") else s.c("buttonTop")
             val bot = if (sel) s.c("selection") else if (pressed) s.c("pressedBottom") else s.c("buttonBottom")
             paint.style = Paint.Style.FILL
@@ -359,7 +409,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
         when (key.kind) {
             SHIFT -> icon(c, "shift", cx, cy, ic, col, false, ime.shift > 0)
             BACK -> icon(c, "back", cx, cy, ic, col, false, false)
-            ENTER -> icon(c, when (ime.enterAction) {
+            ENTER -> icon(c, when (if (ime.search != null) EditorInfo.IME_ACTION_SEARCH else ime.enterAction) {
                 EditorInfo.IME_ACTION_SEARCH -> "search"
                 EditorInfo.IME_ACTION_DONE -> "check"
                 EditorInfo.IME_ACTION_GO, EditorInfo.IME_ACTION_NEXT, EditorInfo.IME_ACTION_SEND -> "go"
@@ -368,6 +418,12 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
             EMOJI -> icon(c, "smile", cx, cy, ic, col, false, false)
             CLIP -> icon(c, "clip", cx, cy, ic, col, false, false)
             CLEAR -> icon(c, "trash", cx, cy, ic, col, false, false)
+            TAB -> when (key.id) {
+                "tab:STICKER" -> icon(c, "sticker", cx, cy, ic, col, false, false)
+                "tab:IMAGE" -> icon(c, "image", cx, cy, ic, col, false, false)
+                else -> label(c, key.label, cx, cy, r, col, 0.32f)
+            }
+            SOURCE -> label(c, key.label, cx, cy, r, col, 0.3f)
             SPACE -> if (ime.page != Page.NUM) {
                 paint.style = Paint.Style.FILL; paint.color = s.c("muted")
                 c.drawRect(cx - r.width() * 0.18f, cy - d, cx + r.width() * 0.18f, cy + d, paint)
@@ -389,6 +445,10 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
                 val n = key.label.codePointCount(0, key.label.length)
                 val base = if (key.label[0].isLetter()) 0.44f else 0.4f
                 label(c, if (ime.shift > 0 && key.label[0].isLetter()) key.label.uppercase() else key.label, cx, cy, r, col, if (n > 3) base * 0.5f else if (n > 1) base * 0.7f else base)
+                if (skin.hints && key.alts.isNotEmpty()) {
+                    text.textSize = r.height() * 0.2f; text.color = skin.c("muted")
+                    c.drawText(key.alts.take(1), r.right - r.width() * 0.2f, r.top + r.height() * 0.27f, text)
+                }
             }
         }
     }
@@ -466,6 +526,41 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
                 }
                 path.close(); c.drawPath(path, paint)
             }
+            "gear" -> {
+                paint.style = Paint.Style.STROKE
+                c.drawCircle(cx, cy, h * 0.6f, paint)
+                c.drawCircle(cx, cy, h * 0.2f, paint)
+                for (i in 0 until 8) {
+                    val a = Math.PI * i / 4
+                    val co = Math.cos(a).toFloat(); val si = Math.sin(a).toFloat()
+                    c.drawLine(cx + co * h * 0.65f, cy + si * h * 0.65f, cx + co * h, cy + si * h, paint)
+                }
+            }
+            "tools" -> {
+                paint.style = Paint.Style.STROKE
+                for (dx in listOf(-0.75f, 0.1f)) for (dy in listOf(-0.75f, 0.1f)) c.drawRect(cx + dx * h, cy + dy * h, cx + (dx + 0.65f) * h, cy + (dy + 0.65f) * h, paint)
+            }
+            "sticker" -> {
+                paint.style = Paint.Style.STROKE
+                path.moveTo(cx - h, cy - h); path.lineTo(cx + h, cy - h); path.lineTo(cx + h, cy + h * 0.2f); path.lineTo(cx + h * 0.2f, cy + h)
+                path.lineTo(cx - h, cy + h); path.close(); c.drawPath(path, paint)
+                c.drawLine(cx + h * 0.2f, cy + h, cx + h * 0.2f, cy + h * 0.2f, paint); c.drawLine(cx + h * 0.2f, cy + h * 0.2f, cx + h, cy + h * 0.2f, paint)
+            }
+            "image" -> {
+                paint.style = Paint.Style.STROKE
+                c.drawRect(cx - h, cy - h * 0.8f, cx + h, cy + h * 0.8f, paint)
+                path.moveTo(cx - h, cy + h * 0.5f); path.lineTo(cx - h * 0.3f, cy - h * 0.2f); path.lineTo(cx + h * 0.2f, cy + h * 0.3f)
+                path.lineTo(cx + h * 0.5f, cy); path.lineTo(cx + h, cy + h * 0.5f); c.drawPath(path, paint)
+            }
+            "gif" -> {
+                paint.style = Paint.Style.FILL
+                text.textSize = h * 1.5f; text.color = col
+                c.drawText("GIF", cx, cy - (text.ascent() + text.descent()) / 2f, text)
+            }
+            "close" -> {
+                paint.style = Paint.Style.STROKE
+                c.drawLine(cx - h * 0.7f, cy - h * 0.7f, cx + h * 0.7f, cy + h * 0.7f, paint); c.drawLine(cx + h * 0.7f, cy - h * 0.7f, cx - h * 0.7f, cy + h * 0.7f, paint)
+            }
             "expand" -> {
                 paint.style = Paint.Style.STROKE
                 path.moveTo(cx - h * 0.2f, cy - h * 0.6f); path.lineTo(cx - h, cy); path.lineTo(cx - h * 0.2f, cy + h * 0.6f)
@@ -539,14 +634,59 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
         var left = g
         if (skin.secure) { out.add(Cell(RectF(left, top, left + stripH * 0.7f, bot), "", null, "lock")); left += stripH * 0.7f }
         val handW = if (skin.oneHand != "off") stripH * 1.0f else 0f
-        val right = w - g - hideW - handW
+        var right = w - g - hideW - handW
+        fun finish(): List<Cell> {
+            if (handW > 0f) out.add(Cell(RectF(w - g - hideW - handW, top, w - g - hideW, bot), "", { ime.toggleExpanded() }, "expand"))
+            out.add(Cell(RectF(w - g - hideW, top, w - g, bot), "", { ime.hide() }, "hide"))
+            return out
+        }
+        val q = ime.search
+        if (q != null && alts.isEmpty()) {
+            right -= stripH * 2
+            out.add(Cell(RectF(left, top, right, bot), if (q.isEmpty()) "Search ${Media.sourceName(ime.searchPage, skin)}" else "$q|", null))
+            out.add(Cell(RectF(right, top, right + stripH, bot), "", { ime.cancelSearch() }, "close"))
+            out.add(Cell(RectF(right + stripH, top, right + stripH * 2, bot), "", { ime.runSearch() }, "search"))
+            return finish()
+        }
+        if (ime.page.isMedia) {
+            val cur = ime.query(ime.page)
+            out.add(Cell(RectF(left, top, right - stripH, bot), cur.ifEmpty { "Search ${Media.sourceName(ime.page, skin)}" }, { ime.startSearch() }))
+            out.add(Cell(RectF(right - stripH, top, right, bot), "", { ime.startSearch() }, "search"))
+            return finish()
+        }
+        if (ime.page == Page.SETTINGS) {
+            out.add(Cell(RectF(left, top, right, bot), "Quick settings", null))
+            return finish()
+        }
+        val clip = if (ime.page == Page.LETTERS) Clips.newest(120_000) else null
+        val idle = alts.isEmpty() && ime.gestureAlts.isEmpty() && ime.suggestions.isEmpty() && (clip == null || ime.page == Page.CLIP)
+        if (skin.toolsOn && alts.isEmpty()) {
+            if (!idle) {
+                out.add(Cell(RectF(left, top, left + stripH * 0.9f, bot), "", { ime.showTools = !ime.showTools; invalidate() }, "tools"))
+                left += stripH * 0.9f
+            }
+            if (idle || ime.showTools) {
+                val names = skin.toolbar.filter { !(skin.secure && (it == "gif" || it == "sticker" || it == "image")) }
+                if (names.isNotEmpty()) {
+                    val cw = (right - left) / names.size
+                    names.forEachIndexed { i, name ->
+                        val icon = when (name) { "settings" -> "gear"; "emoji" -> "smile"; else -> name }
+                        val target = when (name) {
+                            "settings" -> Page.SETTINGS; "gif" -> Page.GIF; "sticker" -> Page.STICKER
+                            "image" -> Page.IMAGE; "emoji" -> Page.EMOJI; else -> Page.CLIP
+                        }
+                        out.add(Cell(RectF(left + i * cw, top, left + (i + 1) * cw, bot), "", { ime.goPage(target) }, icon))
+                    }
+                }
+                return finish()
+            }
+        }
         val list: List<String>
         val act: (Int) -> Unit
         if (alts.isNotEmpty()) { list = alts; act = { } }
         else if (ime.gestureAlts.isNotEmpty()) { list = ime.gestureAlts; act = { ime.pickGesture(it) } }
         else if (ime.suggestions.isNotEmpty()) { list = ime.suggestions; act = { ime.pick(it) } }
         else {
-            val clip = if (ime.page == Page.LETTERS) Clips.newest(120_000) else null
             if (ime.page == Page.CLIP) { list = emptyList(); act = { } }
             else if (clip != null) { list = listOf(clip.text.replace('\n', ' ')); act = { ime.paste(clip.text) } }
             else { list = emptyList(); act = { } }
@@ -558,9 +698,86 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
                 out.add(Cell(r, t, if (alts.isNotEmpty()) null else ({ act(i) })))
             }
         }
-        if (handW > 0f) out.add(Cell(RectF(w - g - hideW - handW, top, w - g - hideW, bot), "", { ime.toggleExpanded() }, "expand"))
-        out.add(Cell(RectF(w - g - hideW, top, w - g, bot), "", { ime.hide() }, "hide"))
-        return out
+        return finish()
+    }
+
+    private val mediaCols get() = if (ime.page == Page.STICKER) 4 else 3
+
+    private fun drawMedia(c: Canvas) {
+        val items = Media.items
+        val cols = mediaCols
+        val cw = vw / cols
+        c.save(); c.clipRect(0f, bodyTop, vw, bodyBottom)
+        if (items.isEmpty()) {
+            text.textSize = 13 * d; text.color = skin.c("muted")
+            val t = TextUtils.ellipsize(Media.status, android.text.TextPaint(text), vw - 16 * d, TextUtils.TruncateAt.END).toString()
+            c.drawText(t, vw / 2, (bodyTop + bodyBottom) / 2, text)
+        }
+        val g = skin.gap * d / 2
+        items.forEachIndexed { i, item ->
+            val x = (i % cols) * cw; val y = bodyTop + (i / cols) * cw - scrollY
+            if (y > bodyBottom || y + cw < bodyTop) return@forEachIndexed
+            rf.set(x + g, y + g, x + cw - g, y + cw - g)
+            paint.style = Paint.Style.FILL; paint.shader = null; paint.color = skin.c("window")
+            c.drawRect(rf, paint)
+            val bmp = Media.thumb(item.thumb) ?: return@forEachIndexed
+            val scale = minOf(rf.width() / bmp.width, rf.height() / bmp.height)
+            val bw = bmp.width * scale; val bh = bmp.height * scale
+            val dst = RectF(rf.centerX() - bw / 2, rf.centerY() - bh / 2, rf.centerX() + bw / 2, rf.centerY() + bh / 2)
+            paint.color = 0xFF000000.toInt()
+            c.drawBitmap(bmp, null, dst, paint)
+        }
+        c.restore()
+    }
+
+    private fun options(): List<Opt> {
+        val s = skin
+        fun cycle(name: String, key: String, cur: String, choices: List<Pair<String, String>>): Opt {
+            val i = choices.indexOfFirst { it.first == cur }
+            val label = choices.getOrNull(i)?.second ?: cur
+            return Opt(name, label) { ime.setOption(key, choices[(i + 1) % choices.size].first) }
+        }
+        fun toggle(name: String, key: String, on: Boolean) = Opt(name, if (on) "On" else "Off") { ime.setOption(key, if (on) "0" else "1") }
+        return listOf(
+            cycle("Height", "height", Math.round(s.scale * 100).toString(), listOf("85" to "Small", "100" to "Normal", "120" to "Large", "140" to "Extra large")),
+            cycle("Layout", "layout", s.layout, listOf("qwerty" to "QWERTY", "qwertz" to "QWERTZ", "azerty" to "AZERTY", "dvorak" to "Dvorak", "colemak" to "Colemak")),
+            toggle("Number row", "numbers", s.numbers),
+            toggle("PC keys", "pc", s.pc),
+            cycle("One-handed", "onehand", s.oneHand, listOf("off" to "Off", "left" to "Left", "right" to "Right")),
+            cycle("Bottom margin", "margin", s.margin.toString(), listOf("0", "8", "16", "24", "32", "48", "64").map { it to "$it dp" }),
+            cycle("Spacing", "gap", s.gap.toInt().toString(), listOf("2" to "Tight", "3" to "Normal", "5" to "Wide")),
+            cycle("Corners", "corner", s.corner.toString(), listOf("-1" to "Theme", "0" to "Square", "6" to "Soft", "12" to "Round", "22" to "Pill")),
+            cycle("Font", "font", s.font, listOf("sans" to "Sans", "serif" to "Serif", "mono" to "Mono")),
+            toggle("Bold", "bold", s.bold),
+            toggle("Key popup", "popup", s.popup),
+            toggle("Key hints", "hints", s.hints),
+            cycle("Long press", "longms", s.longMs.toString(), listOf("250" to "Short", "380" to "Normal", "550" to "Long")),
+            toggle("Vibrate", "haptic", s.haptic),
+            toggle("Click sound", "click", s.click),
+            toggle("Swipe typing", "swipe", s.swipe),
+            toggle("Suggestions", "suggest", s.suggest),
+            toggle("Auto-correct", "autofix", s.autoFix),
+            toggle("Safe search", "safe", s.safe),
+            Opt("Paste KLIPY key", if (s.klipyKey.isEmpty()) "None" else "Set") { ime.pasteKey("klipykey") },
+            Opt("Paste GIPHY key", if (s.giphyKey.isEmpty()) "None" else "Set") { ime.pasteKey("giphykey") },
+            Opt("Use Control Panel", "Reset") { ime.resetOptions() },
+        )
+    }
+
+    private fun drawOptions(c: Canvas) {
+        val cw = vw / 2
+        c.save(); c.clipRect(0f, bodyTop, vw, bodyBottom)
+        val g = skin.gap * d / 2
+        options().forEachIndexed { i, o ->
+            val x = (i % 2) * cw; val y = bodyTop + (i / 2) * unit - scrollY
+            if (y > bodyBottom || y + unit < bodyTop) return@forEachIndexed
+            val r = RectF(x + g, y + g, x + cw - g, y + unit - g)
+            drawKey(c, r, pressed = false, on = false)
+            text.textSize = unit * 0.24f
+            text.color = skin.c("text"); c.drawText(o.name, r.centerX(), r.top + r.height() * 0.42f, text)
+            text.color = skin.c("muted"); c.drawText(o.value, r.centerX(), r.top + r.height() * 0.8f, text)
+        }
+        c.restore()
     }
 
     private fun drawEmoji(c: Canvas) {
@@ -602,7 +819,14 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
     // ---- Touch ------------------------------------------------------------------------------
 
     private fun haptic() {
-        if (skin.haptic) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        if (skin.haptic) {
+            val ms = skin.vibeMs
+            if (ms > 0) runCatching {
+                @Suppress("DEPRECATION")
+                val v = context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+                v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
+            } else performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        }
         if (skin.click) playSoundEffect(android.view.SoundEffectConstants.CLICK)
     }
 
@@ -617,7 +841,9 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
         val n = if (ime.page == Page.EMOJI) {
             val list = if (cat == 0) Emoji.recents.size else Emoji.cats().getOrNull(cat - 1)?.list?.size ?: 0
             ((list + 7) / 8) * (vw / 8f)
-        } else Clips.visible().size * clipRowH()
+        } else if (ime.page.isMedia) ((Media.items.size + mediaCols - 1) / mediaCols) * (vw / mediaCols)
+        else if (ime.page == Page.SETTINGS) ((options().size + 1) / 2) * unit
+        else Clips.visible().size * clipRowH()
         return maxOf(0f, n - (bodyBottom - bodyTop))
     }
 
@@ -640,7 +866,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
     }
 
     private fun down(id: Int, x: Float, y: Float) {
-        val body = (ime.page == Page.EMOJI || ime.page == Page.CLIP) && y >= bodyTop && y < bodyBottom
+        val body = ime.page.isBody && y >= bodyTop && y < bodyBottom
         val t = if (y < stripH) Touch(null, cellAt(x, y), false, x, y)
         else if (body) Touch(null, -1, true, x, y)
         else Touch(keyAt(x, y), -1, false, x, y)
@@ -653,8 +879,8 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
         if (key != null) {
             if (key.kind == BACK) {
                 ime.backspace()
-                val r = object : Runnable { override fun run() { ime.backspace(); handler.postDelayed(this, 45) } }
-                t.run = r; handler.postDelayed(r, 380)
+                val r = object : Runnable { override fun run() { ime.backspace(); handler.postDelayed(this, skin.repeatMs) } }
+                t.run = r; handler.postDelayed(r, skin.longMs)
             } else if (key.kind == CHAR && key.alts.isNotEmpty() || key.kind == SPACE) {
                 val r = Runnable {
                     t.long = true
@@ -665,7 +891,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
                     }
                     invalidate()
                 }
-                t.run = r; handler.postDelayed(r, 380)
+                t.run = r; handler.postDelayed(r, skin.longMs)
             }
         }
         invalidate()
@@ -713,7 +939,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
         val sk = t.key
         if (sk != null && sk.key.kind == SPACE && !t.long && (t.swiped || abs(x - t.x0) > 12 * d)) {
             if (!t.swiped) { t.swiped = true; t.run?.let { handler.removeCallbacks(it) }; t.run = null; t.lx = t.x0 }
-            val step = 14 * d
+            val step = skin.cursorStep * d
             while (abs(x - t.lx) >= step) {
                 val dir = if (x > t.lx) 1 else -1
                 ime.moveCursor(dir); t.lx += dir * step
@@ -797,6 +1023,8 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
             CLIP -> ime.goPage(Page.CLIP)
             CAT -> { cat = key.id.substring(4).toInt(); scrollY = 0f }
             CLEAR -> Clips.clearUnpinned()
+            TAB -> ime.goPage(Page.valueOf(key.id.substring(4)))
+            SOURCE -> ime.cycleSource()
             BACK -> {}
         }
     }
@@ -808,6 +1036,17 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
             val col = (x / cw).toInt().coerceIn(0, 7)
             val row = ((y - bodyTop + scrollY) / cw).toInt()
             list.getOrNull(row * 8 + col)?.let { ime.emoji(it) }
+        } else if (ime.page.isMedia) {
+            val cw = vw / mediaCols
+            val col = (x / cw).toInt().coerceIn(0, mediaCols - 1)
+            val row = ((y - bodyTop + scrollY) / cw).toInt()
+            val item = Media.items.getOrNull(row * mediaCols + col)
+            if (item != null) { haptic(); ime.sendMedia(item) }
+            else if (Media.items.isEmpty()) Media.load(ime.page, ime.query(ime.page), skin)
+        } else if (ime.page == Page.SETTINGS) {
+            val col = if (x < vw / 2) 0 else 1
+            val row = ((y - bodyTop + scrollY) / unit).toInt()
+            options().getOrNull(row * 2 + col)?.let { haptic(); it.on() }
         } else {
             val items = Clips.visible()
             val i = ((y - bodyTop + scrollY) / clipRowH()).toInt()

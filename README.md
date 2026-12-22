@@ -161,3 +161,11 @@ To build from a terminal instead, run `gradle wrapper` once to create `gradlew`,
 
 ## v3.6 notes
 - RetroDesk programs (.rdpkg) now open in a window of their own (`Builtin.PROGRAM`): the page fills the window with no address bar, tabs or toolbar, titled with the page title. It still uses the Gecko engine underneath, shares nothing visible with Web Explorer, keeps state while minimised, and closes with its window.
+
+## v3.7 notes
+- The keyboard is now **HyperBoard** (1.6). Package id is unchanged, so it updates in place and keeps learned words. The APK is `HyperBoard.apk`.
+- Toolbar above the keys: quick settings, GIFs, stickers, image search, emoji, clipboard.
+- GIFs and stickers: KLIPY or GIPHY, with a free API key. Images: Openverse or Wikimedia Commons, no key. Off in Secure Mode.
+- A picture is sent directly where the app accepts it, otherwise its link is typed.
+- New options: five layouts, corners, font, bold, popup, hints, long-press delay, vibration strength, cursor and delete speed, toolbar buttons.
+- Keyboard-side changes hold until the same setting is changed in Control Panel.

@@ -30,7 +30,35 @@ class KbSkin(
     val radius: Float = 3f,
     val gloss: Float = 0f,
     val highlight: Float = 0f,
+    /** Every row as received, for the options below. */
+    private val raw: Map<String, String> = emptyMap(),
 ) {
+    fun opt(k: String, def: String): String = raw[k] ?: def
+    private fun flag(k: String, def: Boolean) = opt(k, if (def) "1" else "0") == "1"
+    private fun num(k: String, def: Int, lo: Int, hi: Int) = (opt(k, "").toIntOrNull() ?: def).coerceIn(lo, hi)
+
+    val layout get() = opt("layout", "qwerty")
+    /** Corner radius chosen for the keyboard, or -1 to follow the theme. */
+    val corner get() = num("corner", -1, -1, 32)
+    val font get() = opt("font", "sans")
+    val bold get() = flag("bold", false)
+    val popup get() = flag("popup", true)
+    val hints get() = flag("hints", false)
+    val longMs get() = num("longms", 380, 150, 800).toLong()
+    /** 0 uses the system's key tap; otherwise a buzz of this many milliseconds. */
+    val vibeMs get() = num("vibe", 0, 0, 80).toLong()
+    val cursorStep get() = num("cursor", 14, 6, 30)
+    val repeatMs get() = num("repeat", 45, 20, 120).toLong()
+    val emojiKey get() = flag("emojikey", true)
+    val clipKey get() = flag("clipkey", true)
+    val toolsOn get() = flag("tools", true)
+    val toolbar get() = opt("toolbar", "settings,gif,sticker,image,emoji,clip").split(',').filter { it.isNotBlank() }
+    val gifSource get() = opt("gifsrc", "klipy")
+    val imgSource get() = opt("imgsrc", "openverse")
+    val klipyKey get() = opt("klipykey", "")
+    val giphyKey get() = opt("giphykey", "")
+    val safe get() = flag("safe", true)
+
     /** Long-press letters from lines like "a = àáâ". */
     val customAlts: Map<Char, String> by lazy {
         val m = HashMap<Char, String>()
@@ -91,15 +119,43 @@ class KbSkin(
                 radius = (m["fx.radius"]?.toFloatOrNull() ?: 3f).coerceIn(0f, 32f),
                 gloss = (m["fx.gloss"]?.toFloatOrNull() ?: when (m["style"]) { "gel", "luna" -> 0.28f; "glass", "aero" -> 0.45f; else -> 0f }).coerceIn(0f, 1f),
                 highlight = (m["fx.highlight"]?.toFloatOrNull() ?: when (m["style"]) { "gel", "luna" -> 0.55f; "glass", "aero" -> 0.7f; else -> 0f }).coerceIn(0f, 1f),
+                raw = m,
             )
         }
 
-        fun cached(ctx: Context): KbSkin {
-            val raw = ctx.getSharedPreferences("skin", Context.MODE_PRIVATE).getString("json", null) ?: return default()
+        private fun launcherRows(ctx: Context): Map<String, String> {
+            val raw = ctx.getSharedPreferences("skin", Context.MODE_PRIVATE).getString("json", null) ?: return emptyMap()
             val m = HashMap<String, String>()
             runCatching { val o = org.json.JSONObject(raw); o.keys().forEach { k -> m[k] = o.getString(k) } }
-            return if (m.isEmpty()) default() else parse(m)
+            return m
         }
+
+        /**
+         * Changes made in the keyboard's own quick settings sit on top of RetroDesk's. Each remembers
+         * the RetroDesk value it replaced, and is dropped once that value changes in Control Panel.
+         */
+        private fun merged(ctx: Context, base: Map<String, String>): Map<String, String> {
+            val local = ctx.getSharedPreferences("local", Context.MODE_PRIVATE)
+            if (local.all.isEmpty()) return base
+            val m = HashMap(base)
+            val stale = ArrayList<String>()
+            local.all.forEach { (k, v) ->
+                val parts = runCatching { org.json.JSONArray(v as String) }.getOrNull()
+                if (parts != null && parts.optString(1) == (base[k] ?: "")) m[k] = parts.optString(0) else stale.add(k)
+            }
+            // Only trust a mismatch when RetroDesk has really been heard from.
+            if (base.isNotEmpty() && stale.isNotEmpty()) local.edit().apply { stale.forEach { remove(it) } }.apply()
+            return m
+        }
+
+        fun setLocal(ctx: Context, k: String, v: String) {
+            val pair = org.json.JSONArray().put(v).put(launcherRows(ctx)[k] ?: "")
+            ctx.getSharedPreferences("local", Context.MODE_PRIVATE).edit().putString(k, pair.toString()).apply()
+        }
+
+        fun clearLocal(ctx: Context) = ctx.getSharedPreferences("local", Context.MODE_PRIVATE).edit().clear().apply()
+
+        fun cached(ctx: Context): KbSkin = parse(merged(ctx, launcherRows(ctx)))
 
         /** Asks RetroDesk for its current look. Null when RetroDesk is missing or refuses. Call off the main thread. */
         fun fetch(ctx: Context): KbSkin? = try {
@@ -111,7 +167,7 @@ class KbSkin(
                 val o = org.json.JSONObject()
                 m.forEach { (k, v) -> o.put(k, v) }
                 ctx.getSharedPreferences("skin", Context.MODE_PRIVATE).edit().putString("json", o.toString()).apply()
-                parse(m)
+                parse(merged(ctx, m))
             }
         } catch (e: Exception) { null }
     }

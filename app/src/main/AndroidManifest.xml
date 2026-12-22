@@ -66,7 +66,7 @@
         <intent>
             <action android:name="android.media.action.STILL_IMAGE_CAMERA" />
         </intent>
-        <!-- RetroDesk Keyboard, the companion app. -->
+        <!-- HyperBoard, the companion app. -->
         <package android:name="dev.retrodesk.keyboard" />
     </queries>
 
@@ -90,7 +90,7 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
-        <!-- Tells RetroDesk Keyboard which look and settings to use. Only apps signed with the same key may read it. -->
+        <!-- Tells HyperBoard which look and settings to use. Only apps signed with the same key may read it. -->
         <provider
             android:name=".ThemeProvider"
             android:authorities="dev.retrodesk.launcher.theme"

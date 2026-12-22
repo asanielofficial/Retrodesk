@@ -1,6 +1,9 @@
 package dev.retrodesk.keyboard
 
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.inputmethodservice.InputMethodService
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -10,8 +13,16 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import androidx.core.content.FileProvider
+import androidx.core.view.inputmethod.EditorInfoCompat
+import androidx.core.view.inputmethod.InputConnectionCompat
+import androidx.core.view.inputmethod.InputContentInfoCompat
 
-enum class Page { LETTERS, SYM1, SYM2, USER, NUM, EMOJI, CLIP }
+enum class Page { LETTERS, SYM1, SYM2, USER, NUM, EMOJI, CLIP, GIF, STICKER, IMAGE, SETTINGS }
+
+/** Pages with a scrolling area above a single control row. */
+val Page.isBody get() = this == Page.EMOJI || this == Page.CLIP || isMedia || this == Page.SETTINGS
+val Page.isMedia get() = this == Page.GIF || this == Page.STICKER || this == Page.IMAGE
 enum class Kind { TEXT, EMAIL, URI, NUMBER, PHONE }
 
 /** The input method: turns taps from [KeyboardView] into text and key events for the focused app. */
@@ -28,6 +39,18 @@ class RetroIme : InputMethodService() {
     /** Ctrl, Alt, Win: 0 off, 1 next key, 2 locked. */
     val mods = intArrayOf(0, 0, 0)
     var fnRow = false
+    /** Text being typed into the media search bar, or null when keys go to the app. */
+    var search: StringBuilder? = null
+        private set
+    var searchPage = Page.GIF
+        private set
+    private val queries = HashMap<Page, String>()
+    fun query(p: Page) = queries[p] ?: ""
+    /** The toolbar was asked for while the strip had something else to show. */
+    var showTools = false
+    var password = false
+        private set
+    private var fieldSeq = 0
     /** One-handed mode is shown at full width until the next field. */
     var expanded = false
     /** Words offered after a swipe: the first is in the text, the rest can replace it. */
@@ -37,7 +60,7 @@ class RetroIme : InputMethodService() {
     var prevWord = ""
     /** True while the strip shows predicted next words instead of completions. */
     private var nextMode = false
-    val canSwipe get() = skin.swipe && page == Page.LETTERS && kind == Kind.TEXT && !noSuggest && mods.all { it == 0 }
+    val canSwipe get() = search == null && skin.swipe && page == Page.LETTERS && kind == Kind.TEXT && !noSuggest && mods.all { it == 0 }
     var kind = Kind.TEXT
     var enterAction = 0
     private var noSuggest = false
@@ -80,10 +103,11 @@ class RetroIme : InputMethodService() {
             }
             else -> Kind.TEXT
         }
-        val password = (cls == InputType.TYPE_CLASS_TEXT && (v == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+        password = (cls == InputType.TYPE_CLASS_TEXT && (v == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
             v == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD || v == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)) ||
             (cls == InputType.TYPE_CLASS_NUMBER && v == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
         Clips.blocked = password
+        search = null; showTools = false; fieldSeq++
         noSuggest = password || kind == Kind.EMAIL || kind == Kind.URI || (t and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0
         val a = info.imeOptions and EditorInfo.IME_MASK_ACTION
         val multi = (t and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
@@ -93,6 +117,7 @@ class RetroIme : InputMethodService() {
         page = if (kind == Kind.NUMBER || kind == Kind.PHONE) Page.NUM else Page.LETTERS
         shift = 0; autoShift = false
         mods.fill(0); lastFix = null; skipFix = null; expanded = false; gestureAlts = emptyList(); gestureLen = 0
+        if (skin.secure) Media.wipe(this)
         refresh()
         view?.relayout()
         Thread {
@@ -101,7 +126,7 @@ class RetroIme : InputMethodService() {
                 skin = s
                 dict.setCustom(s.words)
                 Clips.secure = s.secure
-                if (s.secure) Clips.wipeMemory()
+                if (s.secure) { Clips.wipeMemory(); Media.wipe(this); if (page.isMedia) page = Page.LETTERS; search = null }
                 refresh(); view?.relayout()
             }
         }.start()
@@ -119,6 +144,7 @@ class RetroIme : InputMethodService() {
 
     /** Re-reads the word at the cursor, the suggestions and the automatic capital. */
     fun refresh() {
+        if (search != null) { word = ""; prevWord = ""; suggestions = emptyList(); view?.invalidate(); return }
         val ic = currentInputConnection
         val before = ic?.getTextBeforeCursor(40, 0)?.toString() ?: ""
         var i = before.length
@@ -149,6 +175,11 @@ class RetroIme : InputMethodService() {
     // ---- Keys -------------------------------------------------------------------------------
 
     fun type(label: String) {
+        search?.let { q ->
+            q.append(if (shift > 0 && label.length == 1 && label[0].isLetter()) label.uppercase() else label)
+            if (shift == 1) shift = 0
+            view?.invalidate(); return
+        }
         val ic = currentInputConnection ?: return
         lastFix = null; gestureAlts = emptyList(); gestureLen = 0
         val s = if (shift > 0 && label.length == 1 && label[0].isLetter()) label.uppercase() else label
@@ -190,6 +221,7 @@ class RetroIme : InputMethodService() {
     }
 
     fun space() {
+        search?.let { it.append(' '); view?.invalidate(); return }
         val ic = currentInputConnection ?: return
         if (mods.any { it > 0 }) { sendKey(KeyEvent.KEYCODE_SPACE); return }
         val now = SystemClock.uptimeMillis()
@@ -209,6 +241,7 @@ class RetroIme : InputMethodService() {
     }
 
     fun backspace() {
+        search?.let { if (it.isNotEmpty()) it.setLength(it.length - Character.charCount(it.codePointBefore(it.length))); view?.invalidate(); return }
         val ic = currentInputConnection ?: return
         if (mods.any { it > 0 }) { sendKey(KeyEvent.KEYCODE_DEL); return }
         if (gestureLen > 0) {
@@ -235,6 +268,7 @@ class RetroIme : InputMethodService() {
     }
 
     fun enter() {
+        if (search != null) { runSearch(); return }
         val ic = currentInputConnection ?: return
         lastFix = null; gestureAlts = emptyList(); gestureLen = 0
         if (mods.any { it > 0 }) { sendKey(KeyEvent.KEYCODE_ENTER); return }
@@ -286,9 +320,9 @@ class RetroIme : InputMethodService() {
         refresh()
     }
 
-    fun paste(text: String) { currentInputConnection?.commitText(text, 1); lastFix = null; gestureAlts = emptyList(); gestureLen = 0; refresh() }
+    fun paste(text: String) { search?.let { it.append(text.take(80)); view?.invalidate(); return }; currentInputConnection?.commitText(text, 1); lastFix = null; gestureAlts = emptyList(); gestureLen = 0; refresh() }
 
-    fun emoji(e: String) { currentInputConnection?.commitText(e, 1); Emoji.used(e); lastFix = null; gestureAlts = emptyList(); gestureLen = 0; refresh() }
+    fun emoji(e: String) { search?.let { it.append(e); view?.invalidate(); return }; currentInputConnection?.commitText(e, 1); Emoji.used(e); lastFix = null; gestureAlts = emptyList(); gestureLen = 0; refresh() }
 
     fun toggleShift(double: Boolean) {
         shift = if (double) 2 else if (shift == 0) 1 else 0
@@ -301,12 +335,92 @@ class RetroIme : InputMethodService() {
         view?.invalidate()
     }
 
-    fun goPage(p: Page) { page = p; view?.relayout() }
+    fun goPage(p: Page) {
+        if (p.isMedia && skin.secure) return
+        if (p.isMedia || p == Page.SETTINGS) search = null
+        showTools = false
+        page = p
+        view?.relayout()
+        if (p.isMedia) Media.load(p, query(p), skin)
+    }
+
+    // ---- Media search -------------------------------------------------------------------------
+
+    fun startSearch() {
+        searchPage = page
+        search = StringBuilder(query(page))
+        shift = 0; autoShift = false; mods.fill(0)
+        page = Page.LETTERS
+        suggestions = emptyList(); gestureAlts = emptyList()
+        view?.relayout()
+    }
+
+    fun cancelSearch() {
+        search = null
+        goPage(searchPage)
+    }
+
+    fun runSearch() {
+        val q = search?.toString()?.trim() ?: return
+        queries[searchPage] = q
+        search = null
+        Media.forget()
+        goPage(searchPage)
+    }
+
+    fun cycleSource() {
+        if (page == Page.IMAGE) setOption("imgsrc", if (skin.imgSource == "openverse") "wikimedia" else "openverse")
+        else setOption("gifsrc", if (skin.gifSource == "klipy") "giphy" else "klipy")
+        Media.load(page, query(page), skin)
+    }
+
+    /** Puts the picture into the app if it takes pictures, and its link if not. */
+    fun sendMedia(item: MediaItem) {
+        if (skin.secure) return
+        val info = currentInputEditorInfo ?: return
+        val takes = EditorInfoCompat.getContentMimeTypes(info).any { ClipDescription.compareMimeTypes(item.mime, it) }
+        if (!takes) { currentInputConnection?.commitText(item.full + " ", 1); return }
+        val seq = fieldSeq
+        Media.download(this, item) { file ->
+            val ic = currentInputConnection
+            if (ic == null || seq != fieldSeq) return@download
+            val sent = file != null && runCatching {
+                val uri = FileProvider.getUriForFile(this, "$packageName.media", file)
+                val content = InputContentInfoCompat(uri, ClipDescription("picture", arrayOf(item.mime)), Uri.parse(item.full))
+                InputConnectionCompat.commitContent(ic, info, content, InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null)
+            }.getOrDefault(false)
+            if (!sent) ic.commitText(item.full + " ", 1)
+        }
+    }
+
+    // ---- Quick settings -----------------------------------------------------------------------
+
+    fun setOption(k: String, v: String) {
+        KbSkin.setLocal(this, k, v)
+        reloadSkin()
+    }
+
+    fun resetOptions() {
+        KbSkin.clearLocal(this)
+        reloadSkin()
+    }
+
+    private fun reloadSkin() {
+        skin = KbSkin.cached(this)
+        view?.relayout(keepScroll = true)
+    }
+
+    fun pasteKey(k: String) {
+        val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        val t = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()?.trim() ?: return
+        if (t.length in 10..200 && t.all { it.isLetterOrDigit() || it == '-' || it == '_' }) setOption(k, t)
+    }
 
     fun hide() = requestHideSelf(0)
 
     /** Moves the cursor one step, for swiping along the space bar. */
     fun moveCursor(dir: Int) {
+        if (search != null) return
         sendDownUpKeyEvents(if (dir < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT)
         lastFix = null
         refresh()
@@ -320,6 +434,7 @@ class RetroIme : InputMethodService() {
 
     /** Sends a key with whichever of Shift, Ctrl, Alt and Win are held, then lets the one-shot ones go. */
     fun sendKey(code: Int, forceShift: Boolean = false) {
+        if (search != null) return
         val ic = currentInputConnection ?: return
         val t = SystemClock.uptimeMillis()
         var meta = 0

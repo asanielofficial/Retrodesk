@@ -12,7 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 
 /**
- * Gives RetroDesk Keyboard the current look (the semantic tokens and derived roles from [Pal]) and the
+ * Gives HyperBoard the current look (the semantic tokens and derived roles from [Pal]) and the
  * keyboard settings, as key/value rows. Only the launcher itself and apps signed with the same key may ask.
  */
 class ThemeProvider : ContentProvider() {
@@ -38,6 +38,7 @@ class ThemeProvider : ContentProvider() {
         col("pressedTop", Pal.pressedTop); col("pressedBottom", Pal.pressedBottom)
         col("lunaButtonLine", Pal.lunaButtonLine); col("aeroButtonLine", Pal.aeroButtonLine)
         col("muted", Pal.muted); col("disabled", Pal.disabled)
+        KB_EXTRA.keys.forEach { put(it, prefs.kbx(it)) }
         put("height", prefs.kbHeight.toString())
         put("numbers", if (prefs.kbNumbers) "1" else "0")
         put("pc", if (prefs.kbPc) "1" else "0")

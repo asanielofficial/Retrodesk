@@ -24,7 +24,7 @@ import kotlinx.coroutines.delay
 
 private const val KB_PKG = "dev.retrodesk.keyboard"
 
-/** Control Panel > Keyboard: setting up and tuning the RetroDesk Keyboard app. */
+/** Control Panel > Keyboard: setting up and tuning the HyperBoard app. */
 @Composable
 fun KeyboardSetup(s: LauncherState) {
     val k = s.skin
@@ -60,11 +60,11 @@ fun KeyboardSetup(s: LauncherState) {
     var dbl by remember { mutableStateOf(pr.kbDouble) }
     var sample by remember { mutableStateOf("") }
 
-    Group(k, "On-screen keyboard") {
+    Group(k, "HyperBoard") {
         T(
             when {
-                !installed -> "RetroDesk Keyboard is not installed. Install its APK from the same build."
-                active -> "RetroDesk Keyboard is in use"
+                !installed -> "HyperBoard is not installed. Install its APK from the same build."
+                active -> "HyperBoard is in use"
                 enabled -> "Turned on, not selected"
                 else -> "Installed, not turned on"
             },
@@ -82,6 +82,8 @@ fun KeyboardSetup(s: LauncherState) {
         )
     }
     Group(k, "Size") {
+        SkinSlider(k, (height - 70) / 70f, Modifier.fillMaxWidth(), true) { f -> height = 70 + (f.coerceIn(0f, 1f) * 70).toInt(); pr.kbHeight = height }
+        T("$height%", size = 12.sp, color = Pal.muted)
         listOf("Small" to 85, "Normal" to 100, "Large" to 120, "Extra large" to 140).forEach { (n, v) ->
             Choice(k, n, height == v, radio = true) { height = v; pr.kbHeight = v }
         }
@@ -107,6 +109,29 @@ fun KeyboardSetup(s: LauncherState) {
             Choice(k, n, textSize == v, radio = true) { textSize = v; pr.kbText = v }
         }
     }
+    KbPick(s, "Layout", "layout", listOf("QWERTY" to "qwerty", "QWERTZ" to "qwertz", "AZERTY" to "azerty", "Dvorak" to "dvorak", "Colemak" to "colemak"))
+    KbPick(s, "Corners (Gel and Glass)", "corner", listOf("Theme" to "-1", "Square" to "0", "Soft" to "6", "Round" to "12", "Pill" to "22"))
+    KbPick(s, "Key font", "font", listOf("Sans" to "sans", "Serif" to "serif", "Mono" to "mono"))
+    Group(k, "Key feel") {
+        KbFlag(s, "Bold letters", "bold")
+        KbFlag(s, "Popup above pressed key", "popup")
+        KbFlag(s, "Long-press hints on keys", "hints")
+        KbFlag(s, "Emoji key on bottom row", "emojikey")
+        KbFlag(s, "Clipboard key on bottom row", "clipkey")
+    }
+    KbPick(s, "Long-press delay", "longms", listOf("Short" to "250", "Normal" to "380", "Long" to "550"))
+    KbPick(s, "Vibration", "vibe", listOf("System" to "0", "Light" to "10", "Medium" to "25", "Strong" to "45"))
+    KbPick(s, "Space bar cursor speed", "cursor", listOf("Slow" to "22", "Normal" to "14", "Fast" to "8"))
+    KbPick(s, "Delete repeat speed", "repeat", listOf("Slow" to "80", "Normal" to "45", "Fast" to "28"))
+    KbToolbar(s)
+    Group(k, "GIFs, stickers and images") {
+        KbFlag(s, "Safe search", "safe")
+        KbKeyField(s, "KLIPY API key", "klipykey")
+        KbKeyField(s, "GIPHY API key", "giphykey")
+        T("GIFs and stickers need a free key from one of these. Image search needs none. All of it is off in Secure Mode.", size = 12.sp, color = Pal.muted)
+    }
+    KbPick(s, "GIF and sticker source", "gifsrc", listOf("KLIPY" to "klipy", "GIPHY" to "giphy"))
+    KbPick(s, "Image source", "imgsrc", listOf("Openverse" to "openverse", "Wikimedia Commons" to "wikimedia"))
     Group(k, "Keys") {
         Choice(k, "PC key row (Esc, Ctrl, Alt, Win, arrows, F1 to F12)", pc, radio = false) { pc = !pc; pr.kbPc = pc }
         Choice(k, "Number row", numbers, radio = false) { numbers = !numbers; pr.kbNumbers = numbers }
@@ -169,4 +194,48 @@ fun KeyboardSetup(s: LauncherState) {
             cursorBrush = androidx.compose.ui.graphics.SolidColor(Pal.text),
         )
     }
+}
+
+@Composable
+private fun KbPick(s: LauncherState, title: String, key: String, options: List<Pair<String, String>>) {
+    var cur by remember { mutableStateOf(s.prefs.kbx(key)) }
+    Group(s.skin, title) {
+        options.forEach { (name, v) -> Choice(s.skin, name, cur == v, radio = true) { cur = v; s.prefs.setKbx(key, v) } }
+    }
+}
+
+@Composable
+private fun KbFlag(s: LauncherState, title: String, key: String) {
+    var on by remember { mutableStateOf(s.prefs.kbx(key) == "1") }
+    Choice(s.skin, title, on, radio = false) { on = !on; s.prefs.setKbx(key, if (on) "1" else "0") }
+}
+
+@Composable
+private fun KbToolbar(s: LauncherState) {
+    var on by remember { mutableStateOf(s.prefs.kbx("toolbar").split(',').filter { it.isNotBlank() }) }
+    Group(s.skin, "Toolbar") {
+        KbFlag(s, "Show the toolbar above the keys", "tools")
+        listOf(
+            "Quick settings" to "settings", "GIFs" to "gif", "Stickers" to "sticker",
+            "Image search" to "image", "Emoji" to "emoji", "Clipboard" to "clip",
+        ).forEach { (name, id) ->
+            Choice(s.skin, name, id in on, radio = false) {
+                on = if (id in on) on - id else on + id
+                s.prefs.setKbx("toolbar", on.joinToString(","))
+            }
+        }
+        T("Buttons appear in the order you turn them on.", size = 12.sp, color = Pal.muted)
+    }
+}
+
+@Composable
+private fun KbKeyField(s: LauncherState, title: String, key: String) {
+    var value by remember { mutableStateOf(s.prefs.kbx(key)) }
+    T(title, size = 13.sp)
+    BasicTextField(
+        value = value, onValueChange = { value = it.trim(); s.prefs.setKbx(key, value) }, singleLine = true,
+        modifier = Modifier.fillMaxWidth().field(s.skin).padding(6.dp),
+        textStyle = TextStyle(color = Pal.text, fontSize = 14.sp),
+        cursorBrush = androidx.compose.ui.graphics.SolidColor(Pal.text),
+    )
 }

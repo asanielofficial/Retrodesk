@@ -45,7 +45,7 @@ jobs:
           fi
           cd "$dir" && gradle :app:assembleDebug :keyboard:assembleDebug :plugin-rchat:assembleDebug --stacktrace
           mkdir -p "$GITHUB_WORKSPACE/out" && cp app/build/outputs/apk/debug/*.apk "$GITHUB_WORKSPACE/out/RetroDesk.apk"
-          cp keyboard/build/outputs/apk/debug/*.apk "$GITHUB_WORKSPACE/out/RetroDesk-Keyboard.apk"
+          cp keyboard/build/outputs/apk/debug/*.apk "$GITHUB_WORKSPACE/out/HyperBoard.apk"
           cp plugin-rchat/build/outputs/apk/debug/*.apk "$GITHUB_WORKSPACE/out/RetroDesk-RChat.apk"
       - uses: actions/upload-artifact@v4
         with:
