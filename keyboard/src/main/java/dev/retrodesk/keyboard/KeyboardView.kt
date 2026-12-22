@@ -38,6 +38,8 @@ private const val CAT = 12
 private const val CLEAR = 13
 private const val TAB = 14
 private const val SOURCE = 15
+private const val NEXT_PACK = 16
+private const val ADD_PACK = 17
 
 /** Letter rows for each layout. */
 private val LAYOUTS = mapOf(
@@ -245,10 +247,16 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
                     cats.indices.map { Key("cat:${it + 1}", cats[it].icon, 1f, CAT) } + Key("back", "", 1.5f, BACK))
             }
             Page.CLIP -> out.add(listOf(Key("abc", "ABC", 1.5f, PAGE), Key("clear", "", 1f, CLEAR), Key("", "", 3f, SPACER), Key("back", "", 1.5f, BACK)))
-            Page.GIF, Page.STICKER, Page.IMAGE -> out.add(listOf(
-                Key("abc", "ABC", 1.4f, PAGE), Key("tab:GIF", "GIF", 1.1f, TAB), Key("tab:STICKER", "", 1.1f, TAB), Key("tab:IMAGE", "", 1.1f, TAB),
-                Key("source", Media.sourceName(ime.page, skin), 2.6f, SOURCE), Key("back", "", 1.3f, BACK),
-            ))
+            Page.GIF, Page.STICKER, Page.IMAGE -> {
+                val packs = ime.page == Page.STICKER && skin.stickerPacks
+                out.add(
+                    listOf(
+                        Key("abc", "ABC", 1.4f, PAGE), Key("tab:GIF", "GIF", 1.1f, TAB), Key("tab:STICKER", "", 1.1f, TAB), Key("tab:IMAGE", "", 1.1f, TAB),
+                        Key("source", Media.sourceName(ime.page, skin), if (packs) 1.7f else 2.6f, SOURCE),
+                    ) + (if (packs) listOf(Key("nextpack", "", 1f, NEXT_PACK), Key("addpack", "+", 1f, ADD_PACK)) else emptyList()) +
+                        Key("back", "", 1.3f, BACK),
+                )
+            }
             Page.SETTINGS -> out.add(listOf(Key("abc", "ABC", 1.5f, PAGE), Key("", "", 5f, SPACER), Key("back", "", 1.5f, BACK)))
         }
         return out
@@ -424,6 +432,8 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
                 else -> label(c, key.label, cx, cy, r, col, 0.32f)
             }
             SOURCE -> label(c, key.label, cx, cy, r, col, 0.3f)
+            NEXT_PACK -> icon(c, "right", cx, cy, ic * 0.7f, col, true, false)
+            ADD_PACK -> label(c, key.label, cx, cy, r, col, 0.5f)
             SPACE -> if (ime.page != Page.NUM) {
                 paint.style = Paint.Style.FILL; paint.color = s.c("muted")
                 c.drawRect(cx - r.width() * 0.18f, cy - d, cx + r.width() * 0.18f, cy + d, paint)
@@ -760,6 +770,8 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
             toggle("Safe search", "safe", s.safe),
             Opt("Paste KLIPY key", if (s.klipyKey.isEmpty()) "None" else "Set") { ime.pasteKey("klipykey") },
             Opt("Paste GIPHY key", if (s.giphyKey.isEmpty()) "None" else "Set") { ime.pasteKey("giphykey") },
+            Opt("Paste SerpApi key", if (s.serpKey.isEmpty()) "None" else "Set") { ime.pasteKey("serpkey") },
+            Opt("Sticker packs", "Manage") { ime.managePacks() },
             Opt("Use Control Panel", "Reset") { ime.resetOptions() },
         )
     }
@@ -1025,6 +1037,8 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
             CLEAR -> Clips.clearUnpinned()
             TAB -> ime.goPage(Page.valueOf(key.id.substring(4)))
             SOURCE -> ime.cycleSource()
+            NEXT_PACK -> ime.nextPack()
+            ADD_PACK -> ime.managePacks()
             BACK -> {}
         }
     }
@@ -1042,7 +1056,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
             val row = ((y - bodyTop + scrollY) / cw).toInt()
             val item = Media.items.getOrNull(row * mediaCols + col)
             if (item != null) { haptic(); ime.sendMedia(item) }
-            else if (Media.items.isEmpty()) Media.load(ime.page, ime.query(ime.page), skin)
+            else if (Media.items.isEmpty()) Media.load(context, ime.page, ime.query(ime.page), skin)
         } else if (ime.page == Page.SETTINGS) {
             val col = if (x < vw / 2) 0 else 1
             val row = ((y - bodyTop + scrollY) / unit).toInt()

@@ -12,7 +12,20 @@
     <application
         android:label="HyperBoard"
         android:icon="@drawable/ic_keyboard"
-        android:allowBackup="false">
+        android:allowBackup="false"
+        android:networkSecurityConfig="@xml/net">
+        <!-- No launcher icon on purpose: Secure Mode turns off apps that have one. -->
+        <activity
+            android:name=".StickerActivity"
+            android:label="Sticker packs"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault.DayNight">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
         <service
             android:name=".RetroIme"
             android:label="HyperBoard"

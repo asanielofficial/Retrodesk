@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Signal's sticker CDN is signed by Signal's own root (from signalapp/libsignal), not a public one. -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false">cdn.signal.org</domain>
+        <trust-anchors>
+            <certificates src="@raw/signal_ca" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>

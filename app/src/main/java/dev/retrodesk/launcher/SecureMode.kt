@@ -61,7 +61,7 @@ object SecureMode {
     fun essentials(ctx: Context): Set<String> {
         val pm = ctx.packageManager
         val out = HashSet<String>()
-        out += ctx.packageName; out += "moe.shizuku.privileged.api"; out += "com.android.settings"; out += "com.android.emergency"
+        out += ctx.packageName; out += "dev.retrodesk.keyboard"; out += "moe.shizuku.privileged.api"; out += "com.android.settings"; out += "com.android.emergency"
         runCatching {
             pm.queryIntentActivities(android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME), 0)
                 .forEach { out += it.activityInfo.packageName }
@@ -69,6 +69,11 @@ object SecureMode {
         runCatching {
             (android.provider.Settings.Secure.getString(ctx.contentResolver, "enabled_input_methods") ?: "").split(':')
                 .forEach { out += it.substringBefore('/') }
+        }
+        // Android 14+ refuses the setting above to apps, so ask the input method manager too.
+        runCatching {
+            (ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                .enabledInputMethodList.forEach { out += it.packageName }
         }
         runCatching { (ctx.getSystemService(Context.TELECOM_SERVICE) as android.telecom.TelecomManager).defaultDialerPackage?.let { out += it } }
         return out

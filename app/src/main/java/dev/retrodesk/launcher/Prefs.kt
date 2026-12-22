@@ -19,7 +19,7 @@ val KB_EXTRA = mapOf(
     "layout" to "qwerty", "corner" to "-1", "font" to "sans", "bold" to "0", "popup" to "1", "hints" to "0",
     "longms" to "380", "vibe" to "0", "cursor" to "14", "repeat" to "45", "emojikey" to "1", "clipkey" to "1",
     "tools" to "1", "toolbar" to "settings,gif,sticker,image,emoji,clip",
-    "gifsrc" to "klipy", "imgsrc" to "openverse", "klipykey" to "", "giphykey" to "", "safe" to "1",
+    "gifsrc" to "klipy", "imgsrc" to "openverse", "klipykey" to "", "giphykey" to "", "safe" to "1", "serpkey" to "", "packs" to "0",
 )
 
 class Prefs(ctx: Context) {

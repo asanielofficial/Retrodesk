@@ -14,12 +14,13 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.concurrent.Executors
 
-/** One search result: a small picture for the grid and the file that gets sent. */
+/** One result: a small picture for the grid and what gets sent. Both are https addresses, or file paths for saved stickers. */
 class MediaItem(val thumb: String, val full: String, val mime: String)
 
 /**
- * GIF, sticker and image search. GIFs and stickers come from KLIPY or GIPHY (each needs a free key),
- * images from Openverse or Wikimedia Commons (no key). Nothing here runs in Secure Mode.
+ * GIF, sticker and image search. GIFs and stickers come from KLIPY or GIPHY (each needs a free key);
+ * stickers can also be packs saved on the phone. Images come from Openverse or Wikimedia Commons (no key),
+ * or Google and Yahoo through SerpApi (needs its key). Nothing here runs in Secure Mode.
  */
 object Media {
     private val main = Handler(Looper.getMainLooper())
@@ -42,9 +43,16 @@ object Media {
     private val pending = HashSet<String>()
     private val failed = HashSet<String>()
 
-    fun sourceName(page: Page, s: KbSkin): String =
-        if (page == Page.IMAGE) (if (s.imgSource == "wikimedia") "Wikimedia" else "Openverse")
-        else (if (s.gifSource == "giphy") "GIPHY" else "KLIPY")
+    fun sourceName(page: Page, s: KbSkin): String = when {
+        page == Page.IMAGE -> when (s.imgSource) { "wikimedia" -> "Wikimedia"; "google" -> "Google"; "yahoo" -> "Yahoo"; else -> "Openverse" }
+        page == Page.STICKER && s.stickerPacks -> "Packs"
+        s.gifSource == "giphy" -> "GIPHY"
+        else -> "KLIPY"
+    }
+
+    /** Which saved pack is on screen. */
+    private var pack = 0
+    fun nextPack() { pack++; shown = "" }
 
     fun forget() { shown = ""; failed.clear() }
 
@@ -55,17 +63,19 @@ object Media {
     }
 
     /** Searches, or shows what is popular when [q] is blank. */
-    fun load(page: Page, q: String, s: KbSkin) {
+    fun load(ctx: Context, page: Page, q: String, s: KbSkin) {
         if (s.secure) { items = emptyList(); status = "Off in Secure Mode"; shown = ""; changed(); return }
         val src = sourceName(page, s)
-        val key = if (src == "GIPHY") s.giphyKey else s.klipyKey
+        if (src == "Packs") { saved(ctx, q); return }
+        val serp = src == "Google" || src == "Yahoo"
+        val key = if (serp) s.serpKey else if (src == "GIPHY") s.giphyKey else s.klipyKey
         val id = "$page|$src|$q|${key.hashCode()}|${s.safe}"
         if (id == shown) return
         shown = id
         val mine = ++gen
         items = emptyList()
-        if (page != Page.IMAGE && key.isBlank()) {
-            status = "No $src key. Add one in Control Panel or quick settings."
+        if ((page != Page.IMAGE || serp) && key.isBlank()) {
+            status = "No ${if (serp) "SerpApi" else src} key. Add one in Control Panel or quick settings."
             shown = ""; changed(); return
         }
         if (page == Page.IMAGE && q.isBlank()) { status = "Tap the search bar"; changed(); return }
@@ -87,6 +97,21 @@ object Media {
         }
     }
 
+    /** Saved stickers: the chosen pack, or every sticker whose emoji or pack name matches [q]. */
+    private fun saved(ctx: Context, q: String) {
+        gen++; shown = ""
+        val packs = Stickers.packs(ctx)
+        val files = if (q.isBlank()) packs.getOrNull(if (packs.isEmpty()) 0 else pack % packs.size)?.files.orEmpty()
+        else packs.flatMap { p -> p.files.filter { p.title.contains(q, true) || p.tag(it).contains(q) } }
+        items = files.map { MediaItem(it.path, it.path, Stickers.mimeOf(it)) }
+        status = when {
+            packs.isEmpty() -> "No packs yet. Tap + to add one."
+            items.isEmpty() -> "Nothing found"
+            else -> ""
+        }
+        changed()
+    }
+
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
     private fun fetch(page: Page, src: String, key: String, q: String, safe: Boolean): List<MediaItem> {
@@ -103,6 +128,10 @@ object Media {
                 val rating = if (safe) "g" else "pg-13"
                 giphy(json("https://api.giphy.com/v1/$kind/${op}api_key=${enc(key)}&limit=30&rating=$rating"))
             }
+            "Google" -> serp(json(
+                "https://serpapi.com/search.json?engine=google_images&q=${enc(q)}&api_key=${enc(key)}" + if (safe) "&safe=active" else "",
+            ))
+            "Yahoo" -> serp(json("https://serpapi.com/search.json?engine=yahoo_images&p=${enc(q)}&api_key=${enc(key)}"))
             "Wikimedia" -> wikimedia(json(
                 "https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6" +
                     "&gsrlimit=30&gsrsearch=${enc("$q filetype:bitmap")}&prop=imageinfo&iiprop=url%7Cmime&iiurlwidth=320",
@@ -146,6 +175,16 @@ object Media {
         }
     }
 
+    private fun serp(root: JSONObject): List<MediaItem> {
+        val arr = root.optJSONArray("images_results") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.getJSONObject(i)
+            val thumb = o.optString("thumbnail")
+            val full = o.optString("original")
+            if (!thumb.startsWith("https://") || !full.startsWith("https://")) null else MediaItem(thumb, full, mimeOf(full))
+        }.take(40)
+    }
+
     private fun openverse(root: JSONObject): List<MediaItem> {
         val arr = root.getJSONArray("results")
         return (0 until arr.length()).mapNotNull { i ->
@@ -177,13 +216,13 @@ object Media {
         else -> "image/jpeg"
     }
 
-    private fun bytes(url: String, max: Int): ByteArray {
+    fun bytes(url: String, max: Int): ByteArray {
         require(url.startsWith("https://"))
         val c = URL(url).openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 8000
             c.readTimeout = 10000
-            c.setRequestProperty("User-Agent", "HyperBoard/1.6 (personal Android keyboard)")
+            c.setRequestProperty("User-Agent", "HyperBoard/1.7 (personal Android keyboard)")
             check(c.responseCode in 200..299)
             c.inputStream.use { input ->
                 val out = ByteArrayOutputStream()
@@ -208,7 +247,7 @@ object Media {
         thumbs.get(url)?.let { return it }
         if (url !in failed && pending.add(url)) pool.execute {
             val bmp = runCatching {
-                val data = bytes(url, 3_000_000)
+                val data = if (url.startsWith("/")) File(url).readBytes() else bytes(url, 3_000_000)
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
                 var sample = 1
@@ -226,6 +265,7 @@ object Media {
 
     /** Fetches the full file into the cache, for handing to the app being typed in. Null on failure. */
     fun download(ctx: Context, item: MediaItem, done: (File?) -> Unit) {
+        if (item.full.startsWith("/")) { done(File(item.full).takeIf { it.isFile }); return }
         pool.execute {
             val file = runCatching {
                 val dir = File(ctx.cacheDir, "media").apply { mkdirs() }

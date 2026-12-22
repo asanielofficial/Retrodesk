@@ -169,3 +169,8 @@ To build from a terminal instead, run `gradle wrapper` once to create `gradlew`,
 - A picture is sent directly where the app accepts it, otherwise its link is typed.
 - New options: five layouts, corners, font, bold, popup, hints, long-press delay, vibration strength, cursor and delete speed, toolbar buttons.
 - Keyboard-side changes hold until the same setting is changed in Control Panel.
+
+## v3.8 notes
+- HyperBoard 1.7: Google and Yahoo image search through SerpApi (your own key).
+- Sticker packs on the phone: Signal links, Telegram links (your own bot token), and .wasticker, .zip or picture files. Manage them with + on the sticker page. Animated stickers are saved as stills.
+- Secure Mode now always keeps HyperBoard and other enabled keyboards turned on.

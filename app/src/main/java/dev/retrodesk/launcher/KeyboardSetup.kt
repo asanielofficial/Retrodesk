@@ -128,10 +128,15 @@ fun KeyboardSetup(s: LauncherState) {
         KbFlag(s, "Safe search", "safe")
         KbKeyField(s, "KLIPY API key", "klipykey")
         KbKeyField(s, "GIPHY API key", "giphykey")
-        T("GIFs and stickers need a free key from one of these. Image search needs none. All of it is off in Secure Mode.", size = 12.sp, color = Pal.muted)
+        KbKeyField(s, "SerpApi key (Google and Yahoo images)", "serpkey")
+        KbFlag(s, "Show saved packs on the sticker page", "packs")
+        if (installed) SkinButton(k, "Sticker packs…") {
+            runCatching { ctx.startActivity(Intent().setClassName(KB_PKG, "$KB_PKG.StickerActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
+        T("Online GIFs and stickers need a KLIPY or GIPHY key. Google and Yahoo images need a SerpApi key; Openverse and Wikimedia need none. Online search is off in Secure Mode.", size = 12.sp, color = Pal.muted)
     }
     KbPick(s, "GIF and sticker source", "gifsrc", listOf("KLIPY" to "klipy", "GIPHY" to "giphy"))
-    KbPick(s, "Image source", "imgsrc", listOf("Openverse" to "openverse", "Wikimedia Commons" to "wikimedia"))
+    KbPick(s, "Image source", "imgsrc", listOf("Openverse" to "openverse", "Wikimedia Commons" to "wikimedia", "Google" to "google", "Yahoo" to "yahoo"))
     Group(k, "Keys") {
         Choice(k, "PC key row (Esc, Ctrl, Alt, Win, arrows, F1 to F12)", pc, radio = false) { pc = !pc; pr.kbPc = pc }
         Choice(k, "Number row", numbers, radio = false) { numbers = !numbers; pr.kbNumbers = numbers }

@@ -2,6 +2,9 @@ package dev.retrodesk.keyboard
 
 import android.content.ClipDescription
 import android.content.ClipboardManager
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.inputmethodservice.InputMethodService
 import android.net.Uri
 import android.os.Handler
@@ -17,6 +20,7 @@ import androidx.core.content.FileProvider
 import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
+import java.io.File
 
 enum class Page { LETTERS, SYM1, SYM2, USER, NUM, EMOJI, CLIP, GIF, STICKER, IMAGE, SETTINGS }
 
@@ -341,7 +345,7 @@ class RetroIme : InputMethodService() {
         showTools = false
         page = p
         view?.relayout()
-        if (p.isMedia) Media.load(p, query(p), skin)
+        if (p.isMedia) Media.load(this, p, query(p), skin)
     }
 
     // ---- Media search -------------------------------------------------------------------------
@@ -369,28 +373,70 @@ class RetroIme : InputMethodService() {
     }
 
     fun cycleSource() {
-        if (page == Page.IMAGE) setOption("imgsrc", if (skin.imgSource == "openverse") "wikimedia" else "openverse")
-        else setOption("gifsrc", if (skin.gifSource == "klipy") "giphy" else "klipy")
-        Media.load(page, query(page), skin)
+        when (page) {
+            Page.IMAGE -> {
+                val all = listOf("openverse", "wikimedia", "google", "yahoo")
+                setOption("imgsrc", all[(all.indexOf(skin.imgSource) + 1) % all.size])
+            }
+            // Stickers go KLIPY, GIPHY, then the packs on the phone.
+            Page.STICKER -> when {
+                skin.stickerPacks -> { setOption("packs", "0"); setOption("gifsrc", "klipy") }
+                skin.gifSource == "klipy" -> setOption("gifsrc", "giphy")
+                else -> setOption("packs", "1")
+            }
+            else -> setOption("gifsrc", if (skin.gifSource == "klipy") "giphy" else "klipy")
+        }
+        Media.load(this, page, query(page), skin)
+    }
+
+    fun nextPack() {
+        queries.remove(Page.STICKER)
+        Media.nextPack()
+        Media.load(this, page, "", skin)
+        view?.relayout()
+    }
+
+    fun managePacks() {
+        startActivity(Intent(this, StickerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        hide()
     }
 
     /** Puts the picture into the app if it takes pictures, and its link if not. */
     fun sendMedia(item: MediaItem) {
         if (skin.secure) return
         val info = currentInputEditorInfo ?: return
-        val takes = EditorInfoCompat.getContentMimeTypes(info).any { ClipDescription.compareMimeTypes(item.mime, it) }
-        if (!takes) { currentInputConnection?.commitText(item.full + " ", 1); return }
+        val accepted = EditorInfoCompat.getContentMimeTypes(info)
+        fun takes(m: String) = accepted.any { ClipDescription.compareMimeTypes(m, it) }
+        val local = item.full.startsWith("/")
+        // WhatsApp only treats a picture from a keyboard as a sticker under its own type.
+        val asSticker = item.mime == "image/webp" && page == Page.STICKER && accepted.contains("image/webp.wasticker")
+        val mime = when {
+            asSticker -> "image/webp.wasticker"
+            takes(item.mime) -> item.mime
+            local && takes("image/png") -> "image/png"
+            else -> null
+        }
+        // A saved sticker has no link to type instead.
+        if (mime == null) { if (!local) currentInputConnection?.commitText(item.full + " ", 1); return }
         val seq = fieldSeq
         Media.download(this, item) { file ->
             val ic = currentInputConnection
             if (ic == null || seq != fieldSeq) return@download
             val sent = file != null && runCatching {
-                val uri = FileProvider.getUriForFile(this, "$packageName.media", file)
-                val content = InputContentInfoCompat(uri, ClipDescription("picture", arrayOf(item.mime)), Uri.parse(item.full))
+                val out = if (mime == "image/png" && item.mime != mime) asPng(file) else file
+                val uri = FileProvider.getUriForFile(this, "$packageName.media", out)
+                val content = InputContentInfoCompat(uri, ClipDescription("picture", arrayOf(mime)), if (local) null else Uri.parse(item.full))
                 InputConnectionCompat.commitContent(ic, info, content, InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null)
             }.getOrDefault(false)
-            if (!sent) ic.commitText(item.full + " ", 1)
+            if (!sent && !local) ic.commitText(item.full + " ", 1)
         }
+    }
+
+    private fun asPng(src: File): File {
+        val out = File(cacheDir, "media").apply { mkdirs() }.resolve("converted.png")
+        val bmp = BitmapFactory.decodeFile(src.path)
+        out.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return out
     }
 
     // ---- Quick settings -----------------------------------------------------------------------
