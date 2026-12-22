@@ -43,7 +43,7 @@ object Stickers {
     fun mimeOf(f: File) = when (f.extension) { "png" -> "image/png"; "gif" -> "image/gif"; "jpg" -> "image/jpeg"; else -> "image/webp" }
 
     /** The file type from its first bytes; null when it is not a picture. */
-    private fun extOf(b: ByteArray): String? {
+    fun extOf(b: ByteArray): String? {
         fun at(i: Int, s: String) = b.size >= i + s.length && s.indices.all { b[i + it] == s[it].code.toByte() }
         return when {
             at(1, "PNG") -> "png"

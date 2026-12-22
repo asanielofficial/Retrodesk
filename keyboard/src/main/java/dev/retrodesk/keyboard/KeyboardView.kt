@@ -40,6 +40,7 @@ private const val TAB = 14
 private const val SOURCE = 15
 private const val NEXT_PACK = 16
 private const val ADD_PACK = 17
+private const val WEB_BACK = 18
 
 /** Letter rows for each layout. */
 private val LAYOUTS = mapOf(
@@ -118,7 +119,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
             if (skin.bold) Typeface.BOLD else Typeface.NORMAL,
         )
         Media.changed = { if (ime.page.isMedia) invalidate() }
-        requestLayout(); layoutKeys(); invalidate()
+        requestLayout(); layoutKeys(); invalidate(); syncWeb()
     }
 
     /** Space under the keys taken by the gesture or navigation bar. */
@@ -138,7 +139,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
 
     override fun onMeasure(w: Int, h: Int) {
         val cap = (screenHeight() * (if (resources.displayMetrics.widthPixels > screenHeight()) 0.62f else 0.5f)).toInt()
-        val rows = baseRows + if (ime.page.isMedia || ime.page == Page.SETTINGS) 1.5f else 0f
+        val rows = baseRows + if (ime.webImages) 3f else if (ime.page.isMedia || ime.page == Page.SETTINGS) 1.5f else 0f
         val want = minOf((stripH0() + unit * rows).toInt() + nav, cap)
         setMeasuredDimension(MeasureSpec.getSize(w), resolveSize(want, h))
     }
@@ -158,12 +159,17 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
         if (getGlobalVisibleRect(r)) avail = minOf(avail, r.height())
         avail = minOf(avail, screenHeight() - loc[1])
         val sq = (height - avail).coerceAtLeast(0)
-        if (sq != squeeze) { squeeze = sq; layoutKeys() }
+        if (sq != squeeze) { squeeze = sq; layoutKeys(); syncWeb() }
     }
+
+    /** Where the scrolling area sits, in this view's pixels. */
+    fun bodyRect(out: android.graphics.Rect) = out.set(ox.toInt(), bodyTop.toInt(), (ox + vw).toInt(), bodyBottom.toInt())
+
+    private fun syncWeb() { post { (parent as? KeyboardRoot)?.sync() } }
 
     private fun stripH0() = 40f * d * skin.scale
 
-    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { layoutKeys() }
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { layoutKeys(); syncWeb() }
 
     // ---- Pages ------------------------------------------------------------------------------
 
@@ -252,8 +258,9 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
                 out.add(
                     listOf(
                         Key("abc", "ABC", 1.4f, PAGE), Key("tab:GIF", "GIF", 1.1f, TAB), Key("tab:STICKER", "", 1.1f, TAB), Key("tab:IMAGE", "", 1.1f, TAB),
-                        Key("source", Media.sourceName(ime.page, skin), if (packs) 1.7f else 2.6f, SOURCE),
+                        Key("source", Media.sourceName(ime.page, skin), if (packs || ime.webImages) 1.7f else 2.6f, SOURCE),
                     ) + (if (packs) listOf(Key("nextpack", "", 1f, NEXT_PACK), Key("addpack", "+", 1f, ADD_PACK)) else emptyList()) +
+                        (if (ime.webImages) listOf(Key("webback", "", 1f, WEB_BACK)) else emptyList()) +
                         Key("back", "", 1.3f, BACK),
                 )
             }
@@ -434,6 +441,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
             SOURCE -> label(c, key.label, cx, cy, r, col, 0.3f)
             NEXT_PACK -> icon(c, "right", cx, cy, ic * 0.7f, col, true, false)
             ADD_PACK -> label(c, key.label, cx, cy, r, col, 0.5f)
+            WEB_BACK -> icon(c, "left", cx, cy, ic * 0.7f, col, true, false)
             SPACE -> if (ime.page != Page.NUM) {
                 paint.style = Paint.Style.FILL; paint.color = s.c("muted")
                 c.drawRect(cx - r.width() * 0.18f, cy - d, cx + r.width() * 0.18f, cy + d, paint)
@@ -770,7 +778,6 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
             toggle("Safe search", "safe", s.safe),
             Opt("Paste KLIPY key", if (s.klipyKey.isEmpty()) "None" else "Set") { ime.pasteKey("klipykey") },
             Opt("Paste GIPHY key", if (s.giphyKey.isEmpty()) "None" else "Set") { ime.pasteKey("giphykey") },
-            Opt("Paste SerpApi key", if (s.serpKey.isEmpty()) "None" else "Set") { ime.pasteKey("serpkey") },
             Opt("Sticker packs", "Manage") { ime.managePacks() },
             Opt("Use Control Panel", "Reset") { ime.resetOptions() },
         )
@@ -1039,6 +1046,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
             SOURCE -> ime.cycleSource()
             NEXT_PACK -> ime.nextPack()
             ADD_PACK -> ime.managePacks()
+            WEB_BACK -> ime.webBack()
             BACK -> {}
         }
     }

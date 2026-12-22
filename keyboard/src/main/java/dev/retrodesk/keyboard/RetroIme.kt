@@ -16,6 +16,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.core.view.inputmethod.InputConnectionCompat
@@ -33,6 +34,7 @@ enum class Kind { TEXT, EMAIL, URI, NUMBER, PHONE }
 class RetroIme : InputMethodService() {
     var skin: KbSkin = KbSkin.default()
     private var view: KeyboardView? = null
+    private var root: KeyboardRoot? = null
     private val main = Handler(Looper.getMainLooper())
     lateinit var dict: Dict
 
@@ -86,11 +88,17 @@ class RetroIme : InputMethodService() {
         Clips.start(this)
     }
 
-    override fun onDestroy() { Clips.stop(); dict.flush(); super.onDestroy() }
+    override fun onDestroy() { root?.drop(); Clips.stop(); dict.flush(); super.onDestroy() }
 
     override fun onEvaluateFullscreenMode() = false
 
-    override fun onCreateInputView(): View = KeyboardView(this).also { view = it }
+    override fun onCreateInputView(): View {
+        root?.drop()
+        val keys = KeyboardView(this).also { view = it }
+        return KeyboardRoot(this, keys).also { root = it }
+    }
+
+    override fun onWindowHidden() { super.onWindowHidden(); root?.drop() }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
@@ -399,6 +407,52 @@ class RetroIme : InputMethodService() {
     fun managePacks() {
         startActivity(Intent(this, StickerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         hide()
+    }
+
+    // ---- Google and Yahoo images ----------------------------------------------------------------
+
+    val webImages get() = page == Page.IMAGE && (skin.imgSource == "google" || skin.imgSource == "yahoo")
+
+    /** The page the web view should show, or null when it should be out of the way. */
+    fun webUrl(): String? {
+        val q = query(Page.IMAGE)
+        if (!webImages || search != null || skin.secure || q.isBlank()) return null
+        val e = Uri.encode(q)
+        return if (skin.imgSource == "google") "https://www.google.com/search?udm=2&q=$e" + (if (skin.safe) "&safe=active" else "")
+        else "https://images.search.yahoo.com/search/images?p=$e" + (if (skin.safe) "&vm=r" else "")
+    }
+
+    fun webBack() { root?.back() }
+
+    /** A picture held on the web page: sent if the app takes pictures, else its link is typed. */
+    fun sendWebImage(src: String) {
+        if (skin.secure) return
+        val link = src.takeIf { it.startsWith("https://") }
+        val info = currentInputEditorInfo ?: return
+        val accepted = EditorInfoCompat.getContentMimeTypes(info)
+        fun takes(m: String) = accepted.any { ClipDescription.compareMimeTypes(m, it) }
+        fun fallback() {
+            val ic = currentInputConnection
+            if (link != null && ic != null) ic.commitText("$link ", 1)
+            else Toast.makeText(this, "Could not send that picture here", Toast.LENGTH_SHORT).show()
+        }
+        if (accepted.isEmpty()) { fallback(); return }
+        val seq = fieldSeq
+        Media.grab(this, src) { file ->
+            val ic = currentInputConnection
+            if (seq != fieldSeq || ic == null) return@grab
+            val sent = file != null && runCatching {
+                val type = Stickers.mimeOf(file)
+                val mime = if (takes(type)) type else if (takes("image/png")) "image/png" else null
+                if (mime == null) false else {
+                    val out = if (mime != type) asPng(file) else file
+                    val uri = FileProvider.getUriForFile(this, "$packageName.media", out)
+                    val content = InputContentInfoCompat(uri, ClipDescription("picture", arrayOf(mime)), link?.let { Uri.parse(it) })
+                    InputConnectionCompat.commitContent(ic, info, content, InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null)
+                }
+            }.getOrDefault(false)
+            if (!sent) fallback()
+        }
     }
 
     /** Puts the picture into the app if it takes pictures, and its link if not. */

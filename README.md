@@ -174,3 +174,6 @@ To build from a terminal instead, run `gradle wrapper` once to create `gradlew`,
 - HyperBoard 1.7: Google and Yahoo image search through SerpApi (your own key).
 - Sticker packs on the phone: Signal links, Telegram links (your own bot token), and .wasticker, .zip or picture files. Manage them with + on the sticker page. Animated stickers are saved as stills.
 - Secure Mode now always keeps HyperBoard and other enabled keyboards turned on.
+
+## v3.9 notes
+- HyperBoard 1.8: Google and Yahoo images open in a small system WebView inside the keyboard. Tap to browse, hold a picture to send it. No SerpApi key.

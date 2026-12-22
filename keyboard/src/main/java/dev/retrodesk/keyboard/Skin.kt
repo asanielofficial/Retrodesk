@@ -58,7 +58,6 @@ class KbSkin(
     val klipyKey get() = opt("klipykey", "")
     val giphyKey get() = opt("giphykey", "")
     val safe get() = flag("safe", true)
-    val serpKey get() = opt("serpkey", "")
     /** The sticker page shows saved packs instead of an online search. */
     val stickerPacks get() = flag("packs", false)
 

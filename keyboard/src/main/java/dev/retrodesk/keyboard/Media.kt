@@ -19,8 +19,8 @@ class MediaItem(val thumb: String, val full: String, val mime: String)
 
 /**
  * GIF, sticker and image search. GIFs and stickers come from KLIPY or GIPHY (each needs a free key);
- * stickers can also be packs saved on the phone. Images come from Openverse or Wikimedia Commons (no key),
- * or Google and Yahoo through SerpApi (needs its key). Nothing here runs in Secure Mode.
+ * stickers can also be packs saved on the phone. Images come from Openverse or Wikimedia Commons; Google and
+ * Yahoo are shown as web pages instead (see [KeyboardRoot]). No images need a key. Nothing here runs in Secure Mode.
  */
 object Media {
     private val main = Handler(Looper.getMainLooper())
@@ -67,15 +67,19 @@ object Media {
         if (s.secure) { items = emptyList(); status = "Off in Secure Mode"; shown = ""; changed(); return }
         val src = sourceName(page, s)
         if (src == "Packs") { saved(ctx, q); return }
-        val serp = src == "Google" || src == "Yahoo"
-        val key = if (serp) s.serpKey else if (src == "GIPHY") s.giphyKey else s.klipyKey
+        if (src == "Google" || src == "Yahoo") {
+            gen++; shown = ""; items = emptyList()
+            status = if (q.isBlank()) "Tap the search bar" else ""
+            changed(); return
+        }
+        val key = if (src == "GIPHY") s.giphyKey else s.klipyKey
         val id = "$page|$src|$q|${key.hashCode()}|${s.safe}"
         if (id == shown) return
         shown = id
         val mine = ++gen
         items = emptyList()
-        if ((page != Page.IMAGE || serp) && key.isBlank()) {
-            status = "No ${if (serp) "SerpApi" else src} key. Add one in Control Panel or quick settings."
+        if (page != Page.IMAGE && key.isBlank()) {
+            status = "No $src key. Add one in Control Panel or quick settings."
             shown = ""; changed(); return
         }
         if (page == Page.IMAGE && q.isBlank()) { status = "Tap the search bar"; changed(); return }
@@ -128,10 +132,6 @@ object Media {
                 val rating = if (safe) "g" else "pg-13"
                 giphy(json("https://api.giphy.com/v1/$kind/${op}api_key=${enc(key)}&limit=30&rating=$rating"))
             }
-            "Google" -> serp(json(
-                "https://serpapi.com/search.json?engine=google_images&q=${enc(q)}&api_key=${enc(key)}" + if (safe) "&safe=active" else "",
-            ))
-            "Yahoo" -> serp(json("https://serpapi.com/search.json?engine=yahoo_images&p=${enc(q)}&api_key=${enc(key)}"))
             "Wikimedia" -> wikimedia(json(
                 "https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6" +
                     "&gsrlimit=30&gsrsearch=${enc("$q filetype:bitmap")}&prop=imageinfo&iiprop=url%7Cmime&iiurlwidth=320",
@@ -175,16 +175,6 @@ object Media {
         }
     }
 
-    private fun serp(root: JSONObject): List<MediaItem> {
-        val arr = root.optJSONArray("images_results") ?: return emptyList()
-        return (0 until arr.length()).mapNotNull { i ->
-            val o = arr.getJSONObject(i)
-            val thumb = o.optString("thumbnail")
-            val full = o.optString("original")
-            if (!thumb.startsWith("https://") || !full.startsWith("https://")) null else MediaItem(thumb, full, mimeOf(full))
-        }.take(40)
-    }
-
     private fun openverse(root: JSONObject): List<MediaItem> {
         val arr = root.getJSONArray("results")
         return (0 until arr.length()).mapNotNull { i ->
@@ -222,7 +212,7 @@ object Media {
         try {
             c.connectTimeout = 8000
             c.readTimeout = 10000
-            c.setRequestProperty("User-Agent", "HyperBoard/1.7 (personal Android keyboard)")
+            c.setRequestProperty("User-Agent", "HyperBoard/1.8 (personal Android keyboard)")
             check(c.responseCode in 200..299)
             c.inputStream.use { input ->
                 val out = ByteArrayOutputStream()
@@ -261,6 +251,26 @@ object Media {
             }
         }
         return null
+    }
+
+    /**
+     * A picture held on a web page: an https address, or the data itself written into the page. The type
+     * comes from the file's first bytes. Gives null on failure.
+     */
+    fun grab(ctx: Context, src: String, done: (File?) -> Unit) {
+        pool.execute {
+            val file = runCatching {
+                val data = if (src.startsWith("data:image/")) {
+                    check(src.length < 16_000_000 && src.substringBefore(',').endsWith(";base64"))
+                    android.util.Base64.decode(src.substringAfter(','), android.util.Base64.DEFAULT)
+                } else bytes(src, 12_000_000)
+                val ext = Stickers.extOf(data) ?: error("Not a picture")
+                val dir = File(ctx.cacheDir, "media").apply { mkdirs() }
+                dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(12)?.forEach { it.delete() }
+                File(dir, "web-${System.currentTimeMillis()}.$ext").apply { writeBytes(data) }
+            }.getOrNull()
+            main.post { done(file) }
+        }
     }
 
     /** Fetches the full file into the cache, for handing to the app being typed in. Null on failure. */

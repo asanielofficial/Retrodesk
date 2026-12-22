@@ -128,12 +128,11 @@ fun KeyboardSetup(s: LauncherState) {
         KbFlag(s, "Safe search", "safe")
         KbKeyField(s, "KLIPY API key", "klipykey")
         KbKeyField(s, "GIPHY API key", "giphykey")
-        KbKeyField(s, "SerpApi key (Google and Yahoo images)", "serpkey")
         KbFlag(s, "Show saved packs on the sticker page", "packs")
         if (installed) SkinButton(k, "Sticker packs…") {
             runCatching { ctx.startActivity(Intent().setClassName(KB_PKG, "$KB_PKG.StickerActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         }
-        T("Online GIFs and stickers need a KLIPY or GIPHY key. Google and Yahoo images need a SerpApi key; Openverse and Wikimedia need none. Online search is off in Secure Mode.", size = 12.sp, color = Pal.muted)
+        T("Online GIFs and stickers need a KLIPY or GIPHY key. Images need no key. Google and Yahoo open as a small web page: tap to look, hold a picture to send it. Online search is off in Secure Mode.", size = 12.sp, color = Pal.muted)
     }
     KbPick(s, "GIF and sticker source", "gifsrc", listOf("KLIPY" to "klipy", "GIPHY" to "giphy"))
     KbPick(s, "Image source", "imgsrc", listOf("Openverse" to "openverse", "Wikimedia Commons" to "wikimedia", "Google" to "google", "Yahoo" to "yahoo"))
