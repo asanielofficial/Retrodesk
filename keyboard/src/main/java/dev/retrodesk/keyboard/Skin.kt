@@ -52,7 +52,7 @@ class KbSkin(
     val emojiKey get() = flag("emojikey", true)
     val clipKey get() = flag("clipkey", true)
     val toolsOn get() = flag("tools", true)
-    val toolbar get() = opt("toolbar", "settings,gif,sticker,image,emoji,clip,edit").split(',').filter { it.isNotBlank() }
+    val toolbar get() = opt("toolbar", "settings,gif,sticker,image,emoji,clip,edit,kit").split(',').filter { it.isNotBlank() }
     val gifSource get() = opt("gifsrc", "klipy")
     val imgSource get() = opt("imgsrc", "openverse")
     val klipyKey get() = opt("klipykey", "")
@@ -66,6 +66,11 @@ class KbSkin(
     val numberHeight get() = num("numh", 100, 60, 100) / 100f
     val stripHeight get() = num("striph", 100, 80, 140) / 100f
     val borders get() = flag("borders", true)
+    /** Your own letter layout and the row above it, typed on the Customize screen. */
+    val customLayout get() = opt("layouttext", "").lines().map { it.trim() }.filter { it.isNotEmpty() }.take(6)
+    val extraRow get() = opt("extrarow", "").trim()
+    val keyAlpha get() = num("keyalpha", 100, 30, 100)
+    fun cOr(k: String, other: String): Int = col[k] ?: c(other)
     /** The sticker page shows saved packs instead of an online search. */
     val stickerPacks get() = flag("packs", false)
 
@@ -165,7 +170,7 @@ class KbSkin(
 
         fun clearLocal(ctx: Context) = ctx.getSharedPreferences("local", Context.MODE_PRIVATE).edit().clear().apply()
 
-        fun cached(ctx: Context): KbSkin = parse(merged(ctx, launcherRows(ctx)))
+        fun cached(ctx: Context): KbSkin = parse(Custom.overlay(ctx, merged(ctx, launcherRows(ctx))))
 
         /** Asks RetroDesk for its current look. Null when RetroDesk is missing or refuses. Call off the main thread. */
         fun fetch(ctx: Context): KbSkin? = try {
@@ -177,7 +182,7 @@ class KbSkin(
                 val o = org.json.JSONObject()
                 m.forEach { (k, v) -> o.put(k, v) }
                 ctx.getSharedPreferences("skin", Context.MODE_PRIVATE).edit().putString("json", o.toString()).apply()
-                parse(merged(ctx, m))
+                parse(Custom.overlay(ctx, merged(ctx, m)))
             }
         } catch (e: Exception) { null }
     }

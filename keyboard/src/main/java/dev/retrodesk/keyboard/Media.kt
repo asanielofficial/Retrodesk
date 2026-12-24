@@ -213,7 +213,7 @@ object Media {
         try {
             c.connectTimeout = 8000
             c.readTimeout = 10000
-            c.setRequestProperty("User-Agent", "HyperBoard/1.9 (personal Android keyboard)")
+            c.setRequestProperty("User-Agent", "HyperBoard/2.0 (personal Android keyboard)")
             check(c.responseCode in 200..299)
             c.inputStream.use { input ->
                 val out = ByteArrayOutputStream()

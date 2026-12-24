@@ -16,6 +16,11 @@
         android:networkSecurityConfig="@xml/net">
         <!-- No launcher icon on purpose: Secure Mode turns off apps that have one. -->
         <activity
+            android:name=".CustomizeActivity"
+            android:label="HyperBoard"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault.DayNight" />
+        <activity
             android:name=".StickerActivity"
             android:label="Sticker packs"
             android:exported="true"

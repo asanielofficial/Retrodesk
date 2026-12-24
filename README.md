@@ -181,3 +181,10 @@ To build from a terminal instead, run `gradle wrapper` once to create `gradlew`,
 ## v4.0 notes
 - HyperBoard 1.9: text editing page, incognito, recently sent saved stickers, sums answered in the strip, swipe left from delete to remove words.
 - New options: key borders, number row height, top strip height, space bar width, the key left of the space bar.
+
+## v4.1 notes (HyperBoard 2.0)
+
+- **Themes and layouts** screen (quick settings, Tools, or Control Panel): own theme with 7 presets, 4 key styles, 5 colours, a picture behind the keys with key opacity.
+- **Custom layout** (up to 6 rows) and an **extra row** above the letters. Keys: `a|àá` long-press, `label=text` snippet, `*2` width, `{actions}`.
+- **Tools** page: case, wrap, reverse, sort, de-duplicate, trim, date/time, password, UUID, random number, word count.
+- Copy your theme and layouts as text, paste them on another phone (the picture is not included).

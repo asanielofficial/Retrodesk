@@ -23,10 +23,10 @@ import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
 import java.io.File
 
-enum class Page { LETTERS, SYM1, SYM2, USER, NUM, EMOJI, CLIP, GIF, STICKER, IMAGE, SETTINGS, EDIT }
+enum class Page { LETTERS, SYM1, SYM2, USER, NUM, EMOJI, CLIP, GIF, STICKER, IMAGE, SETTINGS, EDIT, TOOLS }
 
 /** Pages with a scrolling area above a single control row. */
-val Page.isBody get() = this == Page.EMOJI || this == Page.CLIP || isMedia || this == Page.SETTINGS
+val Page.isBody get() = this == Page.EMOJI || this == Page.CLIP || isMedia || this == Page.SETTINGS || this == Page.TOOLS
 val Page.isMedia get() = this == Page.GIF || this == Page.STICKER || this == Page.IMAGE
 enum class Kind { TEXT, EMAIL, URI, NUMBER, PHONE }
 
@@ -359,7 +359,7 @@ class RetroIme : InputMethodService() {
 
     fun goPage(p: Page) {
         if (p.isMedia && skin.secure) return
-        if (p.isMedia || p == Page.SETTINGS) search = null
+        if (p.isMedia || p == Page.SETTINGS || p == Page.TOOLS) search = null
         showTools = false
         page = p
         view?.relayout()
@@ -457,6 +457,40 @@ class RetroIme : InputMethodService() {
         if (i < before.length) ic.deleteSurroundingText(before.length - i, 0)
         lastFix = null; gestureAlts = emptyList(); gestureLen = 0
         refresh()
+    }
+
+    // ---- Tools ----------------------------------------------------------------------------------
+
+    /** Changes the selected text, or the word before the cursor when nothing is selected. */
+    fun transform(change: (String) -> String) {
+        val ic = currentInputConnection ?: return
+        val selected = ic.getSelectedText(0)?.toString().orEmpty()
+        if (selected.isNotEmpty()) ic.commitText(change(selected), 1)
+        else {
+            val before = ic.getTextBeforeCursor(64, 0)?.toString().orEmpty()
+            val w = before.takeLastWhile { !it.isWhitespace() }
+            if (w.isEmpty()) return
+            ic.beginBatchEdit()
+            ic.deleteSurroundingText(w.length, 0)
+            ic.commitText(change(w), 1)
+            ic.endBatchEdit()
+        }
+        lastFix = null; gestureAlts = emptyList(); gestureLen = 0
+    }
+
+    fun insert(text: String) { currentInputConnection?.commitText(text, 1); lastFix = null; gestureAlts = emptyList(); gestureLen = 0 }
+
+    fun countWords() {
+        val ic = currentInputConnection ?: return
+        val t = ic.getSelectedText(0)?.toString()?.takeIf { it.isNotEmpty() }
+            ?: ((ic.getTextBeforeCursor(20_000, 0)?.toString().orEmpty()) + (ic.getTextAfterCursor(20_000, 0)?.toString().orEmpty()))
+        val words = t.split(Regex("\\s+")).count { it.isNotEmpty() }
+        Toast.makeText(this, "$words words, ${t.length} characters", Toast.LENGTH_SHORT).show()
+    }
+
+    fun customize() {
+        startActivity(Intent(this, CustomizeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        hide()
     }
 
     fun toggleIncognito() {

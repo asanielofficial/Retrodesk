@@ -109,7 +109,10 @@ fun KeyboardSetup(s: LauncherState) {
             Choice(k, n, textSize == v, radio = true) { textSize = v; pr.kbText = v }
         }
     }
-    KbPick(s, "Layout", "layout", listOf("QWERTY" to "qwerty", "QWERTZ" to "qwertz", "AZERTY" to "azerty", "Dvorak" to "dvorak", "Colemak" to "colemak"))
+    KbPick(s, "Layout", "layout", listOf("QWERTY" to "qwerty", "QWERTZ" to "qwertz", "AZERTY" to "azerty", "Dvorak" to "dvorak", "Colemak" to "colemak", "Custom" to "custom"))
+    if (installed) SkinButton(k, "Themes and layouts…") {
+        runCatching { ctx.startActivity(Intent().setClassName(KB_PKG, "$KB_PKG.CustomizeActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
     KbPick(s, "Corners (Gel and Glass)", "corner", listOf("Theme" to "-1", "Square" to "0", "Soft" to "6", "Round" to "12", "Pill" to "22"))
     KbPick(s, "Key font", "font", listOf("Sans" to "sans", "Serif" to "serif", "Mono" to "mono"))
     Group(k, "Key feel") {
@@ -229,7 +232,7 @@ private fun KbToolbar(s: LauncherState) {
         listOf(
             "Quick settings" to "settings", "GIFs" to "gif", "Stickers" to "sticker",
             "Image search" to "image", "Emoji" to "emoji", "Clipboard" to "clip",
-            "Text editing" to "edit", "Incognito" to "incognito",
+            "Text editing" to "edit", "Incognito" to "incognito", "Tools" to "kit",
         ).forEach { (name, id) ->
             Choice(s.skin, name, id in on, radio = false) {
                 on = if (id in on) on - id else on + id
