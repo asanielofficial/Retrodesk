@@ -177,3 +177,7 @@ To build from a terminal instead, run `gradle wrapper` once to create `gradlew`,
 
 ## v3.9 notes
 - HyperBoard 1.8: Google and Yahoo images open in a small system WebView inside the keyboard. Tap to browse, hold a picture to send it. No SerpApi key.
+
+## v4.0 notes
+- HyperBoard 1.9: text editing page, incognito, recently sent saved stickers, sums answered in the strip, swipe left from delete to remove words.
+- New options: key borders, number row height, top strip height, space bar width, the key left of the space bar.

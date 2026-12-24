@@ -105,7 +105,8 @@ object Media {
     private fun saved(ctx: Context, q: String) {
         gen++; shown = ""
         val packs = Stickers.packs(ctx)
-        val files = if (q.isBlank()) packs.getOrNull(if (packs.isEmpty()) 0 else pack % packs.size)?.files.orEmpty()
+        val shelf = listOfNotNull(Stickers.recent(ctx)) + packs
+        val files = if (q.isBlank()) shelf.getOrNull(if (shelf.isEmpty()) 0 else pack % shelf.size)?.files.orEmpty()
         else packs.flatMap { p -> p.files.filter { p.title.contains(q, true) || p.tag(it).contains(q) } }
         items = files.map { MediaItem(it.path, it.path, Stickers.mimeOf(it)) }
         status = when {
@@ -212,7 +213,7 @@ object Media {
         try {
             c.connectTimeout = 8000
             c.readTimeout = 10000
-            c.setRequestProperty("User-Agent", "HyperBoard/1.8 (personal Android keyboard)")
+            c.setRequestProperty("User-Agent", "HyperBoard/1.9 (personal Android keyboard)")
             check(c.responseCode in 200..299)
             c.inputStream.use { input ->
                 val out = ByteArrayOutputStream()

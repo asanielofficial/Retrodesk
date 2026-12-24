@@ -18,7 +18,8 @@ data class WidgetItem(val id: Int, val x: Float, val y: Float, val w: Float, val
 val KB_EXTRA = mapOf(
     "layout" to "qwerty", "corner" to "-1", "font" to "sans", "bold" to "0", "popup" to "1", "hints" to "0",
     "longms" to "380", "vibe" to "0", "cursor" to "14", "repeat" to "45", "emojikey" to "1", "clipkey" to "1",
-    "tools" to "1", "toolbar" to "settings,gif,sticker,image,emoji,clip",
+    "tools" to "1", "toolbar" to "settings,gif,sticker,image,emoji,clip,edit",
+    "calc" to "1", "swipedel" to "1", "leftkey" to "auto", "spacew" to "4", "numh" to "100", "striph" to "100", "borders" to "1",
     "gifsrc" to "klipy", "imgsrc" to "openverse", "klipykey" to "", "giphykey" to "", "safe" to "1", "packs" to "0",
 )
 

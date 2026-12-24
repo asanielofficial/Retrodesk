@@ -11,8 +11,8 @@ android {
         applicationId = "dev.retrodesk.keyboard"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.8"
+        versionCode = 11
+        versionName = "1.9"
     }
     // Same fixed key as the launcher: updates install over each other, and the keyboard can
     // prove to RetroDesk (and the other way round) that it is signed by the same hand.

@@ -23,7 +23,7 @@ import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
 import java.io.File
 
-enum class Page { LETTERS, SYM1, SYM2, USER, NUM, EMOJI, CLIP, GIF, STICKER, IMAGE, SETTINGS }
+enum class Page { LETTERS, SYM1, SYM2, USER, NUM, EMOJI, CLIP, GIF, STICKER, IMAGE, SETTINGS, EDIT }
 
 /** Pages with a scrolling area above a single control row. */
 val Page.isBody get() = this == Page.EMOJI || this == Page.CLIP || isMedia || this == Page.SETTINGS
@@ -54,6 +54,13 @@ class RetroIme : InputMethodService() {
     fun query(p: Page) = queries[p] ?: ""
     /** The toolbar was asked for while the strip had something else to show. */
     var showTools = false
+    /** Nothing typed is learned, copied into history or remembered until this is turned off. */
+    var incognito = false
+        private set
+    /** Arrows on the editing page extend the selection. */
+    var selecting = false
+        private set
+    private var calcResult: String? = null
     var password = false
         private set
     private var fieldSeq = 0
@@ -118,8 +125,8 @@ class RetroIme : InputMethodService() {
         password = (cls == InputType.TYPE_CLASS_TEXT && (v == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
             v == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD || v == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)) ||
             (cls == InputType.TYPE_CLASS_NUMBER && v == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
-        Clips.blocked = password
-        search = null; showTools = false; fieldSeq++
+        Clips.blocked = password || incognito
+        search = null; showTools = false; selecting = false; fieldSeq++
         noSuggest = password || kind == Kind.EMAIL || kind == Kind.URI || (t and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0
         val a = info.imeOptions and EditorInfo.IME_MASK_ACTION
         val multi = (t and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
@@ -152,7 +159,7 @@ class RetroIme : InputMethodService() {
     /** Suggestions, corrections and shortcuts are on for this field. */
     private val suggestOk get() = skin.suggest && !noSuggest && kind == Kind.TEXT
     /** Words and word pairs may be remembered: never in Secure Mode, never in password fields. */
-    private val learnOk get() = suggestOk && !skin.secure
+    private val learnOk get() = suggestOk && !skin.secure && !incognito
 
     /** Re-reads the word at the cursor, the suggestions and the automatic capital. */
     fun refresh() {
@@ -169,7 +176,9 @@ class RetroIme : InputMethodService() {
         prevWord = if (head.length > trimmed.length && j < trimmed.length) trimmed.substring(j) else ""
         nextMode = false
         suggestions = emptyList()
-        if (suggestOk) {
+        calcResult = if (skin.calc && !password) Calc.answer(before) else null
+        calcResult?.let { suggestions = listOf(it) }
+        if (suggestOk && calcResult == null) {
             if (word.isNotEmpty()) suggestions = dict.suggest(word, prevWord)
             else if (prevWord.isNotEmpty() && before.endsWith(" ")) {
                 val n = dict.next(prevWord)
@@ -321,6 +330,7 @@ class RetroIme : InputMethodService() {
     fun pick(i: Int) {
         val ic = currentInputConnection ?: return
         val s = suggestions.getOrNull(i) ?: return
+        if (calcResult != null) { ic.commitText(s, 1); refresh(); return }
         gestureAlts = emptyList(); gestureLen = 0
         ic.deleteSurroundingText(word.length, 0)
         ic.commitText("$s ", 1)
@@ -334,7 +344,7 @@ class RetroIme : InputMethodService() {
 
     fun paste(text: String) { search?.let { it.append(text.take(80)); view?.invalidate(); return }; currentInputConnection?.commitText(text, 1); lastFix = null; gestureAlts = emptyList(); gestureLen = 0; refresh() }
 
-    fun emoji(e: String) { search?.let { it.append(e); view?.invalidate(); return }; currentInputConnection?.commitText(e, 1); Emoji.used(e); lastFix = null; gestureAlts = emptyList(); gestureLen = 0; refresh() }
+    fun emoji(e: String) { search?.let { it.append(e); view?.invalidate(); return }; currentInputConnection?.commitText(e, 1); if (!incognito) Emoji.used(e); lastFix = null; gestureAlts = emptyList(); gestureLen = 0; refresh() }
 
     fun toggleShift(double: Boolean) {
         shift = if (double) 2 else if (shift == 0) 1 else 0
@@ -409,6 +419,53 @@ class RetroIme : InputMethodService() {
         hide()
     }
 
+    // ---- Editing --------------------------------------------------------------------------------
+
+    fun edit(id: String) {
+        val ic = currentInputConnection ?: return
+        lastFix = null; gestureAlts = emptyList(); gestureLen = 0
+        fun menu(action: Int) { ic.performContextMenuAction(action) }
+        when (id) {
+            "up" -> sendKey(KeyEvent.KEYCODE_DPAD_UP, selecting)
+            "down" -> sendKey(KeyEvent.KEYCODE_DPAD_DOWN, selecting)
+            "left" -> sendKey(KeyEvent.KEYCODE_DPAD_LEFT, selecting)
+            "right" -> sendKey(KeyEvent.KEYCODE_DPAD_RIGHT, selecting)
+            "home" -> sendKey(KeyEvent.KEYCODE_MOVE_HOME, selecting)
+            "end" -> sendKey(KeyEvent.KEYCODE_MOVE_END, selecting)
+            "select" -> selecting = !selecting
+            "all" -> menu(android.R.id.selectAll)
+            "cut" -> { menu(android.R.id.cut); selecting = false }
+            "copy" -> { menu(android.R.id.copy); selecting = false }
+            "paste" -> { menu(android.R.id.paste); selecting = false }
+            "undo" -> menu(android.R.id.undo)
+            "redo" -> menu(android.R.id.redo)
+        }
+        view?.invalidate()
+    }
+
+    /** Deletes back to the start of the previous word, for swiping left from the delete key. */
+    fun deleteWord() {
+        search?.let { q ->
+            val cut = q.toString().trimEnd().lastIndexOf(' ')
+            q.setLength(cut + 1); view?.invalidate(); return
+        }
+        val ic = currentInputConnection ?: return
+        val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: return
+        var i = before.length
+        while (i > 0 && before[i - 1].isWhitespace()) i--
+        while (i > 0 && !before[i - 1].isWhitespace()) i--
+        if (i < before.length) ic.deleteSurroundingText(before.length - i, 0)
+        lastFix = null; gestureAlts = emptyList(); gestureLen = 0
+        refresh()
+    }
+
+    fun toggleIncognito() {
+        incognito = !incognito
+        Clips.blocked = password || incognito
+        showTools = false
+        view?.invalidate()
+    }
+
     // ---- Google and Yahoo images ----------------------------------------------------------------
 
     val webImages get() = page == Page.IMAGE && (skin.imgSource == "google" || skin.imgSource == "yahoo")
@@ -459,6 +516,7 @@ class RetroIme : InputMethodService() {
     fun sendMedia(item: MediaItem) {
         if (skin.secure) return
         val info = currentInputEditorInfo ?: return
+        if (page == Page.STICKER && item.full.startsWith("/") && !incognito) Stickers.used(this, item.full)
         val accepted = EditorInfoCompat.getContentMimeTypes(info)
         fun takes(m: String) = accepted.any { ClipDescription.compareMimeTypes(m, it) }
         val local = item.full.startsWith("/")

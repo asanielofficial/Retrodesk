@@ -52,12 +52,20 @@ class KbSkin(
     val emojiKey get() = flag("emojikey", true)
     val clipKey get() = flag("clipkey", true)
     val toolsOn get() = flag("tools", true)
-    val toolbar get() = opt("toolbar", "settings,gif,sticker,image,emoji,clip").split(',').filter { it.isNotBlank() }
+    val toolbar get() = opt("toolbar", "settings,gif,sticker,image,emoji,clip,edit").split(',').filter { it.isNotBlank() }
     val gifSource get() = opt("gifsrc", "klipy")
     val imgSource get() = opt("imgsrc", "openverse")
     val klipyKey get() = opt("klipykey", "")
     val giphyKey get() = opt("giphykey", "")
     val safe get() = flag("safe", true)
+    val calc get() = flag("calc", true)
+    val swipeDelete get() = flag("swipedel", true)
+    /** The key left of the space bar; "auto" follows the field (comma, @ or /). */
+    val leftKey get() = opt("leftkey", "auto")
+    val spaceWidth get() = num("spacew", 4, 3, 6)
+    val numberHeight get() = num("numh", 100, 60, 100) / 100f
+    val stripHeight get() = num("striph", 100, 80, 140) / 100f
+    val borders get() = flag("borders", true)
     /** The sticker page shows saved packs instead of an online search. */
     val stickerPacks get() = flag("packs", false)
 

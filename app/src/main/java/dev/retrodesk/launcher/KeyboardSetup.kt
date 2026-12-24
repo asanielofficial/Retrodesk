@@ -118,11 +118,18 @@ fun KeyboardSetup(s: LauncherState) {
         KbFlag(s, "Long-press hints on keys", "hints")
         KbFlag(s, "Emoji key on bottom row", "emojikey")
         KbFlag(s, "Clipboard key on bottom row", "clipkey")
+        KbFlag(s, "Key borders", "borders")
+        KbFlag(s, "Swipe left from delete to remove words", "swipedel")
+        KbFlag(s, "Answer sums typed with =", "calc")
     }
     KbPick(s, "Long-press delay", "longms", listOf("Short" to "250", "Normal" to "380", "Long" to "550"))
     KbPick(s, "Vibration", "vibe", listOf("System" to "0", "Light" to "10", "Medium" to "25", "Strong" to "45"))
     KbPick(s, "Space bar cursor speed", "cursor", listOf("Slow" to "22", "Normal" to "14", "Fast" to "8"))
     KbPick(s, "Delete repeat speed", "repeat", listOf("Slow" to "80", "Normal" to "45", "Fast" to "28"))
+    KbPick(s, "Number row height", "numh", listOf("Full" to "100", "Short" to "80", "Shortest" to "65"))
+    KbPick(s, "Top strip height", "striph", listOf("Small" to "85", "Normal" to "100", "Large" to "125"))
+    KbPick(s, "Space bar width", "spacew", listOf("Narrow" to "3", "Normal" to "4", "Wide" to "6"))
+    KbPick(s, "Key left of the space bar", "leftkey", listOf("Automatic" to "auto", "Apostrophe" to "'", "Hyphen" to "-", "Exclamation" to "!", "Question" to "?"))
     KbToolbar(s)
     Group(k, "GIFs, stickers and images") {
         KbFlag(s, "Safe search", "safe")
@@ -222,6 +229,7 @@ private fun KbToolbar(s: LauncherState) {
         listOf(
             "Quick settings" to "settings", "GIFs" to "gif", "Stickers" to "sticker",
             "Image search" to "image", "Emoji" to "emoji", "Clipboard" to "clip",
+            "Text editing" to "edit", "Incognito" to "incognito",
         ).forEach { (name, id) ->
             Choice(s.skin, name, id in on, radio = false) {
                 on = if (id in on) on - id else on + id

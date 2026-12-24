@@ -38,6 +38,20 @@ object Stickers {
         }
         .sortedBy { it.title.lowercase() }
 
+    private fun recentPaths(ctx: Context) =
+        ctx.getSharedPreferences("stickers", Context.MODE_PRIVATE).getString("recent", "").orEmpty().lines().filter { it.isNotEmpty() }
+
+    fun used(ctx: Context, path: String) {
+        val all = (listOf(path) + recentPaths(ctx)).distinct().take(32)
+        ctx.getSharedPreferences("stickers", Context.MODE_PRIVATE).edit().putString("recent", all.joinToString("\n")).apply()
+    }
+
+    /** The saved stickers sent lately, as a pack of their own. Null when there are none. */
+    fun recent(ctx: Context): StickerPack? {
+        val files = recentPaths(ctx).map { File(it) }.filter { it.isFile }
+        return if (files.isEmpty()) null else StickerPack("recent", "Recent", "", files, JSONObject())
+    }
+
     fun delete(ctx: Context, id: String) { File(root(ctx), id).deleteRecursively() }
 
     fun mimeOf(f: File) = when (f.extension) { "png" -> "image/png"; "gif" -> "image/gif"; "jpg" -> "image/jpeg"; else -> "image/webp" }
