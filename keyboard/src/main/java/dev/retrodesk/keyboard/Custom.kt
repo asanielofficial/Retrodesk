@@ -48,6 +48,8 @@ object Custom {
         m["layouttext"] = p.getString("layout", "").orEmpty()
         m["extrarow"] = p.getString("extrarow", "").orEmpty()
         m["keyalpha"] = p.getInt("keyalpha", 100).toString()
+        // Once arranged on the keyboard itself, the toolbar is the keyboard's own.
+        p.getString("toolbar", null)?.let { m["toolbar"] = it }
         if (!p.getBoolean("owntheme", false)) return m
         val colours = PARTS.indices.map { i ->
             runCatching { Color.parseColor(p.getString("c_${PARTS[i].first}", PRESETS[0].colours[i])) }.getOrDefault(Color.GRAY)
@@ -76,7 +78,7 @@ object Custom {
         e.apply()
     }
 
-    private val TEXT_KEYS = listOf("layout", "extrarow", "style") + PARTS.map { "c_${it.first}" }
+    private val TEXT_KEYS = listOf("layout", "extrarow", "style", "toolbar") + PARTS.map { "c_${it.first}" }
 
     /** Theme and layouts as one line of text, for keeping or moving to another phone. */
     fun export(ctx: Context): String {

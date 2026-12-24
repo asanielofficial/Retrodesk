@@ -44,6 +44,8 @@ private const val WEB_BACK = 18
 private const val EDIT = 19
 private const val SNIP = 20
 private const val GOTO = 21
+private const val KAO_ADD = 22
+private const val KAO = 23
 private val WIDTH = Regex("^(.+)\\*(\\d+(?:\\.\\d+)?)$")
 
 /** Letter rows for each layout. */
@@ -55,12 +57,19 @@ private val LAYOUTS = mapOf(
     "colemak" to listOf("qwfpgjluy", "arstdhneio", "zxcvbkm"),
 )
 
+/** Something that can sit on the toolbar or in the Tools page, drawn with an [icon] or a few characters. */
+private class Tool(val id: String, val name: String, val hint: String, val icon: String?, val glyph: String, val run: () -> Unit)
+
 /** One tile of the quick settings page. */
 private class Opt(val name: String, val value: String, val on: () -> Unit)
 
 private class Key(val id: String, val label: String, val w: Float = 1f, val kind: Int = CHAR, val alts: String = "")
 private class Placed(val key: Key, val vis: RectF, val hit: RectF)
-private class Cell(val r: RectF, val text: String, val act: (() -> Unit)?, val icon: String? = null)
+private class Cell(
+    val r: RectF, val text: String, val act: (() -> Unit)?, val icon: String? = null,
+    /** The toolbar entry this is, if any; [full] is its unclipped place while the strip is scrolled. */
+    val tool: String? = null, val full: RectF = r, val scrolls: Boolean = false, val selected: Boolean = false,
+)
 
 private val KEYCODES = mapOf(
     "esc" to KeyEvent.KEYCODE_ESCAPE, "tab" to KeyEvent.KEYCODE_TAB, "del" to KeyEvent.KEYCODE_FORWARD_DEL,
@@ -103,6 +112,9 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
         var lx = x
         var swipeKey = false
         var gesture = false
+        var tool: String? = null
+        var scrolls = false
+        var dragging = false
         var plen = 0f
         val pts = ArrayList<Float>()
         var run: Runnable? = null
@@ -112,6 +124,16 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
     private val lastModTap = LongArray(3)
 
     private val skin get() = ime.skin
+
+    /** How far the toolbar or the kaomoji tabs are scrolled, and where they sit. */
+    private var stripScroll = 0f
+    private var stripMax = 0f
+    private var toolLeft = 0f
+    private var toolWidth = 0f
+    private var dragId: String? = null
+    private var dragX = 0f
+    private var dragY = 0f
+    private var kaoTab = ""
     private val unit get() = 46f * d * skin.scale
     private val usingCustom get() = skin.layout == "custom" && skin.customLayout.isNotEmpty()
     /** Rows on the letters page; other pages share its height. */
@@ -131,7 +153,8 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
 
     fun relayout(keepScroll: Boolean = false) {
         loadBackground()
-        if (!keepScroll) { scrollY = 0f; cat = 0 }
+        if (!keepScroll) { scrollY = 0f; cat = 0; stripScroll = 0f; dragId = null }
+        if (kaoTab.isEmpty()) kaoTab = if (Kaomoji.recents(context).isEmpty()) "happy" else "recent"
         alts = emptyList()
         text.typeface = Typeface.create(
             when (skin.font) { "serif" -> Typeface.SERIF; "mono" -> Typeface.MONOSPACE; else -> Typeface.SANS_SERIF },
@@ -158,7 +181,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
 
     override fun onMeasure(w: Int, h: Int) {
         val cap = (screenHeight() * (if (resources.displayMetrics.widthPixels > screenHeight()) 0.62f else 0.5f)).toInt()
-        val rows = baseRows + if (ime.webImages) 3f else if (ime.page.isMedia || ime.page == Page.SETTINGS || ime.page == Page.TOOLS) 1.5f else 0f
+        val rows = baseRows + if (ime.webImages) 3f else if (ime.page.isMedia || ime.page == Page.SETTINGS || ime.page == Page.TOOLS || ime.page == Page.KAOMOJI) 1.5f else 0f
         val want = minOf((stripH0() + unit * rows).toInt() + nav, cap)
         setMeasuredDimension(MeasureSpec.getSize(w), resolveSize(want, h))
     }
@@ -244,7 +267,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
                 "ctrl" -> Key("m0", "Ctrl", w, MOD)
                 "alt" -> Key("m1", "Alt", w, MOD)
                 "win" -> Key("m2", "Win", w, MOD)
-                "tools", "settings", "edit", "gif", "sticker", "image" -> Key("go:$n", n.replaceFirstChar { it.uppercase() }, w, GOTO)
+                "tools", "settings", "edit", "gif", "sticker", "image", "kaomoji" -> Key("go:$n", n.replaceFirstChar { it.uppercase() }, w, GOTO)
                 else -> Key("", "", w, SPACER)
             }
         }
@@ -319,7 +342,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
             }
             Page.EMOJI -> {
                 val cats = Emoji.cats()
-                out.add(listOf(Key("abc", "ABC", 1.5f, PAGE), Key("cat:0", "🕒", 1f, CAT)) +
+                out.add(listOf(Key("abc", "ABC", 1.5f, PAGE), Key("kao", "^_^", 1.3f, KAO), Key("cat:0", "🕒", 1f, CAT)) +
                     cats.indices.map { Key("cat:${it + 1}", cats[it].icon, 1f, CAT) } + Key("back", "", 1.5f, BACK))
             }
             Page.CLIP -> out.add(listOf(Key("abc", "ABC", 1.5f, PAGE), Key("clear", "", 1f, CLEAR), Key("", "", 3f, SPACER), Key("back", "", 1.5f, BACK)))
@@ -341,6 +364,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
                 out.add(listOf(e("left"), e("select", "Select"), e("right"), e("paste", "Paste")))
                 out.add(listOf(Key("abc", "ABC", 1f, PAGE), e("down"), Key("space", "", 1f, SPACE), Key("back", "", 1f, BACK)))
             }
+            Page.KAOMOJI -> out.add(listOf(Key("abc", "ABC", 1.5f, PAGE), Key("", "", 2f, SPACER), Key("kadd", "+", 1.5f, KAO_ADD), Key("", "", 2f, SPACER), Key("back", "", 1.5f, BACK)))
             Page.TOOLS -> out.add(listOf(Key("abc", "ABC", 1.5f, PAGE), Key("", "", 5f, SPACER), Key("back", "", 1.5f, BACK)))
             Page.SETTINGS -> out.add(listOf(Key("abc", "ABC", 1.5f, PAGE), Key("", "", 5f, SPACER), Key("back", "", 1.5f, BACK)))
         }
@@ -406,6 +430,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
             ime.page == Page.CLIP -> drawClips(c)
             ime.page.isMedia -> drawMedia(c)
             ime.page == Page.SETTINGS || ime.page == Page.TOOLS -> drawOptions(c)
+            ime.page == Page.KAOMOJI -> drawKaomoji(c)
         }
         val pressedKeys = touches.values.mapNotNull { if (!it.long || alts.isEmpty()) it.key else null }
         for (row in placed) for (p in row) {
@@ -446,6 +471,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
             val ch = if (ime.shift > 0 && p.key.label[0].isLetter()) p.key.label.uppercase() else p.key.label
             label(c, ch, up.centerX(), up.centerY(), up, s.c("text"), 0.55f)
         }
+        drawDrag(c)
         c.restore()
     }
 
@@ -538,6 +564,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
             NEXT_PACK -> icon(c, "right", cx, cy, ic * 0.7f, col, true, false)
             ADD_PACK -> label(c, key.label, cx, cy, r, col, 0.5f)
             WEB_BACK -> icon(c, "left", cx, cy, ic * 0.7f, col, true, false)
+            KAO_ADD, KAO -> label(c, key.label, cx, cy, r, col, 0.36f)
             SNIP, GOTO -> label(c, key.label.take(8), cx, cy, r, col, if (key.label.length > 4) 0.24f else 0.3f)
             EDIT -> when (key.id) {
                 "left", "right", "up", "down" -> icon(c, key.id, cx, cy, ic * 0.6f, col, true, false)
@@ -745,20 +772,99 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
             paint.style = Paint.Style.STROKE; paint.strokeWidth = maxOf(1f, d); paint.color = s.c("border")
             c.drawRect(rf, paint); paint.style = Paint.Style.FILL
         }
-        val pressedCell = touches.values.firstOrNull { it.cell >= 0 && !it.inBody }?.cell ?: -1
+        val pressedCell = touches.values.firstOrNull { it.cell >= 0 && !it.inBody && !it.moved }?.cell ?: -1
         var altIdx = 0
         stripCells().forEachIndexed { i, cell ->
-            val hot = (i == pressedCell && cell.act != null) || (alts.isNotEmpty() && cell.icon == null && altIdx++ == altSel)
-            if (hot) { paint.color = s.c("selection"); c.drawRect(cell.r, paint) }
+            val hot = cell.selected || (i == pressedCell && cell.act != null) || (alts.isNotEmpty() && cell.icon == null && altIdx++ == altSel)
+            c.save()
+            if (cell.scrolls) c.clipRect(cell.r)
+            val box = cell.full
+            if (hot) { paint.style = Paint.Style.FILL; paint.color = s.c("selection"); c.drawRect(box, paint) }
             val fg = if (hot) s.c("selectionText") else s.c("text")
-            if (cell.icon != null) icon(c, cell.icon, cell.r.centerX(), cell.r.centerY(), stripH * 0.17f, if (cell.icon == "lock") s.c("muted") else fg, false, false)
+            val tool = cell.tool?.let { tool(it) }
+            if (tool != null) {
+                if (tool.id != dragId) toolFace(c, tool, box.centerX(), box.centerY(), stripH * 0.17f, fg)
+            } else if (cell.icon != null) icon(c, cell.icon, box.centerX(), box.centerY(), stripH * 0.17f, if (cell.icon == "lock") s.c("muted") else fg, false, false)
             else {
-                text.textSize = stripH * 0.42f
+                text.textSize = stripH * (if (cell.scrolls) 0.34f else 0.42f)
                 text.color = fg
-                val avail = cell.r.width() - 8 * d
-                val t = TextUtils.ellipsize(cell.text, android.text.TextPaint(text), avail, TextUtils.TruncateAt.END).toString()
-                c.drawText(t, cell.r.centerX(), cell.r.centerY() - (text.ascent() + text.descent()) / 2f, text)
+                val avail = box.width() - 8 * d
+                val label = TextUtils.ellipsize(cell.text, android.text.TextPaint(text), avail, TextUtils.TruncateAt.END).toString()
+                c.drawText(label, box.centerX(), box.centerY() - (text.ascent() + text.descent()) / 2f, text)
             }
+            c.restore()
+        }
+    }
+
+    private fun toolFace(c: Canvas, tool: Tool, cx: Float, cy: Float, size: Float, col: Int) {
+        if (tool.icon != null) { icon(c, tool.icon, cx, cy, size, col, false, false); return }
+        paint.style = Paint.Style.FILL
+        text.textSize = size * (if (tool.glyph.length > 3) 1.6f else 2.1f)
+        text.color = col
+        c.drawText(tool.glyph, cx, cy - (text.ascent() + text.descent()) / 2f, text)
+    }
+
+    /** The picked-up tool under the finger, and where it would land. */
+    private fun drawDrag(c: Canvas) {
+        val tool = dragId?.let { tool(it) } ?: return
+        val over = dragY < stripH * 1.5f
+        if (over) {
+            val at = toolLeft + dropIndex() * toolWidth - stripScroll
+            paint.style = Paint.Style.FILL; paint.shader = null; paint.color = skin.c("selection")
+            c.drawRect(at - 2 * d, 2 * d, at + 2 * d, stripH - 2 * d, paint)
+        }
+        val half = stripH * 0.65f
+        val cy = maxOf(half, dragY - half * 1.4f)
+        rf.set(dragX - half, cy - half, dragX + half, cy + half)
+        drawKey(c, rf, pressed = false, on = false)
+        toolFace(c, tool, dragX, cy, stripH * 0.2f, skin.c("text"))
+        text.textSize = stripH * 0.3f; text.color = skin.c("text")
+        c.drawText(if (over) tool.name else "${tool.name} → Tools", dragX.coerceIn(vw * 0.2f, vw * 0.8f), cy + half + stripH * 0.35f, text)
+    }
+
+    private fun allowed(id: String) = !(skin.secure && (id == "gif" || id == "sticker" || id == "image" || id == "packs"))
+
+    private fun toolbarIds() = skin.toolbar.distinct().filter { allowed(it) && tool(it) != null }
+
+    private fun dropIndex(): Int {
+        if (toolWidth <= 0f) return 0
+        val count = toolbarIds().size
+        return ((dragX - toolLeft + stripScroll) / toolWidth + 0.5f).toInt().coerceIn(0, count)
+    }
+
+    /** Puts the dragged tool on the toolbar, or takes it off. */
+    private fun drop(id: String) {
+        val full = skin.toolbar.distinct().filter { it != id && tool(it) != null }.toMutableList()
+        if (dragY < stripH * 1.5f) {
+            val shown = full.filter { allowed(it) }
+            var i = dropIndex()
+            // Taking the tool out of an earlier slot moves the target one to the left.
+            val was = toolbarIds().indexOf(id)
+            if (was in 0 until i) i--
+            if (i < shown.size) full.add(full.indexOf(shown[i]), id) else full.add(id)
+        }
+        ime.setToolbar(full)
+    }
+
+    /** Lays out equal cells that scroll sideways when they do not fit. */
+    private fun scrollingCells(out: ArrayList<Cell>, left: Float, right: Float, top: Float, bot: Float, count: Int, minW: Float, make: (Int, RectF, RectF) -> Cell) {
+        toolLeft = left
+        if (count == 0) { toolWidth = minW; stripMax = 0f; stripScroll = 0f; return }
+        val cw = maxOf(minW, (right - left) / count)
+        toolWidth = cw
+        stripMax = maxOf(0f, cw * count - (right - left))
+        stripScroll = stripScroll.coerceIn(0f, stripMax)
+        for (i in 0 until count) {
+            val x = left + i * cw - stripScroll
+            if (x + cw <= left || x >= right) continue
+            out.add(make(i, RectF(maxOf(x, left), top, minOf(x + cw, right), bot), RectF(x, top, x + cw, bot)))
+        }
+    }
+
+    private fun toolCells(out: ArrayList<Cell>, left: Float, right: Float, top: Float, bot: Float) {
+        val ids = toolbarIds()
+        scrollingCells(out, left, right, top, bot, ids.size, stripH * 1.1f) { i, r, full ->
+            Cell(r, "", { tool(ids[i])?.run?.invoke() }, tool = ids[i], full = full, scrolls = true)
         }
     }
 
@@ -785,7 +891,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
         val q = ime.search
         if (q != null && alts.isEmpty()) {
             right -= stripH * 2
-            out.add(Cell(RectF(left, top, right, bot), if (q.isEmpty()) "Search ${Media.sourceName(ime.searchPage, skin)}" else "$q|", null))
+            out.add(Cell(RectF(left, top, right, bot), if (q.isEmpty()) if (ime.searchPage == Page.KAOMOJI) "Search kaomoji" else "Search ${Media.sourceName(ime.searchPage, skin)}" else "$q|", null))
             out.add(Cell(RectF(right, top, right + stripH, bot), "", { ime.cancelSearch() }, "close"))
             out.add(Cell(RectF(right + stripH, top, right + stripH * 2, bot), "", { ime.runSearch() }, "search"))
             return finish()
@@ -796,31 +902,37 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
             out.add(Cell(RectF(right - stripH, top, right, bot), "", { ime.startSearch() }, "search"))
             return finish()
         }
-        if (ime.page == Page.SETTINGS || ime.page == Page.TOOLS) {
-            out.add(Cell(RectF(left, top, right, bot), if (ime.page == Page.TOOLS) "Tools" else "Quick settings", null))
+        if (ime.page == Page.SETTINGS) {
+            out.add(Cell(RectF(left, top, right, bot), "Quick settings", null))
+            return finish()
+        }
+        // The Tools page shows the toolbar itself, so tools can be dragged between the two.
+        if (ime.page == Page.TOOLS) {
+            if (toolbarIds().isEmpty()) out.add(Cell(RectF(left, top, right, bot), "Drag tools here", null))
+            toolCells(out, left, right, top, bot)
+            return finish()
+        }
+        if (ime.page == Page.KAOMOJI) {
+            right -= stripH
+            val searching = ime.query(Page.KAOMOJI).isNotBlank()
+            scrollingCells(out, left, right, top, bot, Kaomoji.TABS.size, stripH * 1.9f) { i, r, full ->
+                val (id, name) = Kaomoji.TABS[i]
+                Cell(r, name, { ime.clearQuery(Page.KAOMOJI); kaoTab = id; scrollY = 0f }, full = full, scrolls = true, selected = !searching && id == kaoTab)
+            }
+            out.add(Cell(RectF(right, top, right + stripH, bot), "", { ime.startSearch() }, "search"))
             return finish()
         }
         val clip = if (ime.page == Page.LETTERS) Clips.newest(120_000) else null
         val idle = alts.isEmpty() && ime.gestureAlts.isEmpty() && ime.suggestions.isEmpty() && (clip == null || ime.page == Page.CLIP)
         if (skin.toolsOn && alts.isEmpty()) {
-            if (!idle) {
+            if (!idle && dragId == null) {
                 out.add(Cell(RectF(left, top, left + stripH * 0.9f, bot), "", { ime.showTools = !ime.showTools; invalidate() }, "tools"))
                 left += stripH * 0.9f
             }
-            if (idle || ime.showTools) {
-                val names = skin.toolbar.filter { !(skin.secure && (it == "gif" || it == "sticker" || it == "image")) }
-                if (names.isNotEmpty()) {
-                    val cw = (right - left) / names.size
-                    names.forEachIndexed { i, name ->
-                        val icon = when (name) { "settings" -> "gear"; "emoji" -> "smile"; else -> name }
-                        val target = when (name) {
-                            "settings" -> Page.SETTINGS; "gif" -> Page.GIF; "sticker" -> Page.STICKER
-                            "image" -> Page.IMAGE; "emoji" -> Page.EMOJI; "edit" -> Page.EDIT; "kit" -> Page.TOOLS; else -> Page.CLIP
-                        }
-                        val tap = { if (name == "incognito") ime.toggleIncognito() else ime.goPage(target) }
-                        out.add(Cell(RectF(left + i * cw, top, left + (i + 1) * cw, bot), "", tap, icon))
-                    }
-                }
+            if (idle || ime.showTools || dragId != null) {
+                // The way into the Tools page stays put; everything else can be moved.
+                out.add(Cell(RectF(left, top, left + stripH, bot), "", { ime.goPage(Page.TOOLS) }, "kit"))
+                toolCells(out, left + stripH, right, top, bot)
                 return finish()
             }
         }
@@ -875,37 +987,110 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
 
     private val optionCols get() = if (ime.page == Page.TOOLS) 3 else 2
 
-    private fun tools(): List<Opt> {
-        fun t(name: String, hint: String = "", on: () -> Unit) = Opt(name, hint, on)
+    private fun tool(id: String): Tool? = allTools.firstOrNull { it.id == id }
+
+    private val allTools: List<Tool> by lazy {
         fun stamp(pattern: String) = java.text.SimpleDateFormat(pattern, java.util.Locale.getDefault()).format(java.util.Date())
-        fun change(name: String, hint: String, f: (String) -> String) = t(name, hint) { ime.transform(f) }
-        return listOf(
-            change("UPPER", "word or selection") { it.uppercase() },
-            change("lower", "word or selection") { it.lowercase() },
-            change("Title", "word or selection") { s -> s.lowercase().split(" ").joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } } },
-            change("\"Quote\"", "wrap") { "\"$it\"" },
-            change("(Bracket)", "wrap") { "($it)" },
-            change("esreveR", "reverse") { it.reversed() },
-            change("Sort lines", "selection") { it.lines().sortedBy { l -> l.lowercase() }.joinToString("\n") },
-            change("No repeats", "selection") { it.lines().distinct().joinToString("\n") },
-            change("Trim", "selection") { it.lines().joinToString("\n") { l -> l.trim().replace(Regex(" {2,}"), " ") } },
-            t("Date") { ime.insert(stamp("yyyy-MM-dd")) },
-            t("Time") { ime.insert(java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date())) },
-            t("Date + time") { ime.insert(stamp("yyyy-MM-dd HH:mm")) },
-            t("Password", "16 characters") {
+        fun page(id: String, name: String, icon: String?, p: Page, glyph: String = "") = Tool(id, name, "", icon, glyph) { ime.goPage(p) }
+        fun change(id: String, name: String, hint: String, glyph: String, f: (String) -> String) = Tool(id, name, hint, null, glyph) { ime.transform(f) }
+        fun act(id: String, name: String, hint: String, glyph: String, f: () -> Unit) = Tool(id, name, hint, null, glyph, f)
+        listOf(
+            page("kaomoji", "Kaomoji", null, Page.KAOMOJI, "^_^"),
+            page("emoji", "Emoji", "smile", Page.EMOJI),
+            page("clip", "Clipboard", "clip", Page.CLIP),
+            page("gif", "GIFs", "gif", Page.GIF),
+            page("sticker", "Stickers", "sticker", Page.STICKER),
+            page("image", "Images", "image", Page.IMAGE),
+            page("edit", "Editing", "edit", Page.EDIT),
+            page("settings", "Settings", "gear", Page.SETTINGS),
+            Tool("incognito", "Incognito", "", "incognito", "") { ime.toggleIncognito() },
+            page("numpad", "Number pad", null, Page.NUM, "123"),
+            change("upper", "UPPER", "word or selection", "AA") { it.uppercase() },
+            change("lower", "lower", "word or selection", "aa") { it.lowercase() },
+            change("title", "Title", "word or selection", "Aa") { s -> s.lowercase().split(" ").joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } } },
+            change("quote", "\"Quote\"", "wrap", "\"\"") { "\"$it\"" },
+            change("bracket", "(Bracket)", "wrap", "( )") { "($it)" },
+            change("reverse", "Reverse", "", "⇄") { it.reversed() },
+            change("sort", "Sort lines", "selection", "A↓") { it.lines().sortedBy { l -> l.lowercase() }.joinToString("\n") },
+            change("unique", "No repeats", "selection", "1×") { it.lines().distinct().joinToString("\n") },
+            change("trim", "Trim", "selection", "Trim") { it.lines().joinToString("\n") { l -> l.trim().replace(Regex(" {2,}"), " ") } },
+            act("date", "Date", "", "Date") { ime.insert(stamp("yyyy-MM-dd")) },
+            act("time", "Time", "", "Time") { ime.insert(java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date())) },
+            act("datetime", "Date + time", "", "D+T") { ime.insert(stamp("yyyy-MM-dd HH:mm")) },
+            act("password", "Password", "16 characters", "***") {
                 val set = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#%^&*-_=+?"
                 val rnd = java.security.SecureRandom()
                 ime.insert((1..16).map { set[rnd.nextInt(set.length)] }.joinToString(""))
             },
-            t("UUID") { ime.insert(java.util.UUID.randomUUID().toString()) },
-            t("Random", "1 to 100") { ime.insert((1..100).random().toString()) },
-            t("Count", "words") { ime.countWords() },
-            t("Number pad") { ime.goPage(Page.NUM) },
-            t("Editing") { ime.goPage(Page.EDIT) },
-            t("Themes", "and layouts") { ime.customize() },
-            t("Stickers", "packs") { ime.managePacks() },
+            act("uuid", "UUID", "", "ID") { ime.insert(java.util.UUID.randomUUID().toString()) },
+            act("random", "Random", "1 to 100", "1-99") { ime.insert((1..100).random().toString()) },
+            act("count", "Count", "words", "#w") { ime.countWords() },
+            act("layout", "Edit layout", "", "Keys") { ime.editLayout() },
+            act("themes", "Themes", "", "◐") { ime.customize() },
+            act("packs", "Sticker packs", "", "Pks") { ime.managePacks() },
         )
     }
+
+    /** The Tools page holds whatever is not on the toolbar. */
+    private fun menuTools(): List<Tool> {
+        val onBar = toolbarIds()
+        return allTools.filter { it.id !in onBar && allowed(it.id) }
+    }
+
+    private fun tools(): List<Opt> = menuTools().map { Opt(it.name, it.hint, it.run) }
+
+    // ---- Kaomoji ----------------------------------------------------------------------------
+
+    private fun kaoList(): List<String> {
+        val q = ime.query(Page.KAOMOJI)
+        return if (q.isNotBlank()) Kaomoji.search(context, q) else Kaomoji.list(context, kaoTab)
+    }
+
+    /** Faces packed into rows by their width, in scrolling-area coordinates. */
+    private fun kaoCells(): List<Pair<RectF, String>> {
+        text.textSize = unit * 0.3f
+        val rh = unit * 0.85f
+        var x = 0f; var y = 0f
+        val rows = ArrayList<ArrayList<Pair<RectF, String>>>()
+        var row = ArrayList<Pair<RectF, String>>()
+        for (face in kaoList()) {
+            val w = minOf(vw, maxOf(vw / 4f, text.measureText(face) + 20 * d))
+            if (x + w > vw + 1 && row.isNotEmpty()) { rows.add(row); row = ArrayList(); x = 0f; y += rh }
+            row.add(RectF(x, y, x + w, y + rh) to face)
+            x += w
+        }
+        if (row.isNotEmpty()) rows.add(row)
+        return rows.flatten()
+    }
+
+    private fun drawKaomoji(c: Canvas) {
+        val cells = kaoCells()
+        c.save(); c.clipRect(0f, bodyTop, vw, bodyBottom)
+        val g = skin.gap * d / 2
+        if (cells.isEmpty()) {
+            text.textSize = 13 * d; text.color = skin.c("muted")
+            val empty = when {
+                ime.query(Page.KAOMOJI).isNotBlank() -> "Nothing found"
+                kaoTab == "fav" -> "Hold a face to add it here"
+                kaoTab == "mine" -> "Press + to add your own"
+                else -> "Nothing yet"
+            }
+            c.drawText(empty, vw / 2, (bodyTop + bodyBottom) / 2, text)
+        }
+        for ((r, face) in cells) {
+            val y = bodyTop + r.top - scrollY
+            if (y > bodyBottom || y + r.height() < bodyTop) continue
+            val tile = RectF(r.left + g, y + g, r.right - g, y + r.height() - g)
+            drawKey(c, tile, pressed = false, on = false)
+            text.textSize = unit * 0.3f; text.color = skin.c("text")
+            val wide = text.measureText(face)
+            if (wide > tile.width() - 4 * d) text.textSize *= (tile.width() - 4 * d) / wide
+            c.drawText(face, tile.centerX(), tile.centerY() - (text.ascent() + text.descent()) / 2f, text)
+        }
+        c.restore()
+    }
+
+    private fun kaoAt(x: Float, y: Float) = kaoCells().firstOrNull { it.first.contains(x, y - bodyTop + scrollY) }?.second
 
     private fun options(): List<Opt> {
         if (ime.page == Page.TOOLS) return tools()
@@ -948,6 +1133,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
             Opt("Paste GIPHY key", if (s.giphyKey.isEmpty()) "None" else "Set") { ime.pasteKey("giphykey") },
             Opt("Sticker packs", "Manage") { ime.managePacks() },
             Opt("Themes and layouts", "Edit") { ime.customize() },
+            Opt("Key layout", "Edit") { ime.editLayout() },
             Opt("Use Control Panel", "Reset") { ime.resetOptions() },
         )
     }
@@ -1032,6 +1218,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
             ((list + 7) / 8) * (vw / 8f)
         } else if (ime.page.isMedia) ((Media.items.size + mediaCols - 1) / mediaCols) * (vw / mediaCols)
         else if (ime.page == Page.SETTINGS || ime.page == Page.TOOLS) ((options().size + optionCols - 1) / optionCols) * unit
+        else if (ime.page == Page.KAOMOJI) kaoCells().lastOrNull()?.first?.bottom ?: 0f
         else Clips.visible().size * clipRowH()
         return maxOf(0f, n - (bodyBottom - bodyTop))
     }
@@ -1062,6 +1249,34 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
         touches[id] = t
         val key = t.key?.key
         if (key != null || t.cell >= 0) haptic()
+        if (t.cell >= 0) {
+            val cell = stripCells().getOrNull(t.cell)
+            t.scrolls = cell?.scrolls == true
+            t.tool = cell?.tool
+        }
+        if (body && ime.page == Page.TOOLS) {
+            val col = (x / (vw / optionCols)).toInt().coerceIn(0, optionCols - 1)
+            val row = ((y - bodyTop + scrollY) / unit).toInt()
+            t.tool = menuTools().getOrNull(row * optionCols + col)?.id
+        }
+        t.tool?.let { picked ->
+            val r = Runnable {
+                if (dragId != null) return@Runnable
+                t.long = true; t.dragging = true
+                dragId = picked; dragX = t.x; dragY = t.y
+                haptic(); invalidate()
+            }
+            t.run = r; handler.postDelayed(r, skin.longMs)
+        }
+        if (body && ime.page == Page.KAOMOJI) kaoAt(x, y)?.let { face ->
+            val r = Runnable {
+                t.long = true
+                val added = Kaomoji.toggleFavorite(context, face)
+                android.widget.Toast.makeText(context, if (added) "Added to favorites" else "Removed from favorites", android.widget.Toast.LENGTH_SHORT).show()
+                haptic(); invalidate()
+            }
+            t.run = r; handler.postDelayed(r, skin.longMs)
+        }
         if (key != null && key.kind == CHAR && key.label.length == 1 && key.label[0].isLetter() && ime.canSwipe && touches.size == 1) {
             t.swipeKey = true; t.pts.add(x); t.pts.add(y)
         }
@@ -1092,8 +1307,26 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
         val t = touches[id] ?: return
         t.x = x; t.y = y
         if (abs(x - t.x0) > 8 * d || abs(y - t.y0) > 8 * d) t.moved = true
+        if (t.dragging) {
+            dragX = x; dragY = y
+            // Nudge the toolbar along when held near an end.
+            if (y < stripH * 1.5f) {
+                if (x > vw - stripH * 2.5f) stripScroll = minOf(stripMax, stripScroll + 6 * d)
+                else if (x < toolLeft + stripH * 0.6f) stripScroll = maxOf(0f, stripScroll - 6 * d)
+            }
+            invalidate(); return
+        }
+        if (t.scrolls && t.moved) {
+            t.run?.let { handler.removeCallbacks(it) }; t.run = null
+            if (!t.swiped) { t.swiped = true; t.lx = t.x0 }
+            stripScroll = (stripScroll - (x - t.lx)).coerceIn(0f, stripMax)
+            t.lx = x
+            invalidate(); return
+        }
         if (t.inBody) {
+            if (t.moved && t.long) return
             if (t.moved) {
+                t.run?.let { handler.removeCallbacks(it) }; t.run = null
                 val max = bodyScrollMax()
                 scrollY = (scrollY - (y - t.y0)).coerceIn(0f, max)
                 // keep dragging relative to the new position
@@ -1155,6 +1388,12 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
     private fun up(id: Int, x: Float, y: Float, cancel: Boolean) {
         val t = touches.remove(id) ?: return
         t.run?.let { handler.removeCallbacks(it) }
+        if (t.dragging) {
+            val picked = dragId
+            dragId = null
+            if (!cancel && picked != null && t.moved) { dragX = x; dragY = y; dragId = picked; drop(picked); dragId = null }
+            invalidate(); return
+        }
         if (t.gesture) {
             if (!cancel) finishGesture(t)
             invalidate(); return
@@ -1162,8 +1401,8 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
         if (t.swipeKey && !cancel) t.key = keyAt(x, y) ?: t.key
         val key = t.key?.key
         if (!cancel) {
-            if (t.inBody) { if (!t.moved) tapBody(x, y) }
-            else if (t.cell >= 0 && y < stripH) {
+            if (t.inBody) { if (!t.moved && !t.long) tapBody(x, y) }
+            else if (t.cell >= 0 && y < stripH && !t.swiped) {
                 stripCells().getOrNull(t.cell)?.act?.invoke()
             } else if (key != null) {
                 if (t.long && alts.isNotEmpty()) {
@@ -1224,10 +1463,12 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
             NEXT_PACK -> ime.nextPack()
             ADD_PACK -> ime.managePacks()
             WEB_BACK -> ime.webBack()
+            KAO -> ime.goPage(Page.KAOMOJI)
+            KAO_ADD -> ime.manageKaomoji()
             EDIT -> {}
             SNIP -> ime.paste(key.id)
             GOTO -> ime.goPage(when (key.id.substring(3)) {
-                "tools" -> Page.TOOLS; "settings" -> Page.SETTINGS; "edit" -> Page.EDIT
+                "tools" -> Page.TOOLS; "settings" -> Page.SETTINGS; "edit" -> Page.EDIT; "kaomoji" -> Page.KAOMOJI
                 "gif" -> Page.GIF; "sticker" -> Page.STICKER; else -> Page.IMAGE
             })
             BACK -> {}
@@ -1248,6 +1489,8 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
             val item = Media.items.getOrNull(row * mediaCols + col)
             if (item != null) { haptic(); ime.sendMedia(item) }
             else if (Media.items.isEmpty()) Media.load(context, ime.page, ime.query(ime.page), skin)
+        } else if (ime.page == Page.KAOMOJI) {
+            kaoAt(x, y)?.let { haptic(); ime.kaomoji(it) }
         } else if (ime.page == Page.SETTINGS || ime.page == Page.TOOLS) {
             val col = (x / (vw / optionCols)).toInt().coerceIn(0, optionCols - 1)
             val row = ((y - bodyTop + scrollY) / unit).toInt()

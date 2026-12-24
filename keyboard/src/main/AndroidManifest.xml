@@ -21,6 +21,16 @@
             android:exported="true"
             android:theme="@android:style/Theme.DeviceDefault.DayNight" />
         <activity
+            android:name=".LayoutEditorActivity"
+            android:label="Key layout"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.DayNight" />
+        <activity
+            android:name=".KaomojiActivity"
+            android:label="My kaomoji"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.DayNight" />
+        <activity
             android:name=".StickerActivity"
             android:label="Sticker packs"
             android:exported="true"

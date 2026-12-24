@@ -23,10 +23,10 @@ import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
 import java.io.File
 
-enum class Page { LETTERS, SYM1, SYM2, USER, NUM, EMOJI, CLIP, GIF, STICKER, IMAGE, SETTINGS, EDIT, TOOLS }
+enum class Page { LETTERS, SYM1, SYM2, USER, NUM, EMOJI, CLIP, GIF, STICKER, IMAGE, SETTINGS, EDIT, TOOLS, KAOMOJI }
 
 /** Pages with a scrolling area above a single control row. */
-val Page.isBody get() = this == Page.EMOJI || this == Page.CLIP || isMedia || this == Page.SETTINGS || this == Page.TOOLS
+val Page.isBody get() = this == Page.EMOJI || this == Page.CLIP || isMedia || this == Page.SETTINGS || this == Page.TOOLS || this == Page.KAOMOJI
 val Page.isMedia get() = this == Page.GIF || this == Page.STICKER || this == Page.IMAGE
 enum class Kind { TEXT, EMAIL, URI, NUMBER, PHONE }
 
@@ -359,7 +359,7 @@ class RetroIme : InputMethodService() {
 
     fun goPage(p: Page) {
         if (p.isMedia && skin.secure) return
-        if (p.isMedia || p == Page.SETTINGS || p == Page.TOOLS) search = null
+        if (p.isBody) search = null
         showTools = false
         page = p
         view?.relayout()
@@ -377,6 +377,29 @@ class RetroIme : InputMethodService() {
         view?.relayout()
     }
 
+    fun clearQuery(p: Page) { queries.remove(p) }
+
+    fun kaomoji(face: String) {
+        currentInputConnection?.commitText(face, 1)
+        if (!incognito && !password && !skin.secure) Kaomoji.used(this, face)
+        lastFix = null; gestureAlts = emptyList(); gestureLen = 0
+    }
+
+    fun manageKaomoji() {
+        startActivity(Intent(this, KaomojiActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        hide()
+    }
+
+    fun editLayout() {
+        startActivity(Intent(this, LayoutEditorActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        hide()
+    }
+
+    fun setToolbar(ids: List<String>) {
+        Custom.prefs(this).edit().putString("toolbar", ids.joinToString(",")).apply()
+        reloadSkin()
+    }
+
     fun cancelSearch() {
         search = null
         goPage(searchPage)
@@ -386,7 +409,7 @@ class RetroIme : InputMethodService() {
         val q = search?.toString()?.trim() ?: return
         queries[searchPage] = q
         search = null
-        Media.forget()
+        if (searchPage.isMedia) Media.forget()
         goPage(searchPage)
     }
 
@@ -594,6 +617,7 @@ class RetroIme : InputMethodService() {
 
     fun resetOptions() {
         KbSkin.clearLocal(this)
+        Custom.prefs(this).edit().remove("toolbar").apply()
         reloadSkin()
     }
 

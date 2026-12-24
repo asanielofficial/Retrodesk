@@ -23,8 +23,6 @@ class CustomizeActivity : Activity() {
     private var pad = 0
     private lateinit var column: LinearLayout
     private lateinit var scroll: ScrollView
-    private var layoutField: EditText? = null
-    private var rowField: EditText? = null
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -32,17 +30,9 @@ class CustomizeActivity : Activity() {
         column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad) }
         scroll = ScrollView(this).apply { fitsSystemWindows = true; addView(column) }
         setContentView(scroll)
-        build()
     }
 
-    override fun onPause() { saveText(); super.onPause() }
-
-    private fun saveText() {
-        val e = Custom.prefs(this).edit()
-        layoutField?.let { e.putString("layout", it.text.toString().take(4000)) }
-        rowField?.let { e.putString("extrarow", it.text.toString().take(600)) }
-        e.apply()
-    }
+    override fun onResume() { super.onResume(); build() }
 
     private fun heading(s: String) = TextView(this).apply { text = s; textSize = 16f; setTypeface(typeface, Typeface.BOLD); setPadding(0, pad, 0, pad / 2) }
     private fun note(s: String) = TextView(this).apply { text = s; textSize = 12f; alpha = 0.7f }
@@ -108,41 +98,20 @@ class CustomizeActivity : Activity() {
             })
         })
 
-        column.addView(heading("My layout"))
-        column.addView(note(
-            "One row per line, keys separated by spaces.\n" +
-                "a|àá = a with long-press letters.   sig=Best,\\nSam = a key that types text (\\s is a space, \\n a new line).\n" +
-                "Add *2 for a wider key. {shift} {back} {enter} {space} {sym} {gap} {emoji} {clip} {tools} {settings} {edit} {gif} {sticker} {image} " +
-                "{left} {right} {up} {down} {home} {end} {tab} {esc} {del} {ctrl} {alt} {win} {copy} {cut} {paste} {undo} {all}\n" +
-                "Then set Layout to Custom in quick settings or Control Panel.",
-        ))
-        layoutField = EditText(this).apply { setText(p.getString("layout", "").orEmpty()); typeface = Typeface.MONOSPACE; textSize = 13f; minLines = 4 }
-        column.addView(layoutField)
-        flow(listOf(
-            button("Start from QWERTY") { layoutField?.setText(Custom.SAMPLE_LAYOUT) },
-            button("Use my layout") {
-                saveText()
-                KbSkin.setLocal(this, "layout", "custom")
-                toast("Layout set to Custom")
-            },
-        ), 2)
-
-        column.addView(heading("Extra row above the letters"))
-        column.addView(note("Same format, one row. Example: @ # {tab} thx=Thanks! {left} {right} {paste}"))
-        rowField = EditText(this).apply { setText(p.getString("extrarow", "").orEmpty()); typeface = Typeface.MONOSPACE; textSize = 13f }
-        column.addView(rowField)
+        column.addView(heading("Keys"))
+        column.addView(button("Edit layout and extra row…") { startActivity(Intent(this, LayoutEditorActivity::class.java)) })
+        column.addView(button("My kaomoji…") { startActivity(Intent(this, KaomojiActivity::class.java)) })
 
         column.addView(heading("Keep or move"))
         flow(listOf(
             button("Copy as text") {
-                saveText()
                 (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("HyperBoard", Custom.export(this)))
                 toast("Copied")
             },
             button("Paste from text") {
                 val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
                 val s = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
-                if (Custom.import(this, s)) { layoutField = null; rowField = null; build() } else toast("No HyperBoard settings on the clipboard")
+                if (Custom.import(this, s)) build() else toast("No HyperBoard settings on the clipboard")
             },
         ), 2)
         column.addView(button("Sticker packs…") { startActivity(Intent(this, StickerActivity::class.java)) })
@@ -150,7 +119,7 @@ class CustomizeActivity : Activity() {
         scroll.post { scroll.scrollTo(0, at) }
     }
 
-    private fun rebuild() { saveText(); layoutField = null; rowField = null; build() }
+    private fun rebuild() = build()
 
     private fun pickColour(id: String, name: String, start: Int) {
         val hsv = FloatArray(3)

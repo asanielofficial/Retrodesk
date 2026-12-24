@@ -188,3 +188,9 @@ To build from a terminal instead, run `gradle wrapper` once to create `gradlew`,
 - **Custom layout** (up to 6 rows) and an **extra row** above the letters. Keys: `a|àá` long-press, `label=text` snippet, `*2` width, `{actions}`.
 - **Tools** page: case, wrap, reverse, sort, de-duplicate, trim, date/time, password, UUID, random number, word count.
 - Copy your theme and layouts as text, paste them on another phone (the picture is not included).
+
+## v4.2 notes (HyperBoard 2.1)
+
+- **Toolbar:** open Tools (first button on the toolbar), hold a tool and drag it onto the top strip. Drag it off the strip to put it back. It scrolls sideways when full.
+- **Layout editor:** tap a key to change it, drag to move it, drop on the red bar to delete, + to add. Templates and undo included.
+- **Kaomoji:** categories, recents, favorites (hold a face), your own (+), and search by word.
