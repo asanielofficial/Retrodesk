@@ -194,3 +194,9 @@ To build from a terminal instead, run `gradle wrapper` once to create `gradlew`,
 - **Toolbar:** open Tools (first button on the toolbar), hold a tool and drag it onto the top strip. Drag it off the strip to put it back. It scrolls sideways when full.
 - **Layout editor:** tap a key to change it, drag to move it, drop on the red bar to delete, + to add. Templates and undo included.
 - **Kaomoji:** categories, recents, favorites (hold a face), your own (+), and search by word.
+
+## v4.3 notes (HyperBoard 2.2)
+
+- **Theme editor** rebuilt: a live keyboard on top (tap it to pick a part), themes as thumbnails, your own saved themes (hold to delete), a colour picker, style samples, shape sliders and Undo.
+- A **Themes** button (palette) is added to the toolbar once; drag it off if unwanted.
+- Theme changes apply to an open keyboard at once.

@@ -51,11 +51,18 @@ object Custom {
         // Once arranged on the keyboard itself, the toolbar is the keyboard's own.
         p.getString("toolbar", null)?.let { m["toolbar"] = it }
         if (!p.getBoolean("owntheme", false)) return m
-        val colours = PARTS.indices.map { i ->
-            runCatching { Color.parseColor(p.getString("c_${PARTS[i].first}", PRESETS[0].colours[i])) }.getOrDefault(Color.GRAY)
-        }
+        val colours = PARTS.indices.map { i -> parse(p.getString("c_${PARTS[i].first}", null), PRESETS[0].colours[i]) }
+        paintTheme(m, colours, p.getString("style", "flat") ?: "flat")
+        return m
+    }
+
+    fun parse(hex: String?, fallback: String): Int = runCatching { Color.parseColor(hex ?: fallback) }.getOrDefault(Color.GRAY)
+
+    fun hex(c: Int): String = String.format(java.util.Locale.ROOT, "#%06X", c and 0xFFFFFF)
+
+    /** Works out every token from the five colours of a theme. */
+    private fun paintTheme(m: HashMap<String, String>, colours: List<Int>, style: String) {
         val back = colours[0]; val key = colours[1]; val text = colours[2]; val accent = colours[3]; val field = colours[4]
-        val style = p.getString("style", "flat") ?: "flat"
         fun put(k: String, c: Int) { m["c.$k"] = (c.toLong() and 0xFFFFFFFFL).toString() }
         m["style"] = if (style == "flat") "gel" else style
         put("kbBack", back); put("face", key); put("window", field); put("text", text)
@@ -69,8 +76,53 @@ object Custom {
         put("lunaButtonLine", if (flat) key else mix(key, Color.BLACK, 0.45f)); put("aeroButtonLine", mix(key, Color.BLACK, 0.45f))
         if (flat) { m["fx.gloss"] = "0"; m["fx.highlight"] = "0" }
         else { m.remove("fx.gloss"); m.remove("fx.highlight") }
-        return m
     }
+
+    /** What the keyboard would look like in [t], for thumbnails. */
+    fun sample(t: Theme): KbSkin {
+        val m = HashMap<String, String>()
+        paintTheme(m, t.colours.map { parse(it, "#808080") }, t.style)
+        return KbSkin.parse(m)
+    }
+
+    /** Starts a theme of your own from whatever is on screen now, so editing one colour changes only that. */
+    fun ownFromCurrent(ctx: Context) {
+        val p = prefs(ctx)
+        if (p.getBoolean("owntheme", false)) return
+        val s = KbSkin.cached(ctx)
+        val now = listOf(s.cOr("kbBack", "face"), s.c("face"), s.c("text"), s.c("selection"), s.c("window"))
+        val e = p.edit().putBoolean("owntheme", true).putString("style", if (s.style == "bevel") "bevel" else if (s.style == "glass") "glass" else "gel")
+        PARTS.forEachIndexed { i, part -> e.putString("c_${part.first}", hex(now[i])) }
+        e.apply()
+    }
+
+    /** Themes you have saved. */
+    fun saved(ctx: Context): List<Theme> = runCatching {
+        val a = org.json.JSONArray(prefs(ctx).getString("mythemes", "[]"))
+        (0 until a.length()).map { i ->
+            val o = a.getJSONObject(i)
+            val c = o.getJSONArray("c")
+            Theme(o.getString("n"), o.getString("s"), (0 until PARTS.size).map { c.getString(it) })
+        }
+    }.getOrDefault(emptyList())
+
+    private fun store(ctx: Context, list: List<Theme>) {
+        val a = org.json.JSONArray()
+        list.forEach { t -> a.put(JSONObject().put("n", t.name).put("s", t.style).put("c", org.json.JSONArray(t.colours))) }
+        prefs(ctx).edit().putString("mythemes", a.toString()).apply()
+    }
+
+    fun saveCurrent(ctx: Context) {
+        ownFromCurrent(ctx)
+        val p = prefs(ctx)
+        val list = saved(ctx)
+        var n = 1
+        while (list.any { it.name == "Mine $n" }) n++
+        val colours = PARTS.indices.map { p.getString("c_${PARTS[it].first}", PRESETS[0].colours[it])!! }
+        store(ctx, (list + Theme("Mine $n", p.getString("style", "flat") ?: "flat", colours)).takeLast(24))
+    }
+
+    fun deleteSaved(ctx: Context, name: String) = store(ctx, saved(ctx).filter { it.name != name })
 
     fun usePreset(ctx: Context, t: Theme) {
         val e = prefs(ctx).edit().putBoolean("owntheme", true).putString("style", t.style)

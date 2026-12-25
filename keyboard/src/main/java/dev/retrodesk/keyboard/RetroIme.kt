@@ -93,9 +93,26 @@ class RetroIme : InputMethodService() {
         Emoji.recentsInit(this)
         Clips.secure = skin.secure
         Clips.start(this)
+        offerThemes()
+        Custom.prefs(this).registerOnSharedPreferenceChangeListener(onLook)
+        getSharedPreferences("local", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(onLook)
     }
 
-    override fun onDestroy() { root?.drop(); Clips.stop(); dict.flush(); super.onDestroy() }
+    /** Theme changes show at once, so the editor's try-it box follows along. Held here so it is not collected. */
+    private val onLook = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> main.post { reloadSkin() } }
+
+    /** Puts the Themes button on an already arranged toolbar, once. It can be dragged off again. */
+    private fun offerThemes() {
+        val p = Custom.prefs(this)
+        if (p.getBoolean("themesOffered", false)) return
+        p.edit().putBoolean("themesOffered", true).apply()
+        if ("themes" !in skin.toolbar) p.edit().putString("toolbar", (listOf("themes") + skin.toolbar).joinToString(",")).apply()
+    }
+
+    override fun onDestroy() {
+        Custom.prefs(this).unregisterOnSharedPreferenceChangeListener(onLook)
+        getSharedPreferences("local", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(onLook)
+        root?.drop(); Clips.stop(); dict.flush(); super.onDestroy() }
 
     override fun onEvaluateFullscreenMode() = false
 

@@ -52,7 +52,7 @@ class KbSkin(
     val emojiKey get() = flag("emojikey", true)
     val clipKey get() = flag("clipkey", true)
     val toolsOn get() = flag("tools", true)
-    val toolbar get() = opt("toolbar", "settings,gif,sticker,image,emoji,clip,edit,kit").split(',').filter { it.isNotBlank() }
+    val toolbar get() = opt("toolbar", "themes,settings,gif,sticker,image,emoji,clip,edit,kit").split(',').filter { it.isNotBlank() }
     val gifSource get() = opt("gifsrc", "klipy")
     val imgSource get() = opt("imgsrc", "openverse")
     val klipyKey get() = opt("klipykey", "")
@@ -168,7 +168,19 @@ class KbSkin(
             ctx.getSharedPreferences("local", Context.MODE_PRIVATE).edit().putString(k, pair.toString()).apply()
         }
 
+        fun localValues(ctx: Context): Map<String, String> =
+            ctx.getSharedPreferences("local", Context.MODE_PRIVATE).all.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
+
+        fun restoreLocal(ctx: Context, values: Map<String, String>) {
+            val e = ctx.getSharedPreferences("local", Context.MODE_PRIVATE).edit().clear()
+            values.forEach { (k, v) -> e.putString(k, v) }
+            e.apply()
+        }
+
         fun clearLocal(ctx: Context) = ctx.getSharedPreferences("local", Context.MODE_PRIVATE).edit().clear().apply()
+
+        /** RetroDesk's look without the keyboard's own theme. */
+        fun launcher(ctx: Context): KbSkin = parse(launcherRows(ctx))
 
         fun cached(ctx: Context): KbSkin = parse(Custom.overlay(ctx, merged(ctx, launcherRows(ctx))))
 
