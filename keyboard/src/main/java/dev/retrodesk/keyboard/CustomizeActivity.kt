@@ -179,6 +179,7 @@ class CustomizeActivity : Activity() {
                 button("Key layout") { startActivity(Intent(this, LayoutEditorActivity::class.java)) },
                 button("Kaomoji") { startActivity(Intent(this, KaomojiActivity::class.java)) },
                 button("Stickers") { startActivity(Intent(this, StickerActivity::class.java)) },
+                button("Icons") { startActivity(Intent(this, KeyIconsActivity::class.java)) },
             ),
         )
         column.addView(

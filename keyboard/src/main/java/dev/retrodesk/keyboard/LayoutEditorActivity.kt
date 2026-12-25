@@ -84,15 +84,28 @@ private val TEMPLATES = listOf(
     "Coding" to "{esc} {tab} {ctrl} { } [ ] ( ) ;\n" + letters("qwertyuiop", "asdfghjkl", "zxcvbnm"),
 )
 
-/** A picture of the keyboard: tap a key to change it, drag it to move it. */
+/** Actions drawn with an icon rather than a word. */
+private val ACTION_ICONS = mapOf(
+    "shift" to "shift", "back" to "back", "enter" to "enter", "emoji" to "smile", "clip" to "clip", "tools" to "kit",
+    "settings" to "gear", "edit" to "edit", "gif" to "gif", "sticker" to "sticker", "image" to "image",
+    "left" to "left", "right" to "right", "up" to "up", "down" to "down",
+)
+
+/** A picture of the keyboard: drag keys around it, drag new ones up from the tray, tap to change. */
 class LayoutEditorActivity : Activity() {
     private var extra = false
     private var rows = ArrayList<ArrayList<KeyDef>>()
     private val history = ArrayList<String>()
+    private val future = ArrayList<String>()
+    /** The key the buttons under the board act on. */
+    private var selected: KeyDef? = null
     private lateinit var board: Board
     private lateinit var use: CheckBox
     private lateinit var warn: TextView
     private lateinit var tabs: List<Button>
+    private lateinit var keyButtons: List<Button>
+    private lateinit var undo: Button
+    private lateinit var redo: Button
 
     private val maxRows get() = if (extra) 1 else 6
     private val prefKey get() = if (extra) "extrarow" else "layout"
@@ -100,44 +113,53 @@ class LayoutEditorActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         val pad = (8 * resources.displayMetrics.density).toInt()
-        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad); fitsSystemWindows = true }
-        fun bar(vararg b: Button) = LinearLayout(this).also { row -> b.forEach { row.addView(it, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)) } }
-        fun button(s: String, on: () -> Unit) = Button(this).apply { text = s; setAllCaps(false); setOnClickListener { on() } }
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, 0, pad, 0); fitsSystemWindows = true }
+        fun bar(vararg b: View) = LinearLayout(this).also { row -> b.forEach { row.addView(it, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)) } }
+        fun button(s: String, on: () -> Unit) = Button(this).apply { text = s; setAllCaps(false); minWidth = 0; minimumWidth = 0; setOnClickListener { on() } }
 
         tabs = listOf(button("Letters") { show(false) }, button("Extra row") { show(true) })
-        column.addView(bar(*tabs.toTypedArray()))
+        undo = button("Undo") { step(history, future) }
+        redo = button("Redo") { step(future, history) }
+        val templates = button("Templates") {
+            if (extra) change { load("@ # {tab} {left} {right} {copy} {paste}") }
+            else AlertDialog.Builder(this).setTitle("Start from")
+                .setItems(TEMPLATES.map { it.first }.toTypedArray()) { _, i -> change { load(TEMPLATES[i].second) } }
+                .show()
+        }
+        column.addView(bar(tabs[0], tabs[1], templates))
         use = CheckBox(this).apply {
             text = "Use this layout"
             setOnClickListener { KbSkin.setLocal(this@LayoutEditorActivity, "layout", if (isChecked) "custom" else "qwerty") }
         }
-        column.addView(use)
+        column.addView(bar(use, undo, redo))
         board = Board(this)
-        column.addView(ScrollView(this).apply { addView(board) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        column.addView(board, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        keyButtons = listOf(
+            button("Narrower") { resize(-0.25f) },
+            button("Wider") { resize(0.25f) },
+            button("Copy") {
+                val at = find(selected) ?: return@button
+                if (rows[at.first].size < 14) change {
+                    val twin = KeyDef.parse(rows[at.first][at.second].code())
+                    rows[at.first].add(at.second + 1, twin); selected = twin
+                }
+            },
+            button("Delete") { val at = find(selected) ?: return@button; change { rows[at.first].removeAt(at.second); selected = null } },
+            button("Edit") { val at = find(selected) ?: return@button; edit(rows[at.first][at.second]) },
+        )
+        column.addView(bar(*keyButtons.toTypedArray()))
         warn = TextView(this).apply { textSize = 12f; alpha = 0.7f }
         column.addView(warn)
-        column.addView(bar(
-            button("Add row") {
-                if (rows.size < maxRows) { snapshot(); rows.add(arrayListOf(KeyDef(LETTER, "a", "", 1f))); save() }
-            },
-            button("Start from…") {
-                if (extra) { snapshot(); load("@ # {tab} {left} {right} {copy} {paste}"); save() }
-                else AlertDialog.Builder(this).setTitle("Start from")
-                    .setItems(TEMPLATES.map { it.first }.toTypedArray()) { _, i -> snapshot(); load(TEMPLATES[i].second); save() }
-                    .show()
-            },
-            button("Undo") {
-                if (history.isNotEmpty()) { load(history.removeAt(history.size - 1)); save() }
-            },
-        ))
         setContentView(column)
         show(false)
     }
 
     private fun show(extraRow: Boolean) {
         extra = extraRow
-        history.clear()
+        history.clear(); future.clear()
+        selected = null
         tabs[0].isEnabled = extra; tabs[1].isEnabled = !extra
-        use.visibility = if (extra) View.GONE else View.VISIBLE
+        use.visibility = if (extra) View.INVISIBLE else View.VISIBLE
         use.isChecked = KbSkin.cached(this).layout == "custom"
         var text = Custom.prefs(this).getString(prefKey, "").orEmpty()
         if (text.isBlank() && !extra) text = TEMPLATES[0].second
@@ -146,13 +168,27 @@ class LayoutEditorActivity : Activity() {
     }
 
     private fun load(text: String) {
+        selected = null
         rows = ArrayList(text.lines().map { it.trim() }.filter { it.isNotEmpty() }.take(maxRows)
             .map { line -> ArrayList(line.split(Regex("\\s+")).take(14).map { KeyDef.parse(it) }) })
     }
 
     private fun asText() = rows.filter { it.isNotEmpty() }.joinToString("\n") { r -> r.joinToString(" ") { it.code() } }
 
-    private fun snapshot() { history.add(asText()); if (history.size > 40) history.removeAt(0) }
+    /** Every edit goes through here, so it can be undone. */
+    private fun change(edit: () -> Unit) {
+        history.add(asText()); if (history.size > 60) history.removeAt(0)
+        future.clear()
+        edit()
+        save()
+    }
+
+    private fun step(from: ArrayList<String>, to: ArrayList<String>) {
+        if (from.isEmpty()) return
+        to.add(asText())
+        load(from.removeAt(from.size - 1))
+        save()
+    }
 
     private fun save() {
         rows.removeAll { it.isEmpty() }
@@ -161,16 +197,35 @@ class LayoutEditorActivity : Activity() {
         refresh()
     }
 
+    private fun find(k: KeyDef?): Pair<Int, Int>? {
+        rows.forEachIndexed { ri, r -> r.forEachIndexed { i, key -> if (key === k) return ri to i } }
+        return null
+    }
+
+    private fun resize(by: Float) {
+        val at = find(selected) ?: return
+        val k = rows[at.first][at.second]
+        change { k.width = (k.width + by).coerceIn(0.5f, 10f) }
+    }
+
     private fun refresh() {
         val have = rows.flatten().filter { it.type == ACTION }.map { it.value }
         val missing = listOf("space" to "Space", "back" to "Delete", "enter" to "Enter").filter { it.first !in have }.map { it.second }
-        warn.text = if (extra || missing.isEmpty()) "Tap a key to change it. Drag to move it."
+        warn.text = if (extra || missing.isEmpty()) "Drag keys to move them. Drag new ones up from the tray. Tap twice to edit."
         else "No ${missing.joinToString(", ")} key, so the keyboard adds a bottom row."
-        board.requestLayout(); board.invalidate()
+        keyButtons.forEach { it.isEnabled = find(selected) != null }
+        undo.isEnabled = history.isNotEmpty(); redo.isEnabled = future.isNotEmpty()
+        board.invalidate()
     }
 
-    private fun edit(row: Int, index: Int, fresh: Boolean) {
-        val k = if (fresh) KeyDef(LETTER, "", "", 1f) else rows[row][index]
+    /** Puts [k] into a row at [index]; a row number past the end starts a new row. */
+    private fun place(k: KeyDef, row: Int, index: Int) {
+        if (row >= rows.size) { if (rows.size < maxRows) rows.add(arrayListOf(k)) else rows.last().add(k) }
+        else if (rows[row].size < 14) rows[row].add(index.coerceIn(0, rows[row].size), k)
+        selected = k
+    }
+
+    private fun edit(k: KeyDef, onDone: (() -> Unit)? = null) {
         val pad = (16 * resources.displayMetrics.density).toInt()
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, 0) }
         fun field(hintText: String, v: String) = EditText(this).apply { hint = hintText; setText(v) }
@@ -185,19 +240,7 @@ class LayoutEditorActivity : Activity() {
             adapter = ArrayAdapter(this@LayoutEditorActivity, android.R.layout.simple_spinner_dropdown_item, ACTIONS.map { it.second })
             setSelection(ACTIONS.indexOfFirst { it.first == k.value }.coerceAtLeast(0))
         }
-        val widthLabel = TextView(this)
-        var width = k.width
-        val widthBar = SeekBar(this).apply {
-            max = 38
-            progress = ((width - 0.5f) / 0.25f).roundToInt()
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar, v: Int, fromUser: Boolean) { if (fromUser) width = 0.5f + v * 0.25f; widthLabel.text = "Width $width" }
-                override fun onStartTrackingTouch(s: SeekBar) {}
-                override fun onStopTrackingTouch(s: SeekBar) {}
-            })
-        }
-        widthLabel.text = "Width $width"
-        listOf(type, label, hold, saved, action, widthLabel, widthBar).forEach { box.addView(it) }
+        listOf(type, label, hold, saved, action).forEach { box.addView(it) }
         fun visible(t: Int) {
             label.visibility = if (t != ACTION) View.VISIBLE else View.GONE
             hold.visibility = if (t == LETTER) View.VISIBLE else View.GONE
@@ -209,7 +252,7 @@ class LayoutEditorActivity : Activity() {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, position: Int, id: Long) = visible(position)
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
-        val dialog = AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(box) })
+        AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton("OK") { _, _ ->
                 val t = type.selectedItemPosition
                 val l = label.text.toString().filter { !it.isWhitespace() }
@@ -219,112 +262,194 @@ class LayoutEditorActivity : Activity() {
                     else -> hold.text.toString().filter { !it.isWhitespace() }
                 }
                 if ((t == LETTER && l.isEmpty()) || (t == SAVED && v.isEmpty())) return@setPositiveButton
-                snapshot()
-                val new = KeyDef(t, l, v, width)
-                if (fresh) rows[row].add(new) else rows[row][index] = new
-                save()
+                val apply = { k.type = t; k.label = l; k.value = v }
+                if (onDone == null) change { apply() } else { apply(); onDone() }
             }
             .setNegativeButton("Cancel", null)
-        if (!fresh) dialog.setNeutralButton("Delete key") { _, _ -> snapshot(); rows[row].removeAt(index); save() }
-        dialog.show()
+            .show()
     }
 
-    /** The keys as drawn. The "+" at the end of a row adds one. */
+    /** The keys as the keyboard draws them, a strip for a new row, and a tray of keys to add. */
     @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
     private inner class Board(ctx: Context) : View(ctx) {
         private val d = resources.displayMetrics.density
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
-        private val rowH = 56 * d
-        private var from: Pair<Int, Int>? = null
+        private val painter = KeyPainter()
+        private val icons = IconPainter(ctx)
+        private val skin = KbSkin.cached(ctx)
+        private val tray = listOf("" to "Letter", "=" to "Text") + ACTIONS
+        private val trayCols = 7
+        private val trayRows get() = (tray.size + trayCols - 1) / trayCols
+        /** The key being held: from the board, or a new one from the tray. */
+        private var held: KeyDef? = null
+        private var fromTray = false
         private var x0 = 0f
         private var y0 = 0f
         private var x = 0f
         private var y = 0f
         private var dragging = false
 
-        override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), (rowH * (rows.size + 1)).toInt())
+        private val trayH get() = minOf(34 * d * trayRows, height * 0.42f)
+        private val trayTop get() = height - trayH
+        /** Height of one key row, leaving one spare for starting a new row. */
+        private val rowH get() = minOf(56 * d, trayTop / (maxRows.coerceAtMost(rows.size + 1) + 0.2f))
 
-        /** Rectangles for each row; the last one of each is the "+". */
         private fun rects(): List<List<RectF>> = rows.mapIndexed { ri, r ->
-            val plus = if (r.size < 14) 0.7f else 0f
-            val total = r.sumOf { it.width.toDouble() }.toFloat() + plus
+            val total = r.sumOf { it.width.toDouble() }.toFloat()
             var at = 0f
-            val out = r.map { k -> val w = width * k.width / total; RectF(at, ri * rowH, at + w, (ri + 1) * rowH).also { at += w } }
-            if (plus > 0f) out + RectF(at, ri * rowH, width.toFloat(), (ri + 1) * rowH) else out
+            r.map { k -> val w = width * k.width / total; RectF(at, ri * rowH, at + w, (ri + 1) * rowH).also { at += w } }
         }
 
-        private fun binTop() = rows.size * rowH
+        private fun trayRect(i: Int): RectF {
+            val w = width / trayCols.toFloat(); val h = trayH / trayRows
+            val left = (i % trayCols) * w; val top = trayTop + (i / trayCols) * h
+            return RectF(left, top, left + w, top + h)
+        }
+
+        private fun trayKey(i: Int): KeyDef = when (i) {
+            0 -> KeyDef(LETTER, "?", "", 1f)
+            1 -> KeyDef(SAVED, "text", "text", 1.5f)
+            else -> KeyDef(ACTION, "", tray[i].first, if (tray[i].first == "space") 4f else 1f)
+        }
+
+        private fun words(c: Canvas, t: String, r: RectF, colour: Int, size: Float) {
+            paint.style = Paint.Style.FILL; paint.color = colour; paint.textSize = size
+            val wide = paint.measureText(t)
+            if (wide > r.width() - 6 * d) paint.textSize *= maxOf(0.5f, (r.width() - 6 * d) / wide)
+            c.drawText(t, r.centerX(), r.centerY() - (paint.ascent() + paint.descent()) / 2, paint)
+        }
+
+        private fun key(c: Canvas, k: KeyDef, r: RectF, marked: Boolean, faint: Boolean) {
+            val inner = RectF(r.left + 2 * d, r.top + 2 * d, r.right - 2 * d, r.bottom - 2 * d)
+            if (faint || (k.type == ACTION && k.value == "gap")) {
+                paint.style = Paint.Style.STROKE; paint.strokeWidth = d; paint.color = skin.c("muted")
+                c.drawRect(inner, paint)
+                if (!faint) words(c, "Gap", inner, skin.c("muted"), 12 * d)
+                return
+            }
+            painter.key(c, inner, skin, d, pressed = false, on = marked)
+            val ink = if (marked) skin.c("selectionText") else skin.c("text")
+            val icon = if (k.type == ACTION) ACTION_ICONS[k.value] else null
+            if (icon != null) icons.draw(c, icon, inner.centerX(), inner.centerY(), minOf(inner.width(), inner.height()) * 0.24f, ink, false, false)
+            else if (k.type == ACTION && k.value == "space") {
+                paint.style = Paint.Style.FILL; paint.color = skin.c("muted")
+                c.drawRect(inner.centerX() - inner.width() * 0.2f, inner.centerY() - d, inner.centerX() + inner.width() * 0.2f, inner.centerY() + d, paint)
+            } else words(c, k.shown, inner, ink, minOf(18 * d, inner.height() * 0.45f))
+        }
 
         override fun onDraw(c: Canvas) {
-            val dark = resources.configuration.uiMode and 0x30 == 0x20
-            val ink = if (dark) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
-            val key = if (dark) 0xFF3A3F47.toInt() else 0xFFDDDDDD.toInt()
+            c.drawColor(skin.cOr("kbBack", "face"))
             val all = rects()
-            fun tile(r: RectF, text: String, fill: Int, dim: Boolean) {
-                paint.color = fill
-                val inner = RectF(r.left + 2 * d, r.top + 3 * d, r.right - 2 * d, r.bottom - 3 * d)
-                c.drawRoundRect(inner, 4 * d, 4 * d, paint)
-                paint.color = ink; paint.alpha = if (dim) 100 else 255
-                paint.textSize = 14 * d
-                val wide = paint.measureText(text)
-                if (wide > inner.width() - 4 * d) paint.textSize *= maxOf(0.55f, (inner.width() - 4 * d) / wide)
-                c.drawText(text, r.centerX(), r.centerY() - (paint.ascent() + paint.descent()) / 2, paint)
-                paint.alpha = 255
-            }
             all.forEachIndexed { ri, rs ->
                 rs.forEachIndexed { i, r ->
-                    val k = rows[ri].getOrNull(i)
-                    if (k == null) tile(r, "+", 0x22888888, false)
-                    else tile(r, k.shown, if (dragging && from == ri to i) 0x22888888 else key, k.type == ACTION && k.value == "gap")
+                    val k = rows[ri][i]
+                    key(c, k, r, marked = k === selected, faint = dragging && k === held)
                 }
             }
-            val f = from
-            if (dragging && f != null) {
-                val bin = RectF(0f, binTop(), width.toFloat(), binTop() + rowH)
-                tile(bin, "Drop here to delete", if (y >= binTop()) 0x88D32F2F.toInt() else 0x33D32F2F, false)
-                val src = all[f.first][f.second]
-                val ghost = RectF(x - src.width() / 2, y - rowH, x + src.width() / 2, y)
-                tile(ghost, rows[f.first][f.second].shown, 0xCC3D7BFF.toInt(), false)
+            if (rows.size < maxRows) {
+                val zone = RectF(4 * d, rows.size * rowH + 3 * d, width - 4 * d, (rows.size + 1) * rowH - 3 * d)
+                paint.style = Paint.Style.STROKE; paint.strokeWidth = d; paint.color = skin.c("muted")
+                c.drawRect(zone, paint)
+                words(c, "Drag a key here for a new row", zone, skin.c("muted"), 12 * d)
             }
+            paint.style = Paint.Style.FILL; paint.color = skin.c("window")
+            c.drawRect(0f, trayTop, width.toFloat(), height.toFloat(), paint)
+            tray.forEachIndexed { i, entry ->
+                val r = trayRect(i)
+                val inner = RectF(r.left + 2 * d, r.top + 2 * d, r.right - 2 * d, r.bottom - 2 * d)
+                painter.key(c, inner, skin, d, pressed = false, on = false)
+                val icon = ACTION_ICONS[entry.first]
+                if (icon != null) icons.draw(c, icon, r.centerX(), r.centerY(), minOf(r.width(), r.height()) * 0.24f, skin.c("text"), false, false)
+                else words(c, entry.second, inner, skin.c("text"), 12 * d)
+            }
+            val k = held
+            if (dragging && k != null) {
+                val overTray = y >= trayTop
+                if (!overTray) marker(c)
+                val w = 52 * d
+                val ghost = RectF(x - w / 2, y - rowH - 8 * d, x + w / 2, y - 8 * d)
+                key(c, k, ghost, marked = true, faint = false)
+                if (overTray && !fromTray) {
+                    paint.style = Paint.Style.FILL; paint.color = 0x99D32F2F.toInt()
+                    c.drawRect(0f, trayTop, width.toFloat(), height.toFloat(), paint)
+                    words(c, "Drop to delete", RectF(0f, trayTop, width.toFloat(), height.toFloat()), 0xFFFFFFFF.toInt(), 18 * d)
+                }
+            }
+        }
+
+        /** The row and position a key dropped here would take. */
+        private fun target(): Pair<Int, Int> {
+            val row = (y / rowH).toInt().coerceIn(0, rows.size)
+            if (row >= rows.size) return rows.size to 0
+            val at = rects()[row].indexOfFirst { it.centerX() > x }
+            return row to if (at < 0) rows[row].size else at
+        }
+
+        private fun marker(c: Canvas) {
+            val (row, at) = target()
+            val rs = rects()
+            paint.style = Paint.Style.FILL; paint.color = skin.c("selection")
+            if (row >= rows.size) { c.drawRect(8 * d, row * rowH, width - 8 * d, row * rowH + 4 * d, paint); return }
+            val mx = if (at < rs[row].size) rs[row][at].left else rs[row].last().right
+            c.drawRect(mx - 2 * d, row * rowH, mx + 2 * d, (row + 1) * rowH, paint)
         }
 
         override fun onTouchEvent(e: MotionEvent): Boolean {
             x = e.x; y = e.y
-            val hit = rects().withIndex().firstNotNullOfOrNull { (ri, rs) -> rs.indexOfFirst { it.contains(e.x, e.y) }.takeIf { it >= 0 }?.let { ri to it } }
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { from = hit; x0 = x; y0 = y; dragging = false }
+                MotionEvent.ACTION_DOWN -> {
+                    x0 = x; y0 = y; dragging = false
+                    fromTray = y >= trayTop
+                    held = if (fromTray) tray.indices.firstOrNull { trayRect(it).contains(x, y) }?.let { trayKey(it) }
+                    else rects().withIndex().firstNotNullOfOrNull { (ri, rs) -> rs.indexOfFirst { it.contains(x, y) }.takeIf { it >= 0 }?.let { rows[ri][it] } }
+                }
                 MotionEvent.ACTION_MOVE -> {
-                    val f = from
-                    if (!dragging && f != null && f.second < rows[f.first].size && (abs(x - x0) > 10 * d || abs(y - y0) > 10 * d)) {
-                        dragging = true
-                        parent.requestDisallowInterceptTouchEvent(true)
-                    }
+                    if (!dragging && held != null && (abs(x - x0) > 10 * d || abs(y - y0) > 10 * d)) dragging = true
                     invalidate()
                 }
                 MotionEvent.ACTION_UP -> {
-                    val f = from
-                    if (f != null && dragging) drop(f)
-                    else if (f != null && f == hit) edit(f.first, f.second, f.second >= rows[f.first].size)
-                    from = null; dragging = false; invalidate()
+                    val k = held
+                    if (k != null) { if (dragging) drop(k) else tap(k) }
+                    else if (!fromTray) { selected = null; refresh() }
+                    held = null; dragging = false; invalidate()
                 }
-                MotionEvent.ACTION_CANCEL -> { from = null; dragging = false; invalidate() }
+                MotionEvent.ACTION_CANCEL -> { held = null; dragging = false; invalidate() }
             }
             return true
         }
 
-        private fun drop(f: Pair<Int, Int>) {
-            snapshot()
-            val source = rows[f.first]
-            if (y >= binTop()) { source.removeAt(f.second); save(); return }
-            val ri = (y / rowH).toInt().coerceIn(0, rows.size - 1)
-            val target = rows[ri]
-            if (target !== source && target.size >= 14) return
-            // Before the first key whose middle is right of the finger.
-            var at = rects()[ri].take(target.size).indexOfFirst { it.centerX() > x }.let { if (it < 0) target.size else it }
-            val k = source.removeAt(f.second)
-            if (target === source && f.second < at) at--
-            target.add(at.coerceIn(0, target.size), k)
-            save()
+        private fun tap(k: KeyDef) {
+            if (fromTray) add(k, selected?.let { find(it) }?.let { it.first to it.second + 1 } ?: (maxOf(0, rows.size - 1) to 99))
+            else if (selected === k) edit(k)
+            else { selected = k; refresh() }
+        }
+
+        /** Adds a key from the tray; a letter or saved text is filled in first. */
+        private fun add(k: KeyDef, at: Pair<Int, Int>) {
+            if (k.type == ACTION) change { place(k, at.first, at.second) }
+            else {
+                if (k.label == "?") k.label = ""
+                if (k.type == SAVED) { k.label = ""; k.value = "" }
+                edit(k) { change { place(k, at.first, at.second) } }
+            }
+        }
+
+        private fun drop(k: KeyDef) {
+            if (y >= trayTop) {
+                if (!fromTray) find(k)?.let { at -> change { rows[at.first].removeAt(at.second); selected = null } }
+                return
+            }
+            val (row, index) = target()
+            if (fromTray) { add(k, row to index); return }
+            val from = find(k) ?: return
+            val source = rows[from.first]
+            val same = row == from.first
+            if (!same && row < rows.size && rows[row].size >= 14) return
+            if (row >= rows.size && (rows.size >= maxRows || source.size == 1)) return
+            change {
+                source.removeAt(from.second)
+                place(k, row, if (same && from.second < index) index - 1 else index)
+            }
         }
     }
 }

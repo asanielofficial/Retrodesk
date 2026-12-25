@@ -259,8 +259,8 @@ private fun RowScope.CaptionButtons(s: LauncherState, w: Win) {
 @Composable
 fun WinIcon(s: LauncherState, w: Win, size: androidx.compose.ui.unit.Dp) {
     val app = if (w.kind == Builtin.APPWIN) s.repo.find(w.arg ?: "") else null
-    if (app != null) Image(app.icon, app.label, Modifier.size(size))
-    else Image(Glyphs.forBuiltin(w.kind), null, Modifier.size(size))
+    if (app != null) EntryIcon(s, app.key, size)
+    else GIcon(Glyphs.forBuiltin(w.kind), null, Modifier.size(size))
 }
 
 /** Where a dragged window will land, drawn under it. */

@@ -96,6 +96,7 @@ class RetroIme : InputMethodService() {
         offerThemes()
         Custom.prefs(this).registerOnSharedPreferenceChangeListener(onLook)
         getSharedPreferences("local", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(onLook)
+        IconChoices.watch(this, onLook, true)
     }
 
     /** Theme changes show at once, so the editor's try-it box follows along. Held here so it is not collected. */
@@ -112,6 +113,7 @@ class RetroIme : InputMethodService() {
     override fun onDestroy() {
         Custom.prefs(this).unregisterOnSharedPreferenceChangeListener(onLook)
         getSharedPreferences("local", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(onLook)
+        IconChoices.watch(this, onLook, false)
         root?.drop(); Clips.stop(); dict.flush(); super.onDestroy() }
 
     override fun onEvaluateFullscreenMode() = false

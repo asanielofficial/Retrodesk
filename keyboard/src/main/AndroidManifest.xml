@@ -26,6 +26,11 @@
             android:exported="false"
             android:theme="@android:style/Theme.DeviceDefault.DayNight" />
         <activity
+            android:name=".KeyIconsActivity"
+            android:label="Icons"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.DayNight" />
+        <activity
             android:name=".KaomojiActivity"
             android:label="My kaomoji"
             android:exported="false"

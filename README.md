@@ -200,3 +200,10 @@ To build from a terminal instead, run `gradle wrapper` once to create `gradlew`,
 - **Theme editor** rebuilt: a live keyboard on top (tap it to pick a part), themes as thumbnails, your own saved themes (hold to delete), a colour picker, style samples, shape sliders and Undo.
 - A **Themes** button (palette) is added to the toolbar once; drag it off if unwanted.
 - Theme changes apply to an open keyboard at once.
+
+## v4.4 notes (HyperBoard 2.3)
+
+- **Icons (RetroDesk):** Control Panel > Icons, or hold a desktop icon > Change icon. Any app, folder or system icon can take your picture or another built-in icon. Not part of settings backup.
+- **Icons (keyboard):** Themes screen > Icons. Characters, emoji or a picture for any key or tool icon.
+- **Layout editor:** drawn in your theme; drag new keys up from the tray, drag below the last row for a new row, select for width/copy/delete, undo and redo.
+- **Theme editor (RetroDesk):** tap the preview to pick a part, colour square and hue bar, swatch grid, accent presets, sections, undo and redo.

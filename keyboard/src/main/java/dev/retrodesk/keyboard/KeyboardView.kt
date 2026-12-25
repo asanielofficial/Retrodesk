@@ -153,6 +153,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
 
     fun relayout(keepScroll: Boolean = false) {
         loadBackground()
+        icons.reload()
         if (!keepScroll) { scrollY = 0f; cat = 0; stripScroll = 0f; dragId = null }
         if (kaoTab.isEmpty()) kaoTab = if (Kaomoji.recents(context).isEmpty()) "happy" else "recent"
         alts = emptyList()
@@ -550,163 +551,10 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
         c.drawText(t, cx, cy - (text.ascent() + text.descent()) / 2f, text)
     }
 
-    private fun icon(c: Canvas, kind: String, cx: Float, cy: Float, s: Float, col: Int, filled: Boolean, solid: Boolean) {
-        paint.color = col; paint.shader = null
-        val sw = maxOf(1.5f, 1.6f * d)
-        paint.strokeWidth = sw; paint.strokeCap = Paint.Cap.ROUND; paint.strokeJoin = Paint.Join.ROUND
-        paint.style = if (filled || solid) Paint.Style.FILL_AND_STROKE else Paint.Style.STROKE
-        path.reset()
-        val h = s
-        when (kind) {
-            "shift" -> {
-                path.moveTo(cx, cy - h); path.lineTo(cx + h, cy); path.lineTo(cx + h / 2, cy); path.lineTo(cx + h / 2, cy + h)
-                path.lineTo(cx - h / 2, cy + h); path.lineTo(cx - h / 2, cy); path.lineTo(cx - h, cy); path.close(); c.drawPath(path, paint)
-            }
-            "back" -> {
-                paint.style = Paint.Style.STROKE
-                path.moveTo(cx - h * 1.1f, cy); path.lineTo(cx - h * 0.4f, cy - h * 0.8f); path.lineTo(cx + h * 1.1f, cy - h * 0.8f)
-                path.lineTo(cx + h * 1.1f, cy + h * 0.8f); path.lineTo(cx - h * 0.4f, cy + h * 0.8f); path.close(); c.drawPath(path, paint)
-                c.drawLine(cx - h * 0.1f, cy - h * 0.35f, cx + h * 0.6f, cy + h * 0.35f, paint)
-                c.drawLine(cx + h * 0.6f, cy - h * 0.35f, cx - h * 0.1f, cy + h * 0.35f, paint)
-            }
-            "enter" -> {
-                paint.style = Paint.Style.STROKE
-                path.moveTo(cx + h, cy - h * 0.7f); path.lineTo(cx + h, cy + h * 0.1f); path.lineTo(cx - h, cy + h * 0.1f)
-                path.moveTo(cx - h * 0.4f, cy - h * 0.5f); path.lineTo(cx - h, cy + h * 0.1f); path.lineTo(cx - h * 0.4f, cy + h * 0.7f); c.drawPath(path, paint)
-            }
-            "go" -> {
-                paint.style = Paint.Style.STROKE
-                path.moveTo(cx - h, cy); path.lineTo(cx + h, cy); path.moveTo(cx + h * 0.3f, cy - h * 0.7f); path.lineTo(cx + h, cy); path.lineTo(cx + h * 0.3f, cy + h * 0.7f); c.drawPath(path, paint)
-            }
-            "check" -> {
-                paint.style = Paint.Style.STROKE
-                path.moveTo(cx - h, cy); path.lineTo(cx - h * 0.3f, cy + h * 0.7f); path.lineTo(cx + h, cy - h * 0.7f); c.drawPath(path, paint)
-            }
-            "search" -> {
-                paint.style = Paint.Style.STROKE
-                c.drawCircle(cx - h * 0.2f, cy - h * 0.2f, h * 0.65f, paint)
-                c.drawLine(cx + h * 0.25f, cy + h * 0.25f, cx + h, cy + h, paint)
-            }
-            "smile" -> {
-                paint.style = Paint.Style.STROKE
-                c.drawCircle(cx, cy, h, paint)
-                paint.style = Paint.Style.FILL
-                c.drawCircle(cx - h * 0.35f, cy - h * 0.25f, sw * 0.7f, paint); c.drawCircle(cx + h * 0.35f, cy - h * 0.25f, sw * 0.7f, paint)
-                paint.style = Paint.Style.STROKE
-                rf.set(cx - h * 0.55f, cy - h * 0.35f, cx + h * 0.55f, cy + h * 0.55f); c.drawArc(rf, 20f, 140f, false, paint)
-            }
-            "clip" -> {
-                paint.style = Paint.Style.STROKE
-                rf.set(cx - h * 0.75f, cy - h * 0.85f, cx + h * 0.75f, cy + h); c.drawRoundRect(rf, 2 * d, 2 * d, paint)
-                paint.style = Paint.Style.FILL
-                rf.set(cx - h * 0.35f, cy - h * 1.05f, cx + h * 0.35f, cy - h * 0.6f); c.drawRect(rf, paint)
-            }
-            "trash" -> {
-                paint.style = Paint.Style.STROKE
-                c.drawLine(cx - h * 0.9f, cy - h * 0.6f, cx + h * 0.9f, cy - h * 0.6f, paint)
-                rf.set(cx - h * 0.65f, cy - h * 0.6f, cx + h * 0.65f, cy + h); c.drawRect(rf, paint)
-                c.drawLine(cx - h * 0.3f, cy - h * 0.9f, cx + h * 0.3f, cy - h * 0.9f, paint)
-            }
-            "star" -> {
-                paint.style = Paint.Style.FILL_AND_STROKE
-                for (i in 0 until 10) {
-                    val rad = if (i % 2 == 0) h else h * 0.42f
-                    val ang = Math.PI * i / 5 - Math.PI / 2
-                    val px = cx + (rad * Math.cos(ang)).toFloat(); val py = cy + (rad * Math.sin(ang)).toFloat()
-                    if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
-                }
-                path.close(); c.drawPath(path, paint)
-            }
-            "gear" -> {
-                paint.style = Paint.Style.STROKE
-                c.drawCircle(cx, cy, h * 0.6f, paint)
-                c.drawCircle(cx, cy, h * 0.2f, paint)
-                for (i in 0 until 8) {
-                    val a = Math.PI * i / 4
-                    val co = Math.cos(a).toFloat(); val si = Math.sin(a).toFloat()
-                    c.drawLine(cx + co * h * 0.65f, cy + si * h * 0.65f, cx + co * h, cy + si * h, paint)
-                }
-            }
-            "tools" -> {
-                paint.style = Paint.Style.STROKE
-                for (dx in listOf(-0.75f, 0.1f)) for (dy in listOf(-0.75f, 0.1f)) c.drawRect(cx + dx * h, cy + dy * h, cx + (dx + 0.65f) * h, cy + (dy + 0.65f) * h, paint)
-            }
-            "sticker" -> {
-                paint.style = Paint.Style.STROKE
-                path.moveTo(cx - h, cy - h); path.lineTo(cx + h, cy - h); path.lineTo(cx + h, cy + h * 0.2f); path.lineTo(cx + h * 0.2f, cy + h)
-                path.lineTo(cx - h, cy + h); path.close(); c.drawPath(path, paint)
-                c.drawLine(cx + h * 0.2f, cy + h, cx + h * 0.2f, cy + h * 0.2f, paint); c.drawLine(cx + h * 0.2f, cy + h * 0.2f, cx + h, cy + h * 0.2f, paint)
-            }
-            "image" -> {
-                paint.style = Paint.Style.STROKE
-                c.drawRect(cx - h, cy - h * 0.8f, cx + h, cy + h * 0.8f, paint)
-                path.moveTo(cx - h, cy + h * 0.5f); path.lineTo(cx - h * 0.3f, cy - h * 0.2f); path.lineTo(cx + h * 0.2f, cy + h * 0.3f)
-                path.lineTo(cx + h * 0.5f, cy); path.lineTo(cx + h, cy + h * 0.5f); c.drawPath(path, paint)
-            }
-            "edit" -> {
-                paint.style = Paint.Style.STROKE
-                c.drawLine(cx, cy - h, cx, cy + h, paint)
-                c.drawLine(cx - h * 0.4f, cy - h, cx + h * 0.4f, cy - h, paint); c.drawLine(cx - h * 0.4f, cy + h, cx + h * 0.4f, cy + h, paint)
-            }
-            "kit" -> {
-                paint.style = Paint.Style.STROKE
-                c.drawRect(cx - h, cy - h * 0.3f, cx + h, cy + h * 0.8f, paint)
-                c.drawRect(cx - h * 0.4f, cy - h * 0.8f, cx + h * 0.4f, cy - h * 0.3f, paint)
-                c.drawLine(cx - h, cy + h * 0.15f, cx + h, cy + h * 0.15f, paint)
-            }
-            "palette" -> {
-                paint.style = Paint.Style.STROKE
-                c.drawCircle(cx, cy, h, paint)
-                paint.style = Paint.Style.FILL
-                c.drawCircle(cx - h * 0.45f, cy - h * 0.2f, h * 0.18f, paint); c.drawCircle(cx, cy - h * 0.5f, h * 0.18f, paint)
-                c.drawCircle(cx + h * 0.45f, cy - h * 0.2f, h * 0.18f, paint); c.drawCircle(cx + h * 0.25f, cy + h * 0.45f, h * 0.26f, paint)
-            }
-            "incognito" -> {
-                paint.style = Paint.Style.STROKE
-                c.drawCircle(cx - h * 0.55f, cy + h * 0.3f, h * 0.4f, paint); c.drawCircle(cx + h * 0.55f, cy + h * 0.3f, h * 0.4f, paint)
-                c.drawLine(cx - h * 0.15f, cy + h * 0.3f, cx + h * 0.15f, cy + h * 0.3f, paint)
-                c.drawLine(cx - h, cy - h * 0.3f, cx + h, cy - h * 0.3f, paint)
-                c.drawLine(cx - h * 0.5f, cy - h * 0.3f, cx - h * 0.3f, cy - h * 0.9f, paint); c.drawLine(cx - h * 0.3f, cy - h * 0.9f, cx + h * 0.3f, cy - h * 0.9f, paint)
-                c.drawLine(cx + h * 0.3f, cy - h * 0.9f, cx + h * 0.5f, cy - h * 0.3f, paint)
-            }
-            "gif" -> {
-                paint.style = Paint.Style.FILL
-                text.textSize = h * 1.5f; text.color = col
-                c.drawText("GIF", cx, cy - (text.ascent() + text.descent()) / 2f, text)
-            }
-            "close" -> {
-                paint.style = Paint.Style.STROKE
-                c.drawLine(cx - h * 0.7f, cy - h * 0.7f, cx + h * 0.7f, cy + h * 0.7f, paint); c.drawLine(cx + h * 0.7f, cy - h * 0.7f, cx - h * 0.7f, cy + h * 0.7f, paint)
-            }
-            "expand" -> {
-                paint.style = Paint.Style.STROKE
-                path.moveTo(cx - h * 0.2f, cy - h * 0.6f); path.lineTo(cx - h, cy); path.lineTo(cx - h * 0.2f, cy + h * 0.6f)
-                path.moveTo(cx + h * 0.2f, cy - h * 0.6f); path.lineTo(cx + h, cy); path.lineTo(cx + h * 0.2f, cy + h * 0.6f); c.drawPath(path, paint)
-            }
-            "hide" -> {
-                paint.style = Paint.Style.STROKE
-                path.moveTo(cx - h, cy - h * 0.4f); path.lineTo(cx, cy + h * 0.5f); path.lineTo(cx + h, cy - h * 0.4f); c.drawPath(path, paint)
-            }
-            "lock" -> {
-                paint.style = Paint.Style.FILL
-                rf.set(cx - h * 0.8f, cy - h * 0.1f, cx + h * 0.8f, cy + h * 0.9f); c.drawRect(rf, paint)
-                paint.style = Paint.Style.STROKE
-                rf.set(cx - h * 0.5f, cy - h * 0.9f, cx + h * 0.5f, cy + h * 0.3f); c.drawArc(rf, 180f, 180f, false, paint)
-                c.drawLine(cx - h * 0.5f, cy - h * 0.3f, cx - h * 0.5f, cy, paint); c.drawLine(cx + h * 0.5f, cy - h * 0.3f, cx + h * 0.5f, cy, paint)
-            }
-            "left", "right", "up", "down" -> {
-                paint.style = Paint.Style.FILL
-                when (kind) {
-                    "right" -> { path.moveTo(cx + h, cy); path.lineTo(cx - h * 0.7f, cy - h * 0.8f); path.lineTo(cx - h * 0.7f, cy + h * 0.8f) }
-                    "left" -> { path.moveTo(cx - h, cy); path.lineTo(cx + h * 0.7f, cy - h * 0.8f); path.lineTo(cx + h * 0.7f, cy + h * 0.8f) }
-                    "up" -> { path.moveTo(cx, cy - h * 0.9f); path.lineTo(cx + h * 0.9f, cy + h * 0.6f); path.lineTo(cx - h * 0.9f, cy + h * 0.6f) }
-                    else -> { path.moveTo(cx, cy + h * 0.9f); path.lineTo(cx + h * 0.9f, cy - h * 0.6f); path.lineTo(cx - h * 0.9f, cy - h * 0.6f) }
-                }
-                path.close(); c.drawPath(path, paint)
-            }
-        }
-        paint.style = Paint.Style.FILL
-    }
+    private val icons = IconPainter(context)
+
+    private fun icon(c: Canvas, kind: String, cx: Float, cy: Float, s: Float, col: Int, filled: Boolean, solid: Boolean) =
+        icons.draw(c, kind, cx, cy, s, col, filled, solid)
 
     private fun drawStrip(c: Canvas) {
         val s = skin
@@ -749,6 +597,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
     }
 
     private fun toolFace(c: Canvas, tool: Tool, cx: Float, cy: Float, size: Float, col: Int) {
+        if (icons.own(c, tool.icon ?: tool.id, cx, cy, size, col)) return
         if (tool.icon != null) { icon(c, tool.icon, cx, cy, size, col, false, false); return }
         paint.style = Paint.Style.FILL
         text.textSize = size * (if (tool.glyph.length > 3) 1.6f else 2.1f)

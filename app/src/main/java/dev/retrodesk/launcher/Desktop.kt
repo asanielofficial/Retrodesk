@@ -84,6 +84,8 @@ fun DesktopBackground(s: LauncherState) {
                             MenuItem("Add a shortcut…") { s.allPrograms = true; s.startOpen = true },
                             MenuItem("Add a widget…") { s.open(Builtin.GADGETS) },
                             MenuItem("Wallpaper…") { s.open(Builtin.DISPLAY, tab = 1) },
+                            MenuItem("Edit theme…") { s.open(Builtin.DISPLAY, tab = 8) },
+                            MenuItem("Icons…") { IconStore.target = null; s.open(Builtin.DISPLAY, tab = 9) },
                             MenuItem("-"),
                             // Menu choices apply at once (THEMING.md section 5).
                             MenuItem("Theme", sub = Themes.all(Theme.dark).map { t ->
@@ -247,8 +249,15 @@ private fun DeskIcon(s: LauncherState, item: DeskItem, cellW: Float, cellH: Floa
     }
 }
 
+private fun changeIcon(s: LauncherState, key: String) = MenuItem("Change icon…") {
+    // A built-in program's icon is a glyph, so changing it changes it everywhere.
+    IconStore.target = Builtin.of(key)?.let { "g:" + Glyphs.forBuiltin(it).name } ?: "k:$key"
+    s.open(Builtin.DISPLAY, tab = 9)
+}
+
 fun iconMenu(s: LauncherState, key: String): List<MenuItem> = buildList {
     add(MenuItem("Open", bold = true) { s.launch(key) })
+    add(changeIcon(s, key))
     if (s.canOpenNew(key)) add(MenuItem("Open in new window") { s.launchNew(key) })
     if (s.folder(key) != null) {
         add(MenuItem("Rename…") { s.open(Builtin.RENAME, arg = key) })

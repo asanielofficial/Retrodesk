@@ -148,7 +148,7 @@ fun CommandPrompt(s: LauncherState, w: Win) {
 }
 
 internal fun banner(): List<String> = listOf(
-    "RetroDesk [Version " + "4.3" + "]",
+    "RetroDesk [Version " + "4.4" + "]",
     if (ShizukuBridge.service != null) "Commands run as the shell user (Shizuku)." else "Shizuku is off: commands run with RetroDesk's own access.",
     "Type HELP for commands.", "",
 )
@@ -173,7 +173,7 @@ fun RunDialog(s: LauncherState, w: Win) {
     }
     Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.foundation.Image(Glyphs.run, null, Modifier.size(32.dp))
+            GIcon(Glyphs.run, null, Modifier.size(32.dp))
             T("Type the name of a program, folder or web address.", Modifier.weight(1f), size = 13.sp)
         }
         BasicTextField(

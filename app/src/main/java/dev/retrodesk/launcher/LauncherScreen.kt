@@ -270,7 +270,7 @@ private fun Balloon(s: LauncherState, n: TrayNotif, modifier: Modifier) {
     val app = s.repo.byPackage(n.pkg)
     Pressable(modifier.widthIn(max = 290.dp), onClick = { s.openNotifApp(n) }) {
         Row(look.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (app != null) Image(app.icon, null, Modifier.size(26.dp)) else Image(Glyphs.bell, null, Modifier.size(26.dp))
+            if (app != null) Image(app.icon, null, Modifier.size(26.dp)) else GIcon(Glyphs.bell, null, Modifier.size(26.dp))
             Column(Modifier.weight(1f, fill = false)) {
                 T(n.title.ifBlank { app?.label ?: "" }, bold = true, maxLines = 1)
                 if (n.text.isNotBlank()) T(n.text, maxLines = 3, size = 13.sp)
@@ -359,7 +359,7 @@ private fun DragChip(s: LauncherState, d: FileDrag, origin: Offset) {
             .selectionFill().padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        androidx.compose.foundation.Image(if (d.files[0].isDirectory) Glyphs.folder else Glyphs.forFile(d.files[0].name), null, Modifier.size(20.dp))
+        GIcon(if (d.files[0].isDirectory) Glyphs.folder else Glyphs.forFile(d.files[0].name), null, Modifier.size(20.dp))
         T(if (d.files.size > 1) "${d.files.size} items" else d.files[0].name, color = Pal.selectionText, size = 12.sp, maxLines = 1)
     }
 }

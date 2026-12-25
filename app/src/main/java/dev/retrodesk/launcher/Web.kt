@@ -120,7 +120,7 @@ fun WebExplorer(s: LauncherState, w: Win) {
             Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp).height(36.dp).field(k).padding(start = 6.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Image(if (t?.secure == true) Glyphs.padlock else Glyphs.web, if (t?.secure == true) "Secure" else null, Modifier.size(18.dp))
+            GIcon(if (t?.secure == true) Glyphs.padlock else Glyphs.web, if (t?.secure == true) "Secure" else null, Modifier.size(18.dp))
             if (s.torWeb) T(if (TorNet.ready) "Tor" else "Tor…", size = 11.sp, bold = true, color = if (TorNet.ready) Pal.text else Pal.alert, maxLines = 1)
             BasicTextField(
                 address, { address = it },
@@ -132,7 +132,7 @@ fun WebExplorer(s: LauncherState, w: Win) {
                 keyboardActions = KeyboardActions(onGo = { page.go(address); focus.clearFocus() }),
             )
             Pressable(onClick = { page.go(address); focus.clearFocus() }) {
-                Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { Image(Glyphs.navForward, "Go", Modifier.size(20.dp)) }
+                Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { GIcon(Glyphs.navForward, "Go", Modifier.size(20.dp)) }
             }
         }
 
@@ -197,7 +197,7 @@ fun WebExplorer(s: LauncherState, w: Win) {
                 Modifier.weight(1f), color = Pal.muted, size = 12.sp, maxLines = 1,
             )
             if (t?.loading == true) UsageBar(k, t.progress / 100f, Modifier.width(90.dp))
-            if (t?.secure == true) Image(Glyphs.padlock, "Secure", Modifier.size(14.dp))
+            if (t?.secure == true) GIcon(Glyphs.padlock, "Secure", Modifier.size(14.dp))
         }
     }
 }
@@ -233,7 +233,7 @@ private fun TabOverview(s: LauncherState, page: WebPage) {
                         .padding(8.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Image(if (tab.private) Glyphs.padlock else Glyphs.web, null, Modifier.size(22.dp))
+                    GIcon(if (tab.private) Glyphs.padlock else Glyphs.web, null, Modifier.size(22.dp))
                     Column(Modifier.weight(1f)) {
                         T(tab.title.ifBlank { tab.url.ifBlank { "New tab" } }, color = if (on) Pal.selectionText else Pal.text, size = 14.sp, maxLines = 1)
                         T((if (tab.private) "Private  ·  " else "") + tab.url, color = if (on) Pal.selectionMuted else Pal.muted, size = 11.sp, maxLines = 1)
@@ -320,7 +320,7 @@ private fun ToolButton(
             else -> Modifier.background(Pal.selection.copy(alpha = 0.18f), RoundedCornerShape(3.dp))
         }
         Box(look.size(36.dp, 36.dp), contentAlignment = Alignment.Center) {
-            if (icon != null) Image(icon, label, Modifier.size(24.dp), alpha = if (enabled) 1f else 0.35f)
+            if (icon != null) GIcon(icon, label, Modifier.size(24.dp), alpha = if (enabled) 1f else 0.35f)
             else T("▾", color = Pal.text, size = 16.sp)
         }
     }
@@ -439,7 +439,7 @@ private fun UrlList(s: LauncherState, history: Boolean) {
     Column(Modifier.fillMaxSize().padding(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Box(Modifier.fillMaxWidth().height(30.dp).field(k).padding(horizontal = 6.dp), contentAlignment = Alignment.CenterStart) {
             BasicTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, textStyle = TextStyle(fontSize = 14.sp, color = Pal.text), cursorBrush = SolidColor(Pal.text))
-            if (q.isEmpty()) Image(Glyphs.search, null, Modifier.size(16.dp).align(Alignment.CenterEnd), alpha = 0.5f)
+            if (q.isEmpty()) GIcon(Glyphs.search, null, Modifier.size(16.dp).align(Alignment.CenterEnd), alpha = 0.5f)
         }
         Box(Modifier.weight(1f).fillMaxWidth().field(k)) {
             if (shown.isEmpty()) T(if (history) "No history." else "No favorites.", Modifier.padding(10.dp), color = Pal.muted)
@@ -458,7 +458,7 @@ private fun UrlList(s: LauncherState, history: Boolean) {
                             Pressable(enabled = idx > 0, onClick = { save(items.toMutableList().also { l -> l.add(idx - 1, l.removeAt(idx)) }) }) { Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { T("▲", size = 11.sp, color = if (idx > 0) Pal.text else Pal.muted) } }
                             Pressable(enabled = idx in 0 until items.lastIndex, onClick = { save(items.toMutableList().also { l -> l.add(idx + 1, l.removeAt(idx)) }) }) { Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { T("▼", size = 11.sp, color = if (idx in 0 until items.lastIndex) Pal.text else Pal.muted) } }
                         } else Pressable(onClick = { if (s.prefs.webFavorites.none { it.second == u }) s.prefs.webFavorites = s.prefs.webFavorites + (title to u) }) {
-                            Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { Image(Glyphs.navStar, "Add to Favorites", Modifier.size(18.dp)) }
+                            Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { GIcon(Glyphs.navStar, "Add to Favorites", Modifier.size(18.dp)) }
                         }
                         Pressable(onClick = { save(items.filter { it.second != u }) }) { Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { T("✕", size = 12.sp) } }
                     }

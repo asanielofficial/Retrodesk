@@ -93,7 +93,7 @@ fun CameraApp(s: LauncherState, w: Win) {
     val owner = remember { generateSequence(ctx) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<LifecycleOwner>().firstOrNull() }
     if (!s.camOk) {
         Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
-            Image(Glyphs.camera, null, Modifier.size(48.dp))
+            GIcon(Glyphs.camera, null, Modifier.size(48.dp))
             T("Camera needs permission.", align = TextAlign.Center)
             SkinButton(k, "Allow") { s.requestCameraAccess() }
         }
@@ -257,7 +257,7 @@ fun CameraApp(s: LauncherState, w: Win) {
                     val t = thumb
                     if (t != null) Pressable(Modifier.fillMaxSize(), onLongClick = { gallery() }, onClick = { last?.let { s.openPath(it) } ?: gallery() }) { _ ->
                         Image(t, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    } else Pressable(Modifier.fillMaxSize(), onClick = { gallery() }) { _ -> Image(Glyphs.camera, null, Modifier.fillMaxSize().padding(10.dp)) }
+                    } else Pressable(Modifier.fillMaxSize(), onClick = { gallery() }) { _ -> GIcon(Glyphs.camera, null, Modifier.fillMaxSize().padding(10.dp)) }
                 }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     val ring = Pal.text

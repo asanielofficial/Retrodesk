@@ -173,7 +173,7 @@ private fun AppTaskButton(s: LauncherState, w: AndroidWin) {
             },
         )
         Box(m, contentAlignment = Alignment.Center) {
-            if (app != null) Image(app.icon, app.label, Modifier.size(24.dp)) else Image(Glyphs.gadget, null, Modifier.size(24.dp))
+            if (app != null) EntryIcon(s, app.key, 24.dp) else GIcon(Glyphs.gadget, null, Modifier.size(24.dp))
         }
     }
 }
@@ -215,7 +215,7 @@ private fun StartButton(s: LauncherState) {
                 }
         }
         Box(m, contentAlignment = Alignment.Center) {
-            Image(Glyphs.star(Pal.startMark), "Start", Modifier.size(24.dp))
+            GIcon(Glyphs.star(Pal.startMark), "Start", Modifier.size(24.dp))
         }
     }
 }
@@ -231,8 +231,8 @@ private fun QuickLaunch(s: LauncherState) {
     ) {
         if (k == SkinKind.CLASSIC) Grip()
         // Show Desktop: tap to clear the screen, hold to peek through every window.
-        QuickButton(s, "Show Desktop", { Image(Glyphs.showDesktop, null, Modifier.size(22.dp)) }, onLong = { s.peek = true }) { s.showDesktop() }
-        QuickButton(s, "Switch between windows", { Image(Glyphs.switcher, null, Modifier.size(22.dp)) }, onLong = null) { s.taskPreview = null; s.switcher = true }
+        QuickButton(s, "Show Desktop", { GIcon(Glyphs.showDesktop, null, Modifier.size(22.dp)) }, onLong = { s.peek = true }) { s.showDesktop() }
+        QuickButton(s, "Switch between windows", { GIcon(Glyphs.switcher, null, Modifier.size(22.dp)) }, onLong = null) { s.taskPreview = null; s.switcher = true }
         items.forEach { key ->
             QuickButton(s, s.label(key), { EntryIcon(s, key, 22.dp) }, onLong = { r ->
                 s.menu = MenuSpec(r.left, r.top, listOf(
@@ -385,7 +385,7 @@ private fun BellButton(s: LauncherState, top: Boolean) {
     val any = NotifHub.items.any { !it.ongoing && !it.media }
     Pressable(track, onLongClick = { s.trayTip("Notifications", bounds(), top) }, onClick = { s.flyout = null; s.open(Builtin.NOTIFY) }) {
         Box(Modifier.width(26.dp).then(if (top) Modifier.fillMaxHeight() else Modifier.height(36.dp)), contentAlignment = Alignment.Center) {
-            Image(Glyphs.bell, "Notifications", Modifier.size(if (top) 16.dp else 18.dp))
+            GIcon(Glyphs.bell, "Notifications", Modifier.size(if (top) 16.dp else 18.dp))
             if (any) Box(Modifier.align(Alignment.TopEnd).padding(top = if (top) 4.dp else 6.dp).size(7.dp).background(Pal.alert, CircleShape))
         }
     }
@@ -400,7 +400,7 @@ private fun NotifIcons(s: LauncherState, max: Int, size: androidx.compose.ui.uni
         val app = s.repo.byPackage(pkg)
         Pressable(onClick = { s.balloon = NotifHub.items.firstOrNull { it.pkg == pkg && !it.media } }, onLongClick = { s.open(Builtin.NOTIFY) }) {
             if (app != null) Image(app.icon, app.label, Modifier.size(size))
-            else Image(Glyphs.bell, null, Modifier.size(size))
+            else GIcon(Glyphs.bell, null, Modifier.size(size))
         }
     }
     if (pkgs.size > max) Pressable(onClick = { s.open(Builtin.NOTIFY) }) { T("+${pkgs.size - max}", size = 11.sp, color = Pal.onTaskbar, maxLines = 1) }
@@ -420,7 +420,7 @@ private fun TrayItems(s: LauncherState, st: SysStatus, fg: Color, top: Boolean) 
     TrayIcon(s, if (st.muted) "Volume: Muted" else "Volume", top, onClick = { s.mediaFlyout = false; s.flyout = if (s.flyout == "volume") null else "volume" }) { SpeakerGlyph(st.muted, fg) }
     if (st.battery >= 0) TrayIcon(s, "${st.battery}%" + if (st.charging) " (charging)" else " remaining", top,
         onClick = { s.mediaFlyout = false; s.flyout = if (s.flyout == "battery") null else "battery" }) { BatteryGlyph(st.battery, st.charging, fg) }
-    if (SecureMode.on) TrayIcon(s, "Secure Mode", top, onClick = { s.secureToggle() }) { Image(Glyphs.padlock, "Secure Mode", Modifier.size(16.dp)) }
+    if (SecureMode.on) TrayIcon(s, "Secure Mode", top, onClick = { s.secureToggle() }) { GIcon(Glyphs.padlock, "Secure Mode", Modifier.size(16.dp)) }
     // An alarm or timer is set: a small clock glyph with the next ring time.
     val nextRing = remember(st.now / 5000) { ClockStore.nextEvent(s.prefs) }
     if (nextRing != null) TrayIcon(s, "Next alarm: " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(nextRing)), top, onClick = { s.open(Builtin.CLOCK) }) {

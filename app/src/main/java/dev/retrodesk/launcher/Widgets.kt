@@ -398,7 +398,7 @@ fun GadgetPicker(s: LauncherState, w: Win) {
             Modifier.fillMaxWidth().height(38.dp).field(k).padding(start = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Image(Glyphs.search, null, Modifier.size(18.dp))
+            GIcon(Glyphs.search, null, Modifier.size(18.dp))
             Box(Modifier.weight(1f).padding(horizontal = 6.dp), contentAlignment = Alignment.CenterStart) {
                 if (q.isEmpty()) T("Search widgets", color = Pal.muted, maxLines = 1)
                 BasicTextField(
@@ -435,7 +435,7 @@ fun GadgetPicker(s: LauncherState, w: Win) {
                             Modifier.fillMaxWidth().then(if (p) Modifier.selectionFill() else Modifier).padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { Image(Glyphs.gadget, null, Modifier.size(36.dp)) }
+                            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { GIcon(Glyphs.gadget, null, Modifier.size(36.dp)) }
                             Column(Modifier.weight(1f)) {
                                 T(e.label, color = if (p) Pal.selectionText else Pal.text, maxLines = 1)
                                 val (cx, cy) = s.cellsFor(e.w, e.h)
@@ -468,7 +468,7 @@ fun GadgetPicker(s: LauncherState, w: Win) {
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                                if (icon != null) Image(icon, null, Modifier.size(44.dp)) else Image(Glyphs.gadget, null, Modifier.size(36.dp))
+                                if (icon != null) Image(icon, null, Modifier.size(44.dp)) else GIcon(Glyphs.gadget, null, Modifier.size(36.dp))
                             }
                             Column(Modifier.weight(1f)) {
                                 T(e.label, color = if (p) Pal.selectionText else Pal.text, maxLines = 1)

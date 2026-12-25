@@ -87,7 +87,7 @@ private fun retroMenu(s: LauncherState, key: String, at: Offset) {
                 content = {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Image(Glyphs.forBuiltin(b), null, Modifier.size(32.dp))
+                            GIcon(Glyphs.forBuiltin(b), null, Modifier.size(32.dp))
                             T(b.label, bold = true, maxLines = 2)
                         }
                         PropLine("Type", "RetroDesk program")
