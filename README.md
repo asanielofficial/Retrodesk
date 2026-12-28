@@ -278,3 +278,7 @@ Fixes:
 - The install screen shows the installed version, warns about older files and lists what the app may use.
 - The build workflow now publishes each push to main as a release with `catalog.json`.
 - Paint: pinch to zoom, unsaved work survives a restart. Games: 2048, win counts. Gallery: swipe, sort, hold to mark and delete. Contacts: favourites filter, letter headings, copy. Sound Recorder: quality, speed, tap to seek. RChat: drafts per conversation.
+
+## Games 1.2
+
+New: Blocks, Sudoku (notes, hints, three levels), Reversi against the phone, Snake. Minesweeper, Solitaire and 2048 are redrawn.
