@@ -270,3 +270,11 @@ Fixes:
 - RetroDesk: Control Panel > "Customize visually…". Tap a part of the little screen: wallpaper, icons, windows, menus, Start menu, taskbar, text. Shape and colour changes stay on top of any theme until you reset them. Each thing has its own arrival style.
 - HyperBoard: Customize > "Motion and feel…", with keys you can try it all on.
 - RChat: ⚙ > "Appearance…", with a sample conversation.
+
+## v5.1 notes: easier installs, better apps
+
+- **Package Manager > Updates** reads the latest GitHub release and shows what is new, out of date or current. With Shizuku it installs without prompts; without it, "Install next" walks through them. RetroDesk itself goes last.
+- **Files** also opens a .zip of APKs, such as the build download from GitHub Actions.
+- The install screen shows the installed version, warns about older files and lists what the app may use.
+- The build workflow now publishes each push to main as a release with `catalog.json`.
+- Paint: pinch to zoom, unsaved work survives a restart. Games: 2048, win counts. Gallery: swipe, sort, hold to mark and delete. Contacts: favourites filter, letter headings, copy. Sound Recorder: quality, speed, tap to seek. RChat: drafts per conversation.

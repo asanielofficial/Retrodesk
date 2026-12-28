@@ -24,6 +24,21 @@ object Doc {
         private set
     /** Goes up whenever pixels change, so the screen redraws. */
     var version by mutableIntStateOf(0)
+    /** How far the view is magnified and moved; 1 and 0 fit the whole picture. */
+    var zoom by mutableStateOf(1f)
+    var panX by mutableStateOf(0f)
+    var panY by mutableStateOf(0f)
+    /** True once the draft from last time has been looked for. */
+    var restored = false
+    fun fit() { zoom = 1f; panX = 0f; panY = 0f }
+
+    /** Takes back a stroke that turned out to be the start of a pinch. */
+    fun cancelStroke(wasDirty: Boolean) {
+        if (undo.isEmpty()) return
+        bmp = undo.removeAt(undo.size - 1); counts(); dirty = wasDirty; version++
+    }
+
+    fun restore(b: Bitmap) { replace(b, null); dirty = true }
     var dirty by mutableStateOf(false)
     var file: File? = null
     var tool by mutableStateOf(Tool.PENCIL)
@@ -64,7 +79,7 @@ object Doc {
     }
 
     private fun replace(b: Bitmap, from: File?) {
-        bmp = b; file = from; undo.clear(); redo.clear(); counts(); version++; dirty = false
+        bmp = b; file = from; undo.clear(); redo.clear(); counts(); fit(); version++; dirty = false
     }
 
     fun newPicture() = replace(blank(900, 1200), null)

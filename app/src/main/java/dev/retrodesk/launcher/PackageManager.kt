@@ -141,7 +141,7 @@ object Programs {
 
 /** What a package file is. */
 sealed class Pkg(val file: File) {
-    class Apk(file: File, val label: String, val pkg: String, val version: String, val plugin: Boolean = false) : Pkg(file)
+    class Apk(file: File, val label: String, val pkg: String, val version: String, val plugin: Boolean = false, val code: Long = 0, val asks: List<String> = emptyList()) : Pkg(file)
     class Prog(file: File, val id: String, val name: String, val version: String, val description: String) : Pkg(file)
 }
 
@@ -151,10 +151,15 @@ object Packages {
         return when (f.extension.lowercase()) {
             "apk" -> runCatching {
                 val pm = ctx.packageManager
-                val info = pm.getPackageArchiveInfo(f.path, android.content.pm.PackageManager.GET_SERVICES or android.content.pm.PackageManager.GET_META_DATA) ?: return null
+                val info = pm.getPackageArchiveInfo(f.path, android.content.pm.PackageManager.GET_SERVICES or android.content.pm.PackageManager.GET_META_DATA or android.content.pm.PackageManager.GET_PERMISSIONS) ?: return null
                 info.applicationInfo?.sourceDir = f.path; info.applicationInfo?.publicSourceDir = f.path
-                Pkg.Apk(f, info.applicationInfo?.let { pm.getApplicationLabel(it).toString() } ?: info.packageName, info.packageName, info.versionName ?: "",
-                    info.services?.any { it.metaData?.containsKey("dev.retrodesk.plugin.class") == true } == true)
+                val plug = info.services?.firstOrNull { it.metaData?.containsKey("dev.retrodesk.plugin.class") == true }
+                // A plugin borrows RetroDesk's permissions, so what it says it uses matters more than its own list.
+                val asks = if (plug != null) (plug.metaData.getString("dev.retrodesk.plugin.permissions") ?: "").split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                else info.requestedPermissions?.filter { it.startsWith("android.permission.") }?.map { it.removePrefix("android.permission.").lowercase().replace('_', ' ') } ?: emptyList()
+                @Suppress("DEPRECATION")
+                val code = if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+                Pkg.Apk(f, info.applicationInfo?.let { pm.getApplicationLabel(it).toString() } ?: info.packageName, info.packageName, info.versionName ?: "", plug != null, code, asks)
             }.getOrNull()
             "rdpkg", "zip" -> Programs.manifest(f)?.first?.let { m ->
                 Pkg.Prog(f, m.optString("id"), m.optString("name", m.optString("id")), m.optString("version"), m.optString("description"))
@@ -201,14 +206,8 @@ object Packages {
     /** Installs an APK. Returns null when it was handed to Android's installer or installed silently, else the problem. */
     fun installApk(s: LauncherState, f: File, silent: Boolean): String? {
         val ctx = s.ctx
-        if (silent) {
-            val svc = ShizukuBridge.service
-            if (svc != null) {
-                val out = runCatching { svc.exec("pm install -r -d \"${f.path}\"") }.getOrElse { "error: ${it.message}" }
-                if (out.contains("Success", true)) return null
-                // Fall through to Android's installer if the shell could not read or install it.
-            }
-        }
+        // Falls through to Android's installer if Shizuku isn't running or the silent install fails.
+        if (silent && Suite.silent(f) == null) return null
         if (!ctx.packageManager.canRequestPackageInstalls()) {
             s.openIntent(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.packageName)))
             return "Allow RetroDesk to install apps in the screen that just opened, then try again."
@@ -254,18 +253,25 @@ fun PackageManager(s: LauncherState, w: Win) {
     var url by remember { mutableStateOf(s.prefs.catalogUrl) }
     val local = remember { mutableStateListOf<File>() }
     val bundled = remember { runCatching { ctx.assets.list("packages")?.filter { it.endsWith(".rdpkg") } }.getOrNull() ?: emptyList() }
+    fun openFile(f: File) {
+        note = null; Suite.note = null
+        if (f.extension.equals("zip", true) && Programs.manifest(f) == null && zipHasApks(f)) { tab = 0; Suite.open(ctx, f) }
+        else open(ctx, f, { wiz = it }) { note = it }
+    }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) Packages.copyIn(ctx, uri)?.let { f -> open(ctx, f, { wiz = it }) { note = it } } ?: run { note = "Couldn't read that file." }
+        if (uri != null) Packages.copyIn(ctx, uri)?.let { f -> openFile(f) } ?: run { note = "Couldn't read that file." }
     }
     fun scan() {
         local.clear()
         val roots = listOf(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), Packages.downloads(ctx))
-        local.addAll(roots.flatMap { r -> r.listFiles()?.toList() ?: emptyList() }
-            .filter { it.isFile && it.extension.lowercase() in listOf("apk", "rdpkg") }.sortedByDescending { it.lastModified() })
+        val all = roots.flatMap { r -> r.listFiles()?.toList() ?: emptyList() }.filter { it.isFile }
+        // Only zips with something installable in them; looking inside every one would be slow, so the newest few.
+        val zips = all.filter { it.extension.equals("zip", true) }.sortedByDescending { it.lastModified() }.take(15).filter { zipHasApks(it) || Programs.manifest(it) != null }
+        local.addAll((all.filter { it.extension.lowercase() in listOf("apk", "rdpkg") } + zips).sortedByDescending { it.lastModified() })
     }
     LaunchedEffect(Unit) {
         Programs.ensure(ctx); scan()
-        w.arg?.let { p -> open(ctx, File(p), { wiz = it }) { note = it } }
+        w.arg?.let { p -> tab = 1; openFile(File(p)) }
     }
 
     fun fetchCatalog() {
@@ -303,17 +309,18 @@ fun PackageManager(s: LauncherState, w: Win) {
             WizardView(s, cur, onClose = { wiz = null; scan() })
             return@Column
         }
-        Tabs(k, listOf("Install", "Catalog", "Programs"), tab) { tab = it }
+        Tabs(k, listOf("Updates", "Files", "Catalog", "Installed"), tab) { tab = it }
         Column(Modifier.fillMaxWidth().panel(k).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            busy?.let { b ->
+            (busy ?: Suite.busy)?.let { b ->
                 T(b, size = 13.sp)
-                UsageBar(k, progress)
+                UsageBar(k, if (busy != null) progress else Suite.progress)
             }
-            note?.let { T(it, size = 13.sp, color = Pal.alert) }
+            (note ?: Suite.note)?.let { T(it, size = 13.sp, color = Pal.alert) }
             when (tab) {
-                0 -> {
+                0 -> UpdatesTab(s)
+                1 -> {
                     Group(k, "Install from a file") {
-                        T("Android apps (.apk) and RetroDesk programs (.rdpkg).", size = 12.sp, color = Pal.muted)
+                        T("Apps (.apk), programs (.rdpkg), or a .zip of apps such as GitHub's build download.", size = 12.sp, color = Pal.muted)
                         Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             SkinButton(k, "Browse…") { pick.launch(arrayOf("*/*")) }
                             SkinButton(k, "Refresh") { scan() }
@@ -335,18 +342,25 @@ fun PackageManager(s: LauncherState, w: Win) {
                         }
                     }
                     Group(k, "Found in Downloads") {
-                        if (local.isEmpty()) T("No .apk or .rdpkg files here.", size = 12.sp, color = Pal.muted)
+                        if (local.isEmpty()) T("No app, program or zip files here.", size = 12.sp, color = Pal.muted)
                         local.forEach { f ->
-                            Pressable(Modifier.fillMaxWidth(), onClick = { open(ctx, f, { wiz = it }) { note = it } }) { p ->
-                                Row(Modifier.fillMaxWidth().then(if (p) Modifier.selectionFill() else Modifier).height(40.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    T(f.name, Modifier.weight(1f), color = if (p) Pal.selectionText else Pal.text, maxLines = 1)
-                                    T(Files.size(f.length()), size = 11.sp, color = if (p) Pal.selectionMuted else Pal.muted)
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Pressable(Modifier.weight(1f), onClick = { openFile(f) }) { p ->
+                                    Row(Modifier.fillMaxWidth().then(if (p) Modifier.selectionFill() else Modifier).height(40.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        T(f.name, Modifier.weight(1f), color = if (p) Pal.selectionText else Pal.text, maxLines = 1)
+                                        T(Files.size(f.length()), size = 11.sp, color = if (p) Pal.selectionMuted else Pal.muted)
+                                    }
+                                }
+                                SmallButton(k, "✕") {
+                                    s.msgBox(DialogSpec("Delete file", MsgIcon.WARNING, "Move ${f.name} to the Recycle Bin?", listOf(
+                                        "Delete" to { if (BinStore.trash(f)) s.filesChanged() else f.delete(); scan() }, "Cancel" to {},
+                                    )))
                                 }
                             }
                         }
                     }
                 }
-                1 -> {
+                2 -> {
                     Group(k, "Catalog address") {
                         CatalogField(k, url) { url = it }
                         Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) { SkinButton(k, "Load", enabled = busy == null) { fetchCatalog() } }
@@ -432,6 +446,16 @@ private fun WizardView(s: LauncherState, wz: Wizard, onClose: () -> Unit) {
                     is Pkg.Prog -> if (pkg.description.isNotBlank()) T(pkg.description, size = 12.sp, color = Pal.muted)
                 }
                 T(Files.size(pkg.file.length()) + "  ·  " + pkg.file.name, size = 12.sp, color = Pal.muted)
+                if (pkg is Pkg.Apk) {
+                    val have = remember(pkg.pkg) { Suite.installedCode(ctx, pkg.pkg) }
+                    when (fitOf(have, pkg.code)) {
+                        Fit.NEW -> T("Not installed yet.", size = 12.sp)
+                        Fit.UPDATE -> T("Updates version ${Suite.installedName(ctx, pkg.pkg)}.", size = 12.sp)
+                        Fit.CURRENT -> T("This version is already installed.", size = 12.sp)
+                        Fit.NEWER -> T("Older than the installed ${Suite.installedName(ctx, pkg.pkg)}. Android may refuse it.", size = 12.sp, color = Pal.alert)
+                    }
+                    if (pkg.asks.isNotEmpty()) T((if (pkg.plugin) "Uses through RetroDesk: " else "Asks for: ") + pkg.asks.take(12).joinToString(", ") + if (pkg.asks.size > 12) " and ${pkg.asks.size - 12} more" else "", size = 12.sp, color = Pal.muted)
+                }
                 T(
                     if (isApk) (if (ShizukuBridge.service != null) "Shizuku is running, so it installs without a prompt." else "Android will ask you to confirm.")
                     else "It runs inside RetroDesk and can't reach anything outside its own files.",

@@ -4,6 +4,10 @@ on:
   push:
   workflow_dispatch:
 
+# Needed to publish the release that Package Manager updates from.
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -53,4 +57,31 @@ jobs:
         with:
           name: retrodesk-debug-apk
           path: out/*.apk
-
+      # A catalog of this build for Package Manager's Updates tab, published with the APKs as a release.
+      - name: Publish release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: build-${{ github.run_number }}
+        run: |
+          python3 - <<'PY'
+          import glob, hashlib, json, os
+          names = {"app": ("RetroDesk", "RetroDesk.apk"), "keyboard": ("HyperBoard", "HyperBoard.apk")}
+          for p, n in [("rchat", "RChat"), ("paint", "Paint"), ("games", "Games"), ("gallery", "Gallery"), ("contacts", "Contacts"), ("recorder", "Recorder")]:
+              names["plugin-" + p] = ({"Recorder": "Sound Recorder"}.get(n, n), "RetroDesk-" + n + ".apk")
+          base = "https://github.com/%s/releases/download/%s/" % (os.environ["GITHUB_REPOSITORY"], os.environ["TAG"])
+          out = []
+          for meta in glob.glob("**/build/outputs/apk/debug/output-metadata.json", recursive=True):
+              module = meta.split("/build/outputs/")[0].split("/")[-1]
+              if module not in names:
+                  continue
+              name, apk = names[module]
+              data = json.load(open(meta))
+              element = data["elements"][0]
+              digest = hashlib.sha256(open(os.path.join("out", apk), "rb").read()).hexdigest()
+              out.append({"name": name, "pkg": data["applicationId"], "version": element["versionName"],
+                          "versionCode": element["versionCode"], "type": "apk", "url": base + apk, "sha256": digest})
+          assert len(out) == len(names), "expected %d apps, found %d" % (len(names), len(out))
+          json.dump({"name": "RetroDesk", "packages": sorted(out, key=lambda p: p["name"])}, open("out/catalog.json", "w"), indent=1)
+          PY
+          gh release create "$TAG" out/* --title "$TAG" --notes "Built from $GITHUB_SHA" --latest

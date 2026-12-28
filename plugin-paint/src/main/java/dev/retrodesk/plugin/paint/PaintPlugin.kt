@@ -1,5 +1,8 @@
 package dev.retrodesk.plugin.paint
 
+import kotlinx.coroutines.delay
+import kotlin.math.hypot
+import androidx.compose.ui.platform.LocalContext
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
@@ -109,6 +112,30 @@ private fun PaintWindow() {
         }.start()
     }
 
+    // Unsaved work is kept in RetroDesk's own storage a moment after each change. Not in Secure Mode.
+    val ctx = LocalContext.current
+    val draft = remember { File(ctx.filesDir, "paint-draft.png") }
+    val secure = host.secure
+    LaunchedEffect(secure) {
+        if (!Doc.restored && !secure) {
+            Doc.restored = true
+            if (Doc.version == 0 && draft.isFile) Doc.read(draft)?.let { Doc.restore(it); status = "Unsaved picture from last time" }
+        }
+    }
+    LaunchedEffect(Doc.version, Doc.dirty, secure) {
+        if (secure || Doc.version == 0) return@LaunchedEffect
+        if (!Doc.dirty) { draft.delete(); return@LaunchedEffect }
+        delay(1500)
+        val picture = Doc.snapshot()
+        Thread {
+            runCatching {
+                val part = File(draft.path + ".part")
+                FileOutputStream(part).use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                part.renameTo(draft)
+            }
+        }.start()
+    }
+
     val incoming = host.incoming
     LaunchedEffect(incoming) { if (incoming != null) { host.takeIncoming(); open(incoming) } }
 
@@ -128,6 +155,7 @@ private fun PaintWindow() {
             }
             Button("Undo", enabled = Doc.undoCount > 0) { Doc.undo() }
             Button("Redo", enabled = Doc.redoCount > 0) { Doc.redo() }
+            if (Doc.zoom != 1f) Button("Fit") { Doc.fit() }
         }
         Row(Modifier.fillMaxWidth().padding(top = 4.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Tool.values().forEach { t ->
@@ -181,17 +209,45 @@ private fun Easel(modifier: Modifier) {
                     down.consume()
                     fun at(p: Offset): Offset {
                         val b = Doc.bmp
-                        val s = minOf(size.width.toFloat() / b.width, size.height.toFloat() / b.height)
-                        return Offset((p.x - (size.width - b.width * s) / 2f) / s, (p.y - (size.height - b.height * s) / 2f) / s)
+                        val s = minOf(size.width.toFloat() / b.width, size.height.toFloat() / b.height) * Doc.zoom
+                        return Offset((p.x - (size.width - b.width * s) / 2f - Doc.panX) / s, (p.y - (size.height - b.height * s) / 2f - Doc.panY) / s)
                     }
                     val start = at(down.position)
                     var last = start
                     val tool = Doc.tool
                     val freehand = tool == Tool.PENCIL || tool == Tool.BRUSH || tool == Tool.ERASER
+                    val wasDirty = Doc.dirty
+                    var pinched = false
+                    var spread = 0f
+                    var midX = 0f
+                    var midY = 0f
                     if (freehand) { Doc.remember(); Doc.stroke(start.x, start.y, start.x, start.y) }
                     var lifted = false
                     while (true) {
-                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                        val changes = awaitPointerEvent().changes
+                        val held = changes.filter { it.pressed }
+                        if (held.size > 1) {
+                            // Two fingers move and magnify the view instead of drawing.
+                            if (!pinched) { pinched = true; rubber = null; if (freehand) Doc.cancelStroke(wasDirty) }
+                            val x = (held[0].position.x + held[1].position.x) / 2f
+                            val y = (held[0].position.y + held[1].position.y) / 2f
+                            val d = hypot(held[0].position.x - held[1].position.x, held[0].position.y - held[1].position.y)
+                            if (spread > 0f && d > 0f) {
+                                val z = (Doc.zoom * d / spread).coerceIn(1f, 8f)
+                                val k = z / Doc.zoom
+                                // Keeps the spot between the fingers under them.
+                                Doc.panX = x - size.width / 2f - (midX - size.width / 2f - Doc.panX) * k
+                                Doc.panY = y - size.height / 2f - (midY - size.height / 2f - Doc.panY) * k
+                                Doc.zoom = z
+                                if (z == 1f) Doc.fit()
+                            }
+                            spread = d; midX = x; midY = y
+                            held.forEach { it.consume() }
+                            continue
+                        }
+                        spread = 0f
+                        if (pinched) { if (held.isEmpty()) break else continue }
+                        val change = changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) { lifted = true; break }
                         change.consume()
                         val now = at(change.position)
@@ -211,9 +267,9 @@ private fun Easel(modifier: Modifier) {
         ) {
             Doc.version // read so that new pixels redraw
             val b = Doc.bmp
-            val s = minOf(size.width / b.width, size.height / b.height)
-            val left = (size.width - b.width * s) / 2f
-            val top = (size.height - b.height * s) / 2f
+            val s = minOf(size.width / b.width, size.height / b.height) * Doc.zoom
+            val left = (size.width - b.width * s) / 2f + Doc.panX
+            val top = (size.height - b.height * s) / 2f + Doc.panY
             drawImage(b.asImageBitmap(), dstOffset = IntOffset(left.toInt(), top.toInt()), dstSize = IntSize((b.width * s).toInt(), (b.height * s).toInt()))
             rubber?.let { (a, z) ->
                 val p = Offset(left + a.x * s, top + a.y * s)

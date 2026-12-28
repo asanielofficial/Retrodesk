@@ -12,8 +12,8 @@ android {
         applicationId = "dev.retrodesk.plugin.paint"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
     signingConfigs {
         create("retrodesk") {
@@ -37,6 +37,7 @@ android {
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
 dependencies {
+    compileOnly("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.1")
     // Everything below is provided by RetroDesk at run time (it loads this APK's code into its own process),
     // so none of it is packaged here.
     compileOnly(project(":sdk"))

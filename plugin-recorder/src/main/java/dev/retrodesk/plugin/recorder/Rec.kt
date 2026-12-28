@@ -40,6 +40,11 @@ object Rec {
         private set
     var paused by mutableStateOf(false)
         private set
+    var speed by mutableStateOf(1f)
+        private set
+    /** Bits per second and samples per second for the next recording. */
+    var bitRate = 128000
+    var sampleRate = 44100
 
     private var recorder: MediaRecorder? = null
     private var player: MediaPlayer? = null
@@ -79,8 +84,8 @@ object Rec {
             r.setAudioSource(MediaRecorder.AudioSource.MIC)
             r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
             r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            r.setAudioEncodingBitRate(128000)
-            r.setAudioSamplingRate(44100)
+            r.setAudioEncodingBitRate(bitRate)
+            r.setAudioSamplingRate(sampleRate)
             r.setOutputFile(f.path)
             r.prepare(); r.start()
         } catch (e: Exception) {
@@ -122,12 +127,24 @@ object Rec {
         } catch (e: Exception) { p.release(); note = "Can't play that file."; return }
         p.setOnCompletionListener { paused = true; position = length }
         player = p; playing = f; length = p.duration; position = 0; paused = false
+        applySpeed()
         tick()
     }
 
     fun togglePlay() {
         val p = player ?: return
-        if (p.isPlaying) { p.pause(); paused = true } else { p.start(); paused = false }
+        if (p.isPlaying) { p.pause(); paused = true } else { p.start(); paused = false; applySpeed() }
+    }
+
+    /** Setting a speed on a paused player would start it, so that waits for the next play. */
+    private fun applySpeed() {
+        val p = player ?: return
+        if (p.isPlaying) runCatching { p.playbackParams = p.playbackParams.setSpeed(speed) }
+    }
+
+    fun cycleSpeed() {
+        speed = when (speed) { 1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; 2f -> 0.75f; else -> 1f }
+        applySpeed()
     }
 
     fun seek(ms: Int) {

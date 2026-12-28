@@ -1,5 +1,8 @@
 package dev.retrodesk.plugin.contacts
 
+import androidx.compose.foundation.background
+import android.content.ClipboardManager
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -46,10 +49,13 @@ private class Person(val id: Long, val key: String, val name: String, val starre
     val emails = ArrayList<Pair<String, String>>()
 }
 
+private fun heading(p: Person): String = if (p.starred) "★ Favourites" else p.name.firstOrNull()?.takeIf { it.isLetter() }?.uppercase() ?: "#"
+
 private object Book {
     var people by mutableStateOf<List<Person>?>(null)
     var open by mutableStateOf<Long?>(null)
     var find by mutableStateOf("")
+    var favourites by mutableStateOf(false)
 
     fun load(ctx: Context) {
         val app = ctx.applicationContext
@@ -106,6 +112,10 @@ private fun ContactsWindow() {
             Button("Allow") { host.ask("READ_CONTACTS") }
             return@Column
         }
+        fun copy(text: String) {
+            (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.setPrimaryClip(ClipData.newPlainText("Contact", text))
+            host.toast("Copied")
+        }
         fun go(i: Intent) { runCatching { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { host.toast("No app can do that") } }
         val people = Book.people
         if (people == null) { Label("Reading contacts…", Modifier.padding(8.dp)); return@Column }
@@ -124,30 +134,43 @@ private fun ContactsWindow() {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Button("Call") { go(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))) }
                         Button("Text") { host.sms.compose(number, "") }
+                        Button("Copy") { copy(number) }
                     }
                 }
                 person.emails.forEach { (label, address) ->
                     Label("$label  $address", Modifier.padding(top = 10.dp), size = 14f)
-                    Button("Email") { go(Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", address, null))) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Button("Email") { go(Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", address, null))) }
+                        Button("Copy") { copy(address) }
+                    }
                 }
             }
         } else {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextField(Book.find, { Book.find = it }, Modifier.weight(1f), placeholder = "Find")
+                Button(if (Book.favourites) "★" else "☆") { Book.favourites = !Book.favourites }
                 Button("New") { go(Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI)) }
                 Button("↻") { Book.load(ctx) }
             }
             val q = Book.find.trim()
             val digits = q.filter(Char::isDigit)
-            val shown = if (q.isEmpty()) people else people.filter { p ->
+            val pool = if (Book.favourites) people.filter { it.starred } else people
+            val shown = if (q.isEmpty()) pool else pool.filter { p ->
                 p.name.contains(q, true) || p.emails.any { it.second.contains(q, true) } || (digits.length >= 3 && p.phones.any { it.second.filter(Char::isDigit).contains(digits) })
             }
             Panel(Modifier.weight(1f).fillMaxWidth().padding(top = 6.dp)) {
                 LazyColumn(Modifier.fillMaxSize()) {
                     items(shown.size) { i ->
                         val p = shown[i]
-                        Box(Modifier.fillMaxWidth().clickable { Book.open = p.id }.padding(horizontal = 10.dp, vertical = 11.dp)) {
-                            Label((if (p.starred) "★ " else "") + p.name, size = 15f, maxLines = 1)
+                        // A heading wherever the first letter changes; favourites stay together at the top.
+                        val head = heading(p)
+                        Column(Modifier.fillMaxWidth()) {
+                            if (q.isEmpty() && (i == 0 || heading(shown[i - 1]) != head)) Box(Modifier.fillMaxWidth().background(host.colors.face).padding(horizontal = 10.dp, vertical = 3.dp)) {
+                                Label(head, size = 12f, bold = true)
+                            }
+                            Box(Modifier.fillMaxWidth().clickable { Book.open = p.id }.padding(horizontal = 10.dp, vertical = 11.dp)) {
+                                Label(p.name, size = 15f, maxLines = 1)
+                            }
                         }
                     }
                 }

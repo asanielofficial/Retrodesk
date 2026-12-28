@@ -1,5 +1,11 @@
 package dev.retrodesk.plugin.gallery
 
+import kotlin.math.hypot
+import kotlin.math.abs
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
@@ -10,7 +16,6 @@ import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,6 +65,17 @@ private object Library {
     var photos by mutableStateOf<List<Photo>?>(null)
     var album by mutableStateOf<String?>(null)
     var viewing by mutableStateOf<File?>(null)
+    /** 0 newest, 1 oldest, 2 by name. */
+    var order by mutableStateOf(0)
+    /** Pictures marked by holding one down. */
+    var marked by mutableStateOf<Set<File>>(emptySet())
+
+    /** The open album in the chosen order: what the grid shows and what swiping steps through. */
+    fun visible(): List<Photo> {
+        val all = photos.orEmpty()
+        val list = if (album == null) all else all.filter { it.file.parentFile?.name == album }
+        return when (order) { 1 -> list.asReversed(); 2 -> list.sortedBy { it.file.name.lowercase() }; else -> list }
+    }
     private var scannedIn: String? = null
     private var scanning = false
     private val types = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic")
@@ -74,7 +90,7 @@ private object Library {
         val where = roots.joinToString { it.path }
         if (scanning) return
         // Entering Secure Mode points somewhere else: don't show the phone's pictures there, not even briefly.
-        if (where != scannedIn) { photos = null; viewing = null; album = null; thumbs.evictAll(); scannedIn = where }
+        if (where != scannedIn) { photos = null; viewing = null; album = null; marked = emptySet(); thumbs.evictAll(); scannedIn = where }
         scanning = true
         Thread {
             val out = ArrayList<Photo>()
@@ -131,6 +147,7 @@ private fun GalleryWindow() {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Albums() {
     val host = LocalHost.current
@@ -139,11 +156,28 @@ private fun Albums() {
     if (all == null) { Label("Looking for pictures…", Modifier.padding(8.dp)); return }
     val albums = all.groupBy { it.file.parentFile?.name ?: "" }.entries.sortedByDescending { it.value.size }
     val album = Library.album
-    val shown = if (album == null) all else all.filter { it.file.parentFile?.name == album }
+    val shown = Library.visible()
+    val marked = Library.marked
+    var sure by remember(marked) { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Button("Refresh") { Library.scan(host) }
-        Button(if (album == null) "• All (${all.size})" else "All (${all.size})") { Library.album = null }
-        albums.forEach { (name, list) -> Button((if (album == name) "• " else "") + "$name (${list.size})") { Library.album = name } }
+        Button(listOf("Newest", "Oldest", "Name")[Library.order]) { Library.order = (Library.order + 1) % 3 }
+        Button(if (album == null) "• All (${all.size})" else "All (${all.size})") { Library.album = null; Library.marked = emptySet() }
+        albums.forEach { (name, list) -> Button((if (album == name) "• " else "") + "$name (${list.size})") { Library.album = name; Library.marked = emptySet() } }
+    }
+    if (marked.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Label("${marked.size} marked", size = 12f)
+        Button("All") { Library.marked = shown.map { it.file }.toSet() }
+        Button("None") { Library.marked = emptySet() }
+        Button(if (sure) "Tap again to bin ${marked.size}" else "Delete") {
+            if (!sure) sure = true
+            else {
+                var failed = 0
+                marked.forEach { if (host.trash(it)) Library.removed(it) else failed++ }
+                Library.marked = emptySet()
+                if (failed > 0) host.toast("$failed couldn't be deleted")
+            }
+        }
     }
     Panel(Modifier.fillMaxSize().padding(top = 4.dp)) {
         if (shown.isEmpty()) Label("No pictures here.", Modifier.padding(10.dp))
@@ -152,10 +186,15 @@ private fun Albums() {
                 val f = shown[i].file
                 var image by remember(f) { mutableStateOf<Bitmap?>(null) }
                 LaunchedEffect(f) { Library.load(f, 220) { image = it } }
-                Box(Modifier.aspectRatio(1f).background(c.face).clickable { Library.viewing = f }, contentAlignment = Alignment.Center) {
+                fun mark() { Library.marked = if (f in marked) marked - f else marked + f }
+                Box(
+                    Modifier.aspectRatio(1f).background(c.face).combinedClickable(onLongClick = { mark() }) { if (marked.isEmpty()) Library.viewing = f else mark() },
+                    contentAlignment = Alignment.Center,
+                ) {
                     val b = image
                     if (b != null) Image(b.asImageBitmap(), f.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     else Label("…", color = c.muted)
+                    if (f in marked) Box(Modifier.fillMaxSize().background(c.selection), contentAlignment = Alignment.Center) { Label("✓", size = 24f, bold = true, color = c.selectionText) }
                 }
             }
         }
@@ -173,7 +212,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Viewer(file: File) {
     var sure by remember(file) { mutableStateOf(false) }
     var info by remember(file) { mutableStateOf(false) }
     LaunchedEffect(file) { Library.load(file, 1400) { image = it; failed = it == null } }
-    val list = Library.photos.orEmpty().filter { Library.album == null || it.file.parentFile?.name == Library.album }
+    val list = Library.visible()
     val at = list.indexOfFirst { it.file == file }
     fun go(step: Int) { if (at >= 0 && list.isNotEmpty()) Library.viewing = list[(at + step + list.size) % list.size].file }
 
@@ -194,10 +233,32 @@ private fun androidx.compose.foundation.layout.ColumnScope.Viewer(file: File) {
         }
     }
     Box(
-        Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp).background(c.shadow).clipToBounds().pointerInput(file) {
-            detectTransformGestures { _, move, factor, _ ->
-                zoom = (zoom * factor).coerceIn(1f, 6f)
-                pan = if (zoom == 1f) Offset.Zero else pan + move
+        Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp).background(c.shadow).clipToBounds().pointerInput(file, list) {
+            // Two fingers zoom; one finger moves a zoomed picture, or swipes to the next one when it is fitted.
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                var last = down.position
+                var spread = 0f
+                var fingers = 1
+                var most = 1
+                while (true) {
+                    val down2 = awaitPointerEvent().changes.filter { it.pressed }
+                    if (down2.isEmpty()) break
+                    val cx = down2.map { it.position.x }.average().toFloat()
+                    val cy = down2.map { it.position.y }.average().toFloat()
+                    val now = if (down2.size > 1) hypot(down2[0].position.x - down2[1].position.x, down2[0].position.y - down2[1].position.y) else 0f
+                    // The midpoint jumps when a finger is added or lifted; don't count that as movement.
+                    if (down2.size == fingers) {
+                        if (spread > 0f && now > 0f) zoom = (zoom * now / spread).coerceIn(1f, 6f)
+                        if (zoom > 1f) pan = Offset(pan.x + cx - last.x, pan.y + cy - last.y) else pan = Offset.Zero
+                    }
+                    fingers = down2.size; most = maxOf(most, fingers); spread = now; last = Offset(cx, cy)
+                    down2.forEach { it.consume() }
+                }
+                if (most == 1 && zoom == 1f) {
+                    val dx = last.x - down.position.x
+                    if (abs(dx) > size.width / 5f && abs(dx) > abs(last.y - down.position.y) * 1.5f) go(if (dx < 0) 1 else -1)
+                }
             }
         },
         contentAlignment = Alignment.Center,

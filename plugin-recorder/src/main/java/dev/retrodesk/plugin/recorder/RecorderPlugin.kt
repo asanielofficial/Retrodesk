@@ -1,5 +1,7 @@
 package dev.retrodesk.plugin.recorder
 
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -39,6 +41,9 @@ class RecorderPlugin : RetroPlugin {
     override fun closed() { Rec.stop(); Rec.stopPlaying() }
 }
 
+/** Label, bit rate, sample rate. */
+private val QUALITY = listOf(Triple("Small", 48000, 22050), Triple("Normal", 128000, 44100), Triple("High", 192000, 48000))
+
 private fun clock(ms: Long): String = "%d:%02d.%d".format(ms / 60000, ms / 1000 % 60, ms / 100 % 10)
 
 @Composable
@@ -57,6 +62,8 @@ private fun RecorderWindow() {
     var from by remember { mutableStateOf(0) }
     var to by remember { mutableStateOf(0) }
     var busy by remember { mutableStateOf(false) }
+    var quality by remember { mutableStateOf(host.getPref("quality")?.toIntOrNull()?.coerceIn(0, 2) ?: 1) }
+    Rec.bitRate = QUALITY[quality].second; Rec.sampleRate = QUALITY[quality].third
     val files = remember(folder.path, Rec.changes, host.canUseFiles) {
         folder.listFiles()?.filter { it.isFile && it.extension.lowercase() == "m4a" }?.sortedByDescending { it.lastModified() }.orEmpty()
     }
@@ -75,7 +82,10 @@ private fun RecorderWindow() {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (!allowed) Button("Allow microphone") { host.ask("RECORD_AUDIO") }
             else when (Rec.state) {
-                State.IDLE -> Button("● Record") { choose(null); Rec.start(host, folder) }
+                State.IDLE -> {
+                    Button("● Record") { choose(null); Rec.start(host, folder) }
+                    Button(QUALITY[quality].first) { quality = (quality + 1) % QUALITY.size; host.setPref("quality", quality.toString()) }
+                }
                 State.RECORDING -> { Button("❚❚ Pause") { Rec.pause() }; Button("■ Stop") { Rec.stop() } }
                 State.PAUSED -> { Button("● Resume") { Rec.resume() }; Button("■ Stop") { Rec.stop() } }
             }
@@ -100,7 +110,7 @@ private fun RecorderWindow() {
             Button(if (on && !Rec.paused) "❚❚" else "▶ Play") {
                 if (!on) Rec.play(f) else { if (Rec.paused && Rec.position >= Rec.length) Rec.seek(0); Rec.togglePlay() }
             }
-            if (on) { Button("−5s") { Rec.seek(Rec.position - 5000) }; Button("+5s") { Rec.seek(Rec.position + 5000) } }
+            if (on) { Button("−5s") { Rec.seek(Rec.position - 5000) }; Button("+5s") { Rec.seek(Rec.position + 5000) }; Button("${Rec.speed}×") { Rec.cycleSpeed() } }
             Button("Rename") { name = if (name == null) f.nameWithoutExtension else null }
             Button("Share", enabled = !host.secure) { host.share(f, "audio/mp4") }
             Button(if (sure) "Tap again to bin" else "Delete") {
@@ -119,6 +129,12 @@ private fun RecorderWindow() {
             }
         }
         if (on) {
+            // Tap anywhere along the bar to jump there.
+            Box(Modifier.fillMaxWidth().padding(top = 6.dp).height(18.dp).background(c.shadow).pointerInput(f) {
+                detectTapGestures { at -> if (size.width > 0) Rec.seek((at.x / size.width * Rec.length).toInt()) }
+            }) {
+                Box(Modifier.fillMaxWidth(if (Rec.length > 0) (Rec.position.toFloat() / Rec.length).coerceIn(0f, 1f) else 0f).fillMaxHeight().background(c.selection))
+            }
             Label("${clock(Rec.position.toLong())} / ${clock(Rec.length.toLong())}" + if (to > from) "   keep ${clock(from.toLong())} to ${clock(to.toLong())}" else "", Modifier.padding(top = 4.dp), size = 12f)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Button("Start here") { from = Rec.position; if (to <= from) to = Rec.length }

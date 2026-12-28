@@ -1,5 +1,9 @@
 package dev.retrodesk.plugin.games
 
+import kotlin.math.abs
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -50,6 +54,7 @@ private object Table {
     var seconds by mutableIntStateOf(0)
     var flagging by mutableStateOf(false)
     var cards = Klondike()
+    var twos: Twos? = null
     var picked by mutableStateOf<Pair<Int, Int>?>(null)
     /** Goes up after every move; the games themselves are plain objects. */
     var tick by mutableIntStateOf(0)
@@ -69,10 +74,12 @@ private fun GamesWindow() {
         when (Table.screen) {
             "mines" -> Minesweeper()
             "cards" -> Solitaire()
+            "twos" -> Numbers()
             else -> {
                 Label("Games", size = 16f, bold = true)
                 Button("Minesweeper", Modifier.fillMaxWidth().padding(top = 10.dp)) { Table.screen = "mines" }
                 Button("Solitaire", Modifier.fillMaxWidth().padding(top = 6.dp)) { Table.screen = "cards" }
+                Button("2048", Modifier.fillMaxWidth().padding(top = 6.dp)) { Table.screen = "twos" }
             }
         }
     }
@@ -96,6 +103,8 @@ private fun Minesweeper() {
             val key = "best." + Table.level
             val best = host.getPref(key)?.toIntOrNull()
             if (best == null || Table.seconds < best) host.setPref(key, Table.seconds.toString())
+            val wins = "wins." + Table.level
+            host.setPref(wins, ((host.getPref(wins)?.toIntOrNull() ?: 0) + 1).toString())
         }
         Table.tick++
     }
@@ -107,7 +116,7 @@ private fun Minesweeper() {
     }
     val best = host.getPref("best." + Table.level)
     Label(
-        "Mines ${g.count - g.flags}   Time ${Table.seconds}" + (best?.let { "   Best $it" } ?: "") + when { g.won -> "   You win"; g.lost -> "   Boom"; else -> "" },
+        "Mines ${g.count - g.flags}   Time ${Table.seconds}" + (best?.let { "   Best $it" } ?: "") + (host.getPref("wins." + Table.level)?.let { "   Won $it" } ?: "") + when { g.won -> "   You win"; g.lost -> "   Boom"; else -> "" },
         Modifier.padding(vertical = 6.dp), size = 14f, bold = true,
     )
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -222,3 +231,59 @@ private fun Face(card: Int, w: Dp, h: Dp, picked: Boolean) {
         Label(Cards.SUITS[card / 13], Modifier.align(Alignment.BottomEnd).padding(end = 3.dp), size = 20f, color = ink)
     }
 }
+
+@Composable
+private fun Numbers() {
+    val host = LocalHost.current
+    val c = host.colors
+    val tick = Table.tick
+    // Picks up where you left off, even after RetroDesk restarts.
+    val g = Table.twos ?: Twos().also { t -> host.getPref("twos")?.let { t.load(it) }; Table.twos = t }
+    val best = host.getPref("twos.best")?.toIntOrNull() ?: 0
+
+    fun kept() {
+        host.setPref("twos", g.save())
+        if (g.score > best) host.setPref("twos.best", g.score.toString())
+        Table.tick++
+    }
+
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Button("Games") { Table.screen = "" }
+        Button("New") { Table.twos = Twos().also { host.setPref("twos", it.save()) }; Table.tick++ }
+        Button("Undo", enabled = g.canUndo) { g.undo(); kept() }
+    }
+    Label("Score ${g.score}   Best ${maxOf(best, g.score)}" + when { g.stuck -> "   No moves left"; g.best >= 2048 -> "   You made 2048"; else -> "" },
+        Modifier.padding(vertical = 6.dp), size = 14f, bold = true)
+    BoxWithConstraints(
+        Modifier.fillMaxSize().pointerInput(g) {
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                var last = down.position
+                while (true) {
+                    val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                    change.consume()
+                    last = change.position
+                    if (!change.pressed) break
+                }
+                val dx = last.x - down.position.x
+                val dy = last.y - down.position.y
+                if (maxOf(abs(dx), abs(dy)) > 40f && g.move(if (abs(dx) > abs(dy)) (if (dx < 0) 0 else 1) else (if (dy < 0) 2 else 3))) kept()
+            }
+        },
+    ) {
+        val cell = minOf(minOf(maxWidth, maxHeight) / 4, 90.dp)
+        key(Table.tick) { Column(Modifier.background(c.shadow).padding(3.dp)) {
+            for (y in 0 until 4) Row {
+                for (x in 0 until 4) {
+                    val v = g.cells[y * 4 + x]
+                    Box(Modifier.size(cell - 2.dp).padding(2.dp).background(if (v == 0) c.face else tileColour(v)), contentAlignment = Alignment.Center) {
+                        if (v > 0) Label("$v", size = if (v < 1000) 22f else 16f, bold = true, color = if (v <= 4) Color(0xFF333333) else Color.White, maxLines = 1)
+                    }
+                }
+            }
+        } }
+    }
+}
+
+private val TILES = listOf(0xFFEEE4DA, 0xFFEDE0C8, 0xFFF2B179, 0xFFF59563, 0xFFF67C5F, 0xFFF65E3B, 0xFFD9B24A, 0xFFC9A227, 0xFFB38F10, 0xFF5A8A3A, 0xFF2F6F5F).map { Color(it) }
+private fun tileColour(v: Int): Color = TILES[(Integer.numberOfTrailingZeros(v) - 1).coerceIn(0, TILES.size - 1)]

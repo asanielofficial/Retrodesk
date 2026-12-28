@@ -289,17 +289,20 @@ private fun ReactionRow(mine: String?, onPick: (String) -> Unit) {
     }
 }
 
+/** Half-written messages, one per room or number, so switching away doesn't lose them. */
+private val drafts = HashMap<String, String>()
+
 @Composable
-private fun Composer(enabled: Boolean, replyTo: String? = null, onDropReply: () -> Unit = {}, onSend: (String) -> Unit) {
-    var text by remember { mutableStateOf("") }
+private fun Composer(draft: String, enabled: Boolean, replyTo: String? = null, onDropReply: () -> Unit = {}, onSend: (String) -> Unit) {
+    var text by remember(draft) { mutableStateOf(drafts[draft] ?: "") }
     Column(Modifier.fillMaxWidth()) {
         if (replyTo != null) Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Label("Replying to “${quoted(replyTo)}”", Modifier.weight(1f), size = 12f, color = LocalHost.current.colors.muted, maxLines = 1)
             Button("✕", Modifier.widthIn(min = 36.dp), onClick = onDropReply)
         }
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextField(text, { text = it.take(2000) }, Modifier.weight(1f), placeholder = "Message")
-            Button("Send", enabled = enabled && text.isNotBlank()) { onSend(text.trim()); text = "" }
+            TextField(text, { text = it.take(2000); drafts[draft] = text }, Modifier.weight(1f), placeholder = "Message")
+            Button("Send", enabled = enabled && text.isNotBlank()) { onSend(text.trim()); text = ""; drafts.remove(draft) }
         }
     }
 }
@@ -400,7 +403,7 @@ private fun RoomView(room: Room, nick: String, server: String, dialogs: Dialogs)
                 }
             }
         }
-        Composer(enabled = host.online, replyTo = replyTo, onDropReply = { replyTo = null }) { text ->
+        Composer("room:" + room.name, enabled = host.online, replyTo = replyTo, onDropReply = { replyTo = null }) { text ->
             post(withQuote(replyTo, text).take(2000)); replyTo = null
         }
     }
@@ -619,7 +622,7 @@ private fun SmsView(dialogs: Dialogs) {
                 }
             }
         }
-        Composer(enabled = true, replyTo = replyTo, onDropReply = { replyTo = null }) { text ->
+        Composer("sms:" + (addr ?: ""), enabled = true, replyTo = replyTo, onDropReply = { replyTo = null }) { text ->
             sendText(withQuote(replyTo, text)); replyTo = null
         }
     }
