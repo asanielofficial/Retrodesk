@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -217,7 +218,7 @@ private fun MockScreen(s: LauncherState, zone: String, replay: Int, onZone: (Str
             Pressable(Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 10.dp), onClick = { onZone("window") }) {
                 Column(
                     Modifier.width(150.dp).windowAppear(s).zone("window").background(Pal.face)
-                        .border(((3f + Pal.rd("frameWidth")) / 2f).coerceAtLeast(1f).dp, Pal.titleBrush(true)),
+                        .border(BorderStroke(((3f + Pal.rd("frameWidth")) / 2f).coerceAtLeast(1f).dp, Pal.titleBrush(true))),
                 ) {
                     Box(Modifier.fillMaxWidth().height((22f + Pal.rd("titleHeight")).coerceAtLeast(12f).dp).background(Pal.titleBrush(true)).padding(horizontal = 6.dp), contentAlignment = Alignment.CenterStart) {
                         T("Window", color = Pal.selectionText, size = 11.sp, bold = true)

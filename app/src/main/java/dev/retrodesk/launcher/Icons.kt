@@ -324,6 +324,8 @@ fun EntryIcon(s: LauncherState, key: String, size: Dp, modifier: Modifier = Modi
     val isFolder = key.startsWith("f:")
     val file = if (key.startsWith(FILE_KEY)) java.io.File(key.removePrefix(FILE_KEY)) else null
     val app = if (b == null && !isFolder && file == null) s.repo.find(key) else null
+    val plugin = if (key.startsWith(PLUG_KEY)) Plugins.find(key.removePrefix(PLUG_KEY))?.icon else null
+    val picture = app?.icon ?: plugin
     val filter = tint?.let { ColorFilter.tint(it, BlendMode.SrcAtop) }
     // A change to this one entry wins over a change to the glyph it would normally show.
     val own = IconStore.picture("k:$key")
@@ -337,7 +339,7 @@ fun EntryIcon(s: LauncherState, key: String, size: Dp, modifier: Modifier = Modi
         b == Builtin.BIN && (s.bin.isNotEmpty() || s.binHasFiles) -> Glyphs.binFull
         b != null -> Glyphs.forBuiltin(b)
         isFolder -> Glyphs.folder
-        key.startsWith(PROG_KEY) || key.startsWith(PLUG_KEY) -> Glyphs.web
+        key.startsWith(PROG_KEY) || (key.startsWith(PLUG_KEY) && plugin == null) -> Glyphs.web
         else -> null
     }
     val swapped = IconStore.swap("k:$key")
@@ -351,8 +353,8 @@ fun EntryIcon(s: LauncherState, key: String, size: Dp, modifier: Modifier = Modi
     when {
         vector != null && s.pixelIcons -> PixelImage(rasterize(vector), size, modifier, filter)
         vector != null -> Image(vector, contentDescription = null, modifier = modifier.size(size), colorFilter = filter)
-        app != null && s.pixelIcons -> PixelImage(remember(app.icon) { pixelate(app.icon.asAndroidBitmap()) }, size, modifier, filter)
-        app != null -> Image(app.icon, contentDescription = null, modifier = modifier.size(size), colorFilter = filter)
+        picture != null && s.pixelIcons -> PixelImage(remember(picture) { pixelate(picture.asAndroidBitmap()) }, size, modifier, filter)
+        picture != null -> Image(picture, contentDescription = null, modifier = modifier.size(size), colorFilter = filter)
         else -> Box(modifier.size(size))
     }
 }

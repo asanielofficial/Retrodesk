@@ -16,11 +16,12 @@ import androidx.compose.ui.graphics.Color
  *   <service android:name=".Marker" android:exported="true">
  *     <intent-filter><action android:name="dev.retrodesk.PLUGIN"/></intent-filter>
  *     <meta-data android:name="dev.retrodesk.plugin.class" android:value="com.example.MyPlugin"/>
- *     <meta-data android:name="dev.retrodesk.plugin.sdk" android:value="1"/>
+ *     <meta-data android:name="dev.retrodesk.plugin.sdk" android:value="2"/>
  *     <meta-data android:name="dev.retrodesk.plugin.permissions" android:value="sms"/>   (optional)
  *   </service>
  */
-const val SDK_VERSION = 1
+/** 2 added files, sharing, permissions and Secure Mode to [PluginHost]. RetroDesk still runs plugins built for 1. */
+const val SDK_VERSION = 2
 
 interface RetroPlugin {
     val name: String
@@ -28,6 +29,8 @@ interface RetroPlugin {
     @Composable fun Content()
     /** Called once when RetroDesk starts, for plugins that list the "notify" permission. Start threads here; keep [host]. */
     fun background(host: PluginHost) {}
+    /** The plugin's window was closed (not just minimised). Stop anything that shouldn't carry on unseen. */
+    fun closed() {}
 }
 
 val LocalHost = staticCompositionLocalOf<PluginHost> { error("RetroDesk host is not available") }
@@ -79,6 +82,27 @@ interface PluginHost {
     val foreground: Boolean
     fun getPref(key: String): String?
     fun setPref(key: String, value: String)
+
+    // ---- SDK 2 ----
+    /** True in Secure Mode: personal data is off and files stay in the sandbox. */
+    val secure: Boolean
+    /** A standard folder ("Pictures", "Music"…) of the phone, or of the sandbox in Secure Mode. */
+    fun folder(type: String): java.io.File
+    /** True when files in [folder] can be read and written. */
+    val canUseFiles: Boolean
+    fun askFiles()
+    /** Call after writing files, so File Explorer refreshes. */
+    fun filesChanged()
+    fun share(file: java.io.File, mime: String)
+    /** Moves a file to the Recycle Bin. */
+    fun trash(file: java.io.File): Boolean
+    /** Opens another plugin and hands it [file]. False if that plugin isn't installed. */
+    fun openWith(pkg: String, file: java.io.File): Boolean
+    /** A file another plugin asked this one to open. Reading it in a composable follows changes. */
+    val incoming: java.io.File?
+    fun takeIncoming()
+    fun has(permission: String): Boolean
+    fun ask(permission: String)
 }
 
 // ---- Convenience wrappers with default arguments ----

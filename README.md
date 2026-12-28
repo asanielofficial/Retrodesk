@@ -229,6 +229,18 @@ Install all three APKs together; RChat 2.1 needs RetroDesk 4.5.
 - HyperBoard: suggestions run off the typing thread, overlapping taps type in press order, keys fade on release, lists fling.
 - RetroDesk: animated Start menu, menus, flyouts, windows and taskbar buttons. Control Panel > Animations: Normal, Quick, Off.
 
+## v5.0 notes: five new programs
+
+Each is its own APK. Install RetroDesk 5.0 first, then whichever programs you want; they appear with the other programs.
+
+- **Paint** (RetroDesk-Paint.apk): pencil, brush, eraser, fill, colour picker, lines, boxes, ovals, undo/redo. Saves to Pictures/Paint. A photo you open is never overwritten.
+- **Games** (RetroDesk-Games.apk): Minesweeper (long-press does the other action) and Klondike solitaire. In solitaire, tap a card then tap where it goes, or tap it twice to send it automatically.
+- **Gallery** (RetroDesk-Gallery.apk): pictures from DCIM, Pictures and Download, by folder. Share, edit in Paint, or move to the Recycle Bin.
+- **Contacts** (RetroDesk-Contacts.apk): find, call, text and email. Editing opens the phone's contacts app. Off in Secure Mode.
+- **Sound Recorder** (RetroDesk-Recorder.apk): record, play, rename, trim, share. Saves to Music/Recordings. Recording pauses if you leave RetroDesk, and closing its window stops and saves.
+
+Plugin SDK is now 2 (files, sharing, permissions, Secure Mode). Plugins built for 1 still run.
+
 ## v4.9 notes (HyperBoard 2.8, RChat 2.4)
 
 Speed:

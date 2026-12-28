@@ -43,10 +43,12 @@ jobs:
           if [ ! -f "$dir/app/build.gradle.kts" ]; then
             echo "::error::app/build.gradle.kts is missing. Files found:"; find . -not -path './.git/*' -type f | sort; exit 1
           fi
-          cd "$dir" && gradle :app:assembleDebug :keyboard:assembleDebug :plugin-rchat:assembleDebug --stacktrace
+          cd "$dir" && gradle assembleDebug --stacktrace
           mkdir -p "$GITHUB_WORKSPACE/out" && cp app/build/outputs/apk/debug/*.apk "$GITHUB_WORKSPACE/out/RetroDesk.apk"
           cp keyboard/build/outputs/apk/debug/*.apk "$GITHUB_WORKSPACE/out/HyperBoard.apk"
-          cp plugin-rchat/build/outputs/apk/debug/*.apk "$GITHUB_WORKSPACE/out/RetroDesk-RChat.apk"
+          for p in RChat:rchat Paint:paint Games:games Gallery:gallery Contacts:contacts Recorder:recorder; do
+            cp plugin-${p#*:}/build/outputs/apk/debug/*.apk "$GITHUB_WORKSPACE/out/RetroDesk-${p%:*}.apk"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: retrodesk-debug-apk

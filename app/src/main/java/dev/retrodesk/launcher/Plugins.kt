@@ -3,6 +3,8 @@ package dev.retrodesk.launcher
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
@@ -35,8 +37,8 @@ import dev.retrodesk.sdk.SmsApi
 const val PLUG_KEY = "plug:"
 const val PLUGIN_ACTION = "dev.retrodesk.PLUGIN"
 
-class PluginInfo(val pkg: String, val cls: String, val label: String, val sdk: Int, val version: String, val permissions: List<String>) {
-    val compatible get() = sdk == SDK_VERSION
+class PluginInfo(val pkg: String, val cls: String, val label: String, val sdk: Int, val version: String, val permissions: List<String>, val icon: androidx.compose.ui.graphics.ImageBitmap? = null) {
+    val compatible get() = sdk in 1..SDK_VERSION
 }
 
 object Plugins {
@@ -58,7 +60,12 @@ object Plugins {
             val version = runCatching { pm.getPackageInfo(si.packageName, 0).versionName ?: "" }.getOrDefault("")
             val sdk = m.get("dev.retrodesk.plugin.sdk")?.toString()?.toIntOrNull() ?: 0
             val perms = (m.getString("dev.retrodesk.plugin.permissions") ?: "").split(',').map { it.trim() }.filter { it.isNotEmpty() }
-            out.add(PluginInfo(si.packageName, cls, label, sdk, version, perms))
+            // Only an icon the plugin declares; without one it keeps RetroDesk's own glyph.
+            val icon = runCatching {
+                val ai = pm.getApplicationInfo(si.packageName, 0)
+                if (ai.icon == 0) null else pm.getApplicationIcon(ai).toBitmap(96, 96).asImageBitmap()
+            }.getOrNull()
+            out.add(PluginInfo(si.packageName, cls, label, sdk, version, perms, icon))
         }
         out.sortBy { it.label.lowercase() }
         items.clear(); items.addAll(out)
@@ -110,6 +117,12 @@ object Plugins {
         } catch (e: Throwable) { null to "Couldn't load ${info.label}: ${e.javaClass.simpleName} ${e.message ?: ""}".trim() }
     }
 
+    /** Files waiting to be opened by a plugin, by package. */
+    val incoming = androidx.compose.runtime.mutableStateMapOf<String, java.io.File>()
+
+    /** A plugin's window was closed. */
+    fun closed(pkg: String) { incoming.remove(pkg); loaded[pkg]?.let { p -> runCatching { p.closed() } } }
+
     /** Forget a loaded copy so an updated APK is read again after a restart of the window. */
     fun forget(pkg: String) { loaded.remove(pkg) }
 }
@@ -149,6 +162,35 @@ private class PluginHostImpl(val app: Context, val s: LauncherState?, val pkg: S
     override val foreground get() = Plugins.foreground
     override fun getPref(key: String): String? = prefs.getString(key, null)
     override fun setPref(key: String, value: String) { prefs.edit().putString(key, value).apply() }
+
+    override val secure get() = SecureMode.on
+    override fun folder(type: String): java.io.File = phoneDir(type)
+    override val canUseFiles get() = SecureMode.on || (s?.filesAccess ?: false)
+    override fun askFiles() { s?.requestFilesAccess() }
+    override fun filesChanged() { s?.filesChanged() }
+    override fun share(file: java.io.File, mime: String) {
+        val st = s ?: return
+        if (SecureMode.on) { toast("Sharing is off in Secure Mode"); return }
+        runCatching {
+            val uri = androidx.core.content.FileProvider.getUriForFile(app, app.packageName + ".files", file)
+            val send = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            st.openIntent(Intent.createChooser(send, "Send ${file.name}").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        }.onFailure { toast("Couldn't share that file") }
+    }
+    override fun trash(file: java.io.File): Boolean = BinStore.trash(file).also { if (it) s?.filesChanged() }
+    override fun openWith(pkg: String, file: java.io.File): Boolean {
+        val st = s ?: return false
+        if (Plugins.find(pkg) == null) return false
+        Plugins.incoming[pkg] = file
+        st.launch(PLUG_KEY + pkg)
+        return true
+    }
+    override val incoming: java.io.File? get() = Plugins.incoming[pkg]
+    override fun takeIncoming() { Plugins.incoming.remove(pkg) }
+    override fun has(permission: String) = app.checkSelfPermission("android.permission.$permission") == PackageManager.PERMISSION_GRANTED
+    override fun ask(permission: String) {
+        (s?.ctx as? android.app.Activity)?.requestPermissions(arrayOf("android.permission.$permission"), 7301)
+    }
 }
 
 @Composable

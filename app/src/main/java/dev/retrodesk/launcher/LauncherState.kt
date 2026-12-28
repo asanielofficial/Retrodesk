@@ -1495,6 +1495,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
         if (taskPreview?.w == w) taskPreview = null
         if (w.kind == Builtin.WEB || w.kind == Builtin.PROGRAM) webPages.remove(w.id)?.destroy()
         if (w.kind == Builtin.APPWIN) appDisplays.remove(w.id)?.let { id -> runCatching { ShizukuBridge.service?.release(id) } }
+        if (w.kind == Builtin.PLUGIN) w.arg?.let { Plugins.closed(it) }
         if (w.kind == Builtin.MSGBOX) dialogs.remove(w.arg)
         if (w.kind == Builtin.NOTEPAD) noteDocs.remove(w.id)
     }
