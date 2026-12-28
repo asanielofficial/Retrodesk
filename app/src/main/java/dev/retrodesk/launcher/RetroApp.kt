@@ -8,6 +8,7 @@ import java.io.File
 class RetroApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        IconStore.init(this)
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             runCatching {

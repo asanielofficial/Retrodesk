@@ -11,3 +11,6 @@ dependencyResolutionManagement {
 }
 rootProject.name = "Retrodesk"
 include(":app")
+include(":keyboard")
+include(":sdk")
+include(":plugin-rchat")

@@ -91,6 +91,7 @@ class Track(val uri: Uri, val title: String, val artist: String, val album: Stri
 object Library {
     suspend fun load(ctx: Context): List<Track> = withContext(Dispatchers.IO) {
         val out = ArrayList<Track>()
+        if (SecureMode.on) return@withContext out
         val base = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         val cols = arrayOf(
             MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST,
@@ -417,7 +418,7 @@ fun SeekRow(k: SkinKind, pos: Long, dur: Long, enabled: Boolean, onSeek: (Long) 
 private fun ArtBox(art: ImageBitmap?, size: Dp, k: SkinKind) {
     Box(Modifier.size(size).background(Pal.mediaScreen).border(1.dp, Pal.outline), contentAlignment = Alignment.Center) {
         if (art != null) Image(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else Image(Glyphs.media, null, Modifier.size(size * 0.6f))
+        else GIcon(Glyphs.media, null, Modifier.size(size * 0.6f))
     }
 }
 
@@ -502,7 +503,7 @@ fun MediaFlyout(s: LauncherState, modifier: Modifier = Modifier) {
     val k = s.skin
     val look = when (k) {
         SkinKind.CLASSIC -> Modifier.bevel().padding(4.dp)
-        else -> Modifier.background(Pal.menu, RoundedCornerShape(6.dp)).border(1.dp, Pal.border, RoundedCornerShape(6.dp)).padding(6.dp)
+        else -> Modifier.background(Pal.menu, RoundedCornerShape(6.dp)).topShade().border(1.dp, Pal.border, RoundedCornerShape(6.dp)).padding(6.dp)
     }
     Column(modifier.width(300.dp).then(look), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         LocalMiniPlayer(s)

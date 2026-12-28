@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.GeckoResult
+import org.mozilla.geckoview.GeckoPreferenceController
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoRuntimeSettings
 import org.mozilla.geckoview.GeckoSession
@@ -86,7 +87,37 @@ object Gecko {
         r.settings.setAutomaticFontSizeAdjustment(false)
         setTextSize(s.prefs.webTextSize)
         setupExtensions(r, s)
+        applyTor(s)
         return r
+    }
+
+    private val TOR_PREFS = listOf(
+        "network.proxy.type", "network.proxy.socks", "network.proxy.socks_port", "network.proxy.socks_version",
+        "network.proxy.socks_remote_dns", "network.proxy.failover_direct", "network.proxy.allow_bypass", "network.proxy.no_proxies_on",
+        "network.trr.mode", "media.peerconnection.enabled", "privacy.resistFingerprinting", "geo.enabled",
+        "network.dns.disablePrefetch", "network.prefetch-next", "network.predictor.enabled", "network.http.speculative-parallel-limit",
+    )
+
+    /**
+     * Sends Web Explorer through Tor, or puts it back on the normal network. Until Tor is confirmed the proxy
+     * points at a closed port, so nothing can leave by another route (no fallback to a direct connection).
+     */
+    fun applyTor(s: LauncherState) {
+        if (rt == null) return
+        val u = GeckoPreferenceController.PREF_BRANCH_USER
+        if (!s.torWeb) { TOR_PREFS.forEach { GeckoPreferenceController.clearGeckoUserPref(it) }; return }
+        val port = if (TorNet.ready) TorNet.socksPort else 1
+        fun i(n: String, v: Int) = GeckoPreferenceController.setGeckoPref(n, v, u)
+        fun b(n: String, v: Boolean) = GeckoPreferenceController.setGeckoPref(n, v, u)
+        fun t(n: String, v: String) = GeckoPreferenceController.setGeckoPref(n, v, u)
+        i("network.proxy.type", 1); t("network.proxy.socks", "127.0.0.1"); i("network.proxy.socks_port", port)
+        i("network.proxy.socks_version", 5); b("network.proxy.socks_remote_dns", true)
+        b("network.proxy.failover_direct", false); b("network.proxy.allow_bypass", false); t("network.proxy.no_proxies_on", "")
+        i("network.trr.mode", 5)                      // no DNS-over-HTTPS side channel
+        b("media.peerconnection.enabled", false)      // WebRTC would reveal the real address
+        b("privacy.resistFingerprinting", true); b("geo.enabled", false)
+        b("network.dns.disablePrefetch", true); b("network.prefetch-next", false); b("network.predictor.enabled", false)
+        i("network.http.speculative-parallel-limit", 0)
     }
 
     fun setTextSize(percent: Int) { rt?.settings?.setFontSizeFactor(percent / 100f) }
@@ -195,9 +226,9 @@ object Gecko {
     // ---------- downloads ----------
 
     fun downloadDir(s: LauncherState): File {
-        val pub = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val pub = phoneDir(Environment.DIRECTORY_DOWNLOADS)
         pub.mkdirs()
-        return if (s.filesAccess && pub.canWrite()) pub else s.ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: s.ctx.filesDir
+        return if ((s.filesAccess || SecureMode.on) && pub.canWrite()) pub else s.ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: s.ctx.filesDir
     }
 
     fun save(s: LauncherState, name: String, input: InputStream, total: Long, url: String) {
@@ -261,6 +292,7 @@ class WebPage(private val s: LauncherState, private val w: Win) {
     }
 
     fun newTab(url: String?, private: Boolean = false, select: Boolean = true): WebTab {
+        val private = private || SecureMode.on   // Secure Mode never keeps history, cookies or cache
         val t = WebTab(GeckoSession(settings(private)), private)
         wire(t)
         t.session.open(rt)
@@ -373,6 +405,8 @@ class WebPage(private val s: LauncherState, private val w: Win) {
     /** Saves a plain address (an image) with Android's download service. */
     private fun saveUrl(u: String) {
         if (!u.startsWith("http")) { s.error("Download", "This image can't be saved from here."); return }
+        // Android's download service connects by itself, outside Tor and outside the sandbox.
+        if (s.torWeb || SecureMode.on) { s.error("Download", "Saving images this way is off while Tor or Secure Mode is on."); return }
         val name = URLUtil.guessFileName(u, null, null)
         val ok = runCatching {
             val req = android.app.DownloadManager.Request(Uri.parse(u)).apply {

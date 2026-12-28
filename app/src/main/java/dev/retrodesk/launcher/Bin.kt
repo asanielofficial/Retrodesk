@@ -18,7 +18,7 @@ object BinStore {
 
     fun volumeRoot(f: File): File {
         val p = f.absolutePath
-        val internal = Environment.getExternalStorageDirectory().path
+        val internal = phoneRoot().path
         return when {
             p.startsWith("$internal/") || p == internal -> File(internal)
             p.startsWith("/storage/") -> File("/storage/" + p.removePrefix("/storage/").substringBefore('/'))
@@ -27,7 +27,7 @@ object BinStore {
     }
 
     private fun binDirs(): List<File> {
-        val roots = mutableListOf(File(Environment.getExternalStorageDirectory().path))
+        val roots = mutableListOf(File(phoneRoot().path))
         File("/storage").listFiles()?.forEach { if (it.name != "emulated" && it.name != "self" && it.isDirectory) roots.add(it) }
         return roots.map { File(it, FOLDER) }.filter { it.isDirectory }
     }

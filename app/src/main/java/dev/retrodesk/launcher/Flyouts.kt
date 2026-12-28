@@ -47,7 +47,7 @@ fun TrayFlyout(s: LauncherState, which: String, modifier: Modifier = Modifier) {
     val k = s.skin
     val look = when (k) {
         SkinKind.CLASSIC -> Modifier.bevel().padding(6.dp)
-        else -> Modifier.background(Pal.menu, RoundedCornerShape(6.dp)).border(1.dp, Pal.border, RoundedCornerShape(6.dp)).padding(8.dp)
+        else -> Modifier.background(Pal.menu, RoundedCornerShape(6.dp)).topShade().border(1.dp, Pal.border, RoundedCornerShape(6.dp)).padding(8.dp)
     }
     Column(modifier.width(300.dp * s.menuScale).then(look), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         when (which) {

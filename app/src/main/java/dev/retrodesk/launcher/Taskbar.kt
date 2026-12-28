@@ -63,7 +63,7 @@ import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Date
 
-val TASKBAR_H = 48.dp
+val TASKBAR_H: androidx.compose.ui.unit.Dp get() = Pal.rd("taskbarHeight").dp
 
 @Composable
 fun Taskbar(s: LauncherState) {
@@ -71,12 +71,12 @@ fun Taskbar(s: LauncherState) {
     // Keep Android-app buttons in step with windows opening and closing.
     LaunchedEffect(Unit) { while (true) { s.refreshAndroidWins(); delay(2500) } }
     val bg = when (k) {
-        SkinKind.CLASSIC -> Modifier.background(Pal.face).drawBehind {
+        SkinKind.CLASSIC -> Modifier.background(Pal.taskbar(), alpha = Pal.rd("taskbarAlpha")).drawBehind {
             drawRect(Pal.light, Offset.Zero, Size(size.width, 1.dp.toPx()))
             drawRect(Pal.edge, Offset(0f, 1.dp.toPx()), Size(size.width, 1.dp.toPx()))
         }
-        SkinKind.LUNA -> Modifier.background(Pal.taskbar())
-        SkinKind.AERO -> Modifier.background(Pal.taskbar())
+        SkinKind.LUNA -> Modifier.background(Pal.taskbar(), alpha = Pal.rd("taskbarAlpha"))
+        SkinKind.AERO -> Modifier.background(Pal.taskbar(), alpha = Pal.rd("taskbarAlpha"))
             .drawBehind { drawRect(Pal.taskbarHighlight, Offset.Zero, Size(size.width, 1.dp.toPx())) }
     }
     Row(
@@ -173,7 +173,7 @@ private fun AppTaskButton(s: LauncherState, w: AndroidWin) {
             },
         )
         Box(m, contentAlignment = Alignment.Center) {
-            if (app != null) Image(app.icon, app.label, Modifier.size(24.dp)) else Image(Glyphs.gadget, null, Modifier.size(24.dp))
+            if (app != null) EntryIcon(s, app.key, 24.dp) else GIcon(Glyphs.gadget, null, Modifier.size(24.dp))
         }
     }
 }
@@ -215,7 +215,7 @@ private fun StartButton(s: LauncherState) {
                 }
         }
         Box(m, contentAlignment = Alignment.Center) {
-            Image(Glyphs.star(Pal.startMark), "Start", Modifier.size(24.dp))
+            GIcon(Glyphs.star(Pal.startMark), "Start", Modifier.size(24.dp))
         }
     }
 }
@@ -231,8 +231,8 @@ private fun QuickLaunch(s: LauncherState) {
     ) {
         if (k == SkinKind.CLASSIC) Grip()
         // Show Desktop: tap to clear the screen, hold to peek through every window.
-        QuickButton(s, "Show Desktop", { Image(Glyphs.showDesktop, null, Modifier.size(22.dp)) }, onLong = { s.peek = true }) { s.showDesktop() }
-        QuickButton(s, "Switch between windows", { Image(Glyphs.switcher, null, Modifier.size(22.dp)) }, onLong = null) { s.taskPreview = null; s.switcher = true }
+        QuickButton(s, "Show Desktop", { GIcon(Glyphs.showDesktop, null, Modifier.size(22.dp)) }, onLong = { s.peek = true }) { s.showDesktop() }
+        QuickButton(s, "Switch between windows", { GIcon(Glyphs.switcher, null, Modifier.size(22.dp)) }, onLong = null) { s.taskPreview = null; s.switcher = true }
         items.forEach { key ->
             QuickButton(s, s.label(key), { EntryIcon(s, key, 22.dp) }, onLong = { r ->
                 s.menu = MenuSpec(r.left, r.top, listOf(
@@ -277,7 +277,7 @@ private fun TaskButton(s: LauncherState, w: Win) {
     val active = s.focused == w
     val (bounds, track) = rememberBounds()
     Pressable(
-        Modifier.onGloballyPositioned { s.taskRects[w.id] = it.boundsInRoot() }.then(track),
+        Modifier.onGloballyPositioned { s.taskRects[w.id] = it.boundsInRoot() }.then(track).popIn(s, "taskbar", fromBottom = true),
         // Hold for a preview of the window with its commands.
         onLongClick = { bounds()?.let { s.taskPreview = TaskPreview(w, it) } ?: s.tipAbove(s.title(w), null) },
         onClick = { s.taskTap(w) },
@@ -385,7 +385,7 @@ private fun BellButton(s: LauncherState, top: Boolean) {
     val any = NotifHub.items.any { !it.ongoing && !it.media }
     Pressable(track, onLongClick = { s.trayTip("Notifications", bounds(), top) }, onClick = { s.flyout = null; s.open(Builtin.NOTIFY) }) {
         Box(Modifier.width(26.dp).then(if (top) Modifier.fillMaxHeight() else Modifier.height(36.dp)), contentAlignment = Alignment.Center) {
-            Image(Glyphs.bell, "Notifications", Modifier.size(if (top) 16.dp else 18.dp))
+            GIcon(Glyphs.bell, "Notifications", Modifier.size(if (top) 16.dp else 18.dp))
             if (any) Box(Modifier.align(Alignment.TopEnd).padding(top = if (top) 4.dp else 6.dp).size(7.dp).background(Pal.alert, CircleShape))
         }
     }
@@ -400,7 +400,7 @@ private fun NotifIcons(s: LauncherState, max: Int, size: androidx.compose.ui.uni
         val app = s.repo.byPackage(pkg)
         Pressable(onClick = { s.balloon = NotifHub.items.firstOrNull { it.pkg == pkg && !it.media } }, onLongClick = { s.open(Builtin.NOTIFY) }) {
             if (app != null) Image(app.icon, app.label, Modifier.size(size))
-            else Image(Glyphs.bell, null, Modifier.size(size))
+            else GIcon(Glyphs.bell, null, Modifier.size(size))
         }
     }
     if (pkgs.size > max) Pressable(onClick = { s.open(Builtin.NOTIFY) }) { T("+${pkgs.size - max}", size = 11.sp, color = Pal.onTaskbar, maxLines = 1) }
@@ -420,6 +420,18 @@ private fun TrayItems(s: LauncherState, st: SysStatus, fg: Color, top: Boolean) 
     TrayIcon(s, if (st.muted) "Volume: Muted" else "Volume", top, onClick = { s.mediaFlyout = false; s.flyout = if (s.flyout == "volume") null else "volume" }) { SpeakerGlyph(st.muted, fg) }
     if (st.battery >= 0) TrayIcon(s, "${st.battery}%" + if (st.charging) " (charging)" else " remaining", top,
         onClick = { s.mediaFlyout = false; s.flyout = if (s.flyout == "battery") null else "battery" }) { BatteryGlyph(st.battery, st.charging, fg) }
+    if (SecureMode.on) TrayIcon(s, "Secure Mode", top, onClick = { s.secureToggle() }) { GIcon(Glyphs.padlock, "Secure Mode", Modifier.size(16.dp)) }
+    // An alarm or timer is set: a small clock glyph with the next ring time.
+    val nextRing = remember(st.now / 5000) { ClockStore.nextEvent(s.prefs) }
+    if (nextRing != null) TrayIcon(s, "Next alarm: " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(nextRing)), top, onClick = { s.open(Builtin.CLOCK) }) {
+        Canvas(Modifier.size(16.dp)) {
+            val u = size.width / 16f
+            drawCircle(fg, 6f * u, Offset(8 * u, 9 * u), style = Stroke(1.6f * u))
+            drawLine(fg, Offset(8 * u, 9 * u), Offset(8 * u, 5.5f * u), 1.4f * u)
+            drawLine(fg, Offset(8 * u, 9 * u), Offset(10.5f * u, 10.5f * u), 1.4f * u)
+            drawCircle(fg, 2f * u, Offset(2.5f * u, 3.5f * u)); drawCircle(fg, 2f * u, Offset(13.5f * u, 3.5f * u))
+        }
+    }
     val (bounds, track) = rememberBounds()
     Pressable(
         track,
@@ -475,13 +487,13 @@ fun TopBar(s: LauncherState, height: androidx.compose.ui.unit.Dp) {
     val leftMax = if (hole != null && cx >= wPx / 3 && cx <= wPx * 2 / 3) ((hole.left / dens).dp - startPad - 8.dp).coerceAtLeast(0.dp) else null
 
     val bg = when (k) {
-        SkinKind.CLASSIC -> Modifier.background(Pal.face).drawBehind {
+        SkinKind.CLASSIC -> Modifier.background(Pal.topBar(), alpha = Pal.rd("topBarAlpha")).drawBehind {
             val p = 1.dp.toPx()
             drawRect(Pal.shadow, Offset(0f, size.height - 2 * p), Size(size.width, p))
             drawRect(Pal.dark, Offset(0f, size.height - p), Size(size.width, p))
         }
-        SkinKind.LUNA -> Modifier.background(Pal.taskbar())
-        SkinKind.AERO -> Modifier.background(Pal.taskbar())
+        SkinKind.LUNA -> Modifier.background(Pal.topBar(), alpha = Pal.rd("topBarAlpha"))
+        SkinKind.AERO -> Modifier.background(Pal.topBar(), alpha = Pal.rd("topBarAlpha"))
             .drawBehind { drawRect(Pal.taskbarHighlight, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) }
     }
     val fg = Pal.onTaskbar

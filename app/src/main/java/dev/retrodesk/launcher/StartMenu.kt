@@ -68,8 +68,8 @@ fun StartMenu(s: LauncherState, maxHeight: Dp) {
                 else if (s.allPrograms) AllPrograms(s)
                 else if (k == SkinKind.CLASSIC) {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
-                        if (s.startRetro) MenuRow(s, null, "RetroDesk Programs", arrow = true, iconOverride = { Image(Glyphs.folder, null, Modifier.size(28.dp)) }) { s.rdPrograms = true }
-                        MenuRow(s, null, "Programs", arrow = true, iconOverride = { Image(Glyphs.folder, null, Modifier.size(28.dp)) }) { s.allPrograms = true }
+                        if (s.startRetro) MenuRow(s, null, "RetroDesk Programs", arrow = true, iconOverride = { GIcon(Glyphs.folder, null, Modifier.size(28.dp)) }) { s.rdPrograms = true }
+                        MenuRow(s, null, "Programs", arrow = true, iconOverride = { GIcon(Glyphs.folder, null, Modifier.size(28.dp)) }) { s.allPrograms = true }
                         s.startRightKeys().forEach { MenuRow(s, it) }
                     }
                 } else {
@@ -135,9 +135,9 @@ private fun UserHeader(s: LauncherState) {
                 "picture" -> {
                     val b = s.avatarBmp
                     if (b != null) Image(b, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-                    else Image(Glyphs.user, null, Modifier.fillMaxSize().padding(4.dp))
+                    else GIcon(Glyphs.user, null, Modifier.fillMaxSize().padding(4.dp))
                 }
-                else -> Image(
+                else -> GIcon(
                     when (s.startAvatar) { "phone" -> Glyphs.myPhone; "media" -> Glyphs.media; "web" -> Glyphs.web; "cmd" -> Glyphs.cmd; "gear" -> Glyphs.gear; else -> Glyphs.user },
                     null, Modifier.fillMaxSize().padding(5.dp),
                 )
@@ -191,13 +191,15 @@ private fun Footer(s: LauncherState) {
     }
     if (k == SkinKind.CLASSIC) {
         Column(m) {
-            if (s.startRun) MenuRow(s, null, "Run…", iconOverride = { Image(Glyphs.run, null, Modifier.size(28.dp)) }) { s.startOpen = false; s.open(Builtin.RUN) }
-            if (s.startStandby) MenuRow(s, null, "Stand By", iconOverride = { Image(Glyphs.lock, null, Modifier.size(28.dp)) }) { s.startOpen = false; s.standby = true }
-            MenuRow(s, null, "Shut Down…", iconOverride = { Image(Glyphs.power, null, Modifier.size(28.dp)) }) { s.open(Builtin.SHUTDOWN) }
+            if (s.startRun) MenuRow(s, null, "Run…", iconOverride = { GIcon(Glyphs.run, null, Modifier.size(28.dp)) }) { s.startOpen = false; s.open(Builtin.RUN) }
+            MenuRow(s, null, if (SecureMode.on) "Exit Secure Mode" else "Secure Mode", iconOverride = { GIcon(Glyphs.padlock, null, Modifier.size(28.dp)) }) { s.startOpen = false; s.secureToggle() }
+            if (s.startStandby) MenuRow(s, null, "Stand By", iconOverride = { GIcon(Glyphs.lock, null, Modifier.size(28.dp)) }) { s.startOpen = false; s.standby = true }
+            MenuRow(s, null, "Shut Down…", iconOverride = { GIcon(Glyphs.power, null, Modifier.size(28.dp)) }) { s.open(Builtin.SHUTDOWN) }
         }
     } else {
         Row(m, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
             if (s.startRun) FootButton(k, Glyphs.run, "Run") { s.startOpen = false; s.open(Builtin.RUN) }
+            FootButton(k, Glyphs.padlock, if (SecureMode.on) "Exit" else "Secure") { s.startOpen = false; s.secureToggle() }
             if (s.startStandby) FootButton(k, Glyphs.lock, "Stand By") { s.startOpen = false; s.standby = true }
             FootButton(k, Glyphs.power, "Shut Down", red = true) { s.open(Builtin.SHUTDOWN) }
         }
@@ -216,7 +218,7 @@ private fun FootButton(k: SkinKind, icon: androidx.compose.ui.graphics.vector.Im
             m.defaultMinSize(minHeight = 38.dp).padding(horizontal = 8.dp).then(if (p) Modifier.background(Pal.taskbarHighlight) else Modifier),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            if (k == SkinKind.LUNA) Image(icon, null, Modifier.size(26.dp))
+            if (k == SkinKind.LUNA) GIcon(icon, null, Modifier.size(26.dp))
             T(label, color = Pal.onTaskbar, size = 13.sp, maxLines = 1)
         }
     }
@@ -266,7 +268,7 @@ fun MenuRow(
         val hl = when {
             !p -> Modifier
             light -> Modifier.background(Pal.taskbarHighlight, RoundedCornerShape(3.dp))
-            k == SkinKind.CLASSIC -> Modifier.background(Pal.selection)
+            k == SkinKind.CLASSIC -> Modifier.selectionFill()
             else -> Modifier.background(Pal.selection, RoundedCornerShape(if (k == SkinKind.AERO) 3.dp else 0.dp))
         }
         val fg = when {

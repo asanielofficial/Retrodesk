@@ -144,6 +144,13 @@ object Glyphs {
         P("M3 6h26v20H3z", 0xFF111111, 0xFF8A8A8A, 1.5f),
         P("M7 12l5 4-5 4", null, 0xFFD0D0D0, 2f, round = true),
         P("M15 21h8", null, 0xFFD0D0D0, 2f, round = true))
+    /** Clock: a round face with hands and two bells. */
+    val clock = vec("clock",
+        P(circle(8f, 6f, 4f), 0xFFE0A030, 0xFF16191D, 1.2f),
+        P(circle(24f, 6f, 4f), 0xFFE0A030, 0xFF16191D, 1.2f),
+        P(circle(16f, 18f, 11f), 0xFFF4F4F0, 0xFF16191D, 1.8f),
+        P("M16 11v7l5 3", null, 0xFF16191D, 2f, round = true))
+
     /** Camera: a body with a lens and a flash. */
     val camera = vec("camera",
         P("M3 10h26v17H3z", 0xFF3A3F47, 0xFF16191D, 1.5f),
@@ -245,6 +252,25 @@ object Glyphs {
         P("M5.5 24.5l7-9 5 6 3-3.5 6 6.5z", 0xFF3E9B4F),
         P("M5.5 24.5l7-9 2.5 3-5 6z", 0xFF2E7D3D))
 
+    /** Every glyph with the name the Icons tab shows for it. */
+    val ALL: List<Pair<String, ImageVector>> by lazy {
+        listOf(
+            "My Phone" to myPhone, "Folder" to folder, "Explorer" to explorer, "Bin" to bin, "Bin, full" to binFull,
+            "Settings" to gear, "Start button" to star(Pal.startMark), "Search" to search, "Web" to web, "Notepad" to notes,
+            "Calculator" to calc, "Calendar" to calendar, "Clock" to clock, "Camera" to camera, "Images" to images,
+            "Media Player" to media, "Command" to cmd, "Run" to run, "Task Manager" to taskmgr, "Widgets" to gadget,
+            "Notifications" to bell, "Switcher" to switcher, "Show Desktop" to showDesktop, "Power" to power,
+            "Stand By" to lock, "Padlock" to padlock, "Shield" to shield, "User" to user, "Drive" to drive, "SD card" to sd,
+            "Back" to navBack, "Forward" to navForward, "Refresh" to navRefresh, "Stop" to navStop, "Home" to navHome,
+            "Favorite" to navStar, "Up" to upFolder, "Explorer back" to back,
+            "File" to file, "Text file" to fileText, "Image file" to fileImage, "Audio file" to fileAudio,
+            "Video file" to fileVideo, "APK file" to fileApk, "Zip file" to fileZip, "PDF file" to filePdf,
+            "Info" to msgInfo, "Warning" to msgWarn, "Error" to msgError, "Question" to msgQuestion,
+        )
+    }
+
+    fun byName(name: String): ImageVector? = ALL.firstOrNull { it.second.name == name }?.second
+
     fun forBuiltin(b: Builtin): ImageVector = when (b) {
         Builtin.MEDIA -> media
         Builtin.IMAGES -> images
@@ -271,7 +297,11 @@ object Glyphs {
         Builtin.WEB_TOOL -> web
         Builtin.CMD -> cmd
         Builtin.CAMERA -> camera
+        Builtin.CLOCK -> clock
         Builtin.RUN -> run
+        Builtin.INSTALLER -> gadget
+        Builtin.PLUGIN -> gadget
+        Builtin.PROGRAM -> gadget
     }
 
     /** Icon for a file by extension. */
@@ -295,13 +325,29 @@ fun EntryIcon(s: LauncherState, key: String, size: Dp, modifier: Modifier = Modi
     val file = if (key.startsWith(FILE_KEY)) java.io.File(key.removePrefix(FILE_KEY)) else null
     val app = if (b == null && !isFolder && file == null) s.repo.find(key) else null
     val filter = tint?.let { ColorFilter.tint(it, BlendMode.SrcAtop) }
-    val vector = when {
+    // A change to this one entry wins over a change to the glyph it would normally show.
+    val own = IconStore.picture("k:$key")
+    if (own != null) {
+        if (s.pixelIcons) PixelImage(remember(own) { pixelate(own.asAndroidBitmap()) }, size, modifier, filter)
+        else Image(own, contentDescription = null, modifier = modifier.size(size), colorFilter = filter)
+        return
+    }
+    val base = when {
         file != null -> if (file.isDirectory) Glyphs.folder else Glyphs.forFile(file.name)
         b == Builtin.BIN && (s.bin.isNotEmpty() || s.binHasFiles) -> Glyphs.binFull
         b != null -> Glyphs.forBuiltin(b)
         isFolder -> Glyphs.folder
+        key.startsWith(PROG_KEY) || key.startsWith(PLUG_KEY) -> Glyphs.web
         else -> null
     }
+    val swapped = IconStore.swap("k:$key")
+    val replaced = if (base != null && swapped == null) IconStore.picture("g:" + base.name) else null
+    if (replaced != null) {
+        if (s.pixelIcons) PixelImage(remember(replaced) { pixelate(replaced.asAndroidBitmap()) }, size, modifier, filter)
+        else Image(replaced, contentDescription = null, modifier = modifier.size(size), colorFilter = filter)
+        return
+    }
+    val vector = swapped ?: base?.let { IconStore.swap("g:" + it.name) ?: it }
     when {
         vector != null && s.pixelIcons -> PixelImage(rasterize(vector), size, modifier, filter)
         vector != null -> Image(vector, contentDescription = null, modifier = modifier.size(size), colorFilter = filter)

@@ -54,6 +54,11 @@ import kotlin.math.roundToInt
 
 @Composable
 fun WindowFrame(s: LauncherState, w: Win) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalActive provides (s.focused == w)) { WindowFrameBody(s, w) }
+}
+
+@Composable
+private fun WindowFrameBody(s: LauncherState, w: Win) {
     // Each window records its frame into a layer the switcher and taskbar previews redraw.
     // Created before the early return so a minimised window keeps its last picture.
     val layer = rememberGraphicsLayer()
@@ -72,24 +77,26 @@ fun WindowFrame(s: LauncherState, w: Win) {
 
     val frameShape = when {
         w.max || full -> RectangleShape
-        k == SkinKind.LUNA -> RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)
-        k == SkinKind.AERO -> RoundedCornerShape(8.dp)
+        k == SkinKind.LUNA -> RoundedCornerShape(topStart = Pal.fx.titleRadius.dp, topEnd = Pal.fx.titleRadius.dp)
+        k == SkinKind.AERO -> RoundedCornerShape(Pal.fx.titleRadius.dp)
         else -> RectangleShape
     }
+    val fw = Pal.rd("frameWidth"); val sh = Pal.rd("shadow")
     val frame = if (full) Modifier.background(Pal.face) else when (k) {
-        SkinKind.CLASSIC -> Modifier.bevel().padding(3.dp)
-        SkinKind.LUNA -> Modifier.shadow(8.dp, frameShape).clip(frameShape)
-            .background(Pal.frame(focused)).padding(start = 3.dp, end = 3.dp, bottom = 3.dp)
-        SkinKind.AERO -> Modifier.shadow(14.dp, frameShape).clip(frameShape)
+        SkinKind.CLASSIC -> Modifier.bevel().padding((3f + fw).coerceAtLeast(0f).dp)
+        SkinKind.LUNA -> Modifier.shadow((8f * sh).dp, frameShape).clip(frameShape)
+            .background(Pal.frame(focused)).padding(start = (3f + fw).coerceAtLeast(0f).dp, end = (3f + fw).coerceAtLeast(0f).dp, bottom = (3f + fw).coerceAtLeast(0f).dp)
+        SkinKind.AERO -> Modifier.shadow((14f * sh).dp, frameShape).clip(frameShape)
             .background(Pal.titleBrush(focused))
             .border(1.dp, Pal.dark, frameShape)
-            .padding(start = 6.dp, end = 6.dp, bottom = 6.dp)
+            .padding(start = (6f + fw).coerceAtLeast(0f).dp, end = (6f + fw).coerceAtLeast(0f).dp, bottom = (6f + fw).coerceAtLeast(0f).dp)
     }
 
     Column(
         place.zIndex(1f + w.z)
+            .windowAppear(s)
             // Show Desktop held: windows fade to outlines so the desktop shows through.
-            .alpha(if (s.peek) 0.08f else 1f)
+            .alpha(if (s.peek) 0.08f else Pal.rd("windowAlpha"))
             .drawWithContent {
                 if (size.width >= 1f && size.height >= 1f) {
                     layer.record(this, layoutDirection, IntSize(size.width.toInt(), size.height.toInt())) {
@@ -107,8 +114,8 @@ fun WindowFrame(s: LauncherState, w: Win) {
         if (!full) TitleBar(s, w, focused)
         val body = if (full) Modifier else when (k) {
             SkinKind.CLASSIC -> Modifier.padding(top = 2.dp).background(Pal.face)
-            SkinKind.LUNA -> Modifier.background(Pal.face)
-            SkinKind.AERO -> Modifier.border(1.dp, Pal.outline).background(Pal.face)
+            SkinKind.LUNA -> Modifier.windowFace()
+            SkinKind.AERO -> Modifier.border(1.dp, Pal.outline).windowFace()
         }
         Box(body.weight(1f).fillMaxWidth()) {
             WindowContent(s, w)
@@ -160,13 +167,12 @@ private fun SizeGrip(s: LauncherState, w: Win, modifier: Modifier) {
 @Composable
 private fun TitleBar(s: LauncherState, w: Win, focused: Boolean) {
     val k = s.skin
+    val th = Pal.rd("titleHeight")
     // Title gradient: left to right in classic, top to bottom otherwise; aero adds a glass sheen.
     val bar = when (k) {
-        SkinKind.CLASSIC -> Modifier.height(30.dp).background(Pal.titleBrush(focused)).padding(start = 6.dp, end = 3.dp)
-        SkinKind.LUNA -> Modifier.height(34.dp).background(Pal.titleBrush(focused)).padding(start = 8.dp, end = 5.dp)
-        SkinKind.AERO -> Modifier.height(32.dp).drawBehind {
-            drawRect(Pal.titleSheen, Offset.Zero, androidx.compose.ui.geometry.Size(size.width, size.height / 2))
-        }.padding(start = 2.dp)
+        SkinKind.CLASSIC -> Modifier.height((30f + th).dp).background(Pal.titleBrush(focused)).padding(start = 6.dp, end = 3.dp)
+        SkinKind.LUNA -> Modifier.height((34f + th).dp).background(Pal.titleBrush(focused)).drawBehind { drawTitleEffects(SkinKind.LUNA) }.padding(start = 8.dp, end = 5.dp)
+        SkinKind.AERO -> Modifier.height((32f + th).dp).drawBehind { drawTitleEffects(SkinKind.AERO) }.padding(start = 2.dp)
     }
     val titleColor = if (focused) Pal.titleText else Pal.titleText.copy(alpha = 0.7f)
     val shadow = when (k) {
@@ -254,8 +260,8 @@ private fun RowScope.CaptionButtons(s: LauncherState, w: Win) {
 @Composable
 fun WinIcon(s: LauncherState, w: Win, size: androidx.compose.ui.unit.Dp) {
     val app = if (w.kind == Builtin.APPWIN) s.repo.find(w.arg ?: "") else null
-    if (app != null) Image(app.icon, app.label, Modifier.size(size))
-    else Image(Glyphs.forBuiltin(w.kind), null, Modifier.size(size))
+    if (app != null) EntryIcon(s, app.key, size)
+    else GIcon(Glyphs.forBuiltin(w.kind), null, Modifier.size(size))
 }
 
 /** Where a dragged window will land, drawn under it. */

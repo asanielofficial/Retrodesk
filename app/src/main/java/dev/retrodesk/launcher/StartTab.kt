@@ -35,7 +35,7 @@ fun StartTab(s: LauncherState) {
             .forEach { (id, n) -> Choice(k, n, s.startAvatar == id, radio = true) { s.startAvatar = id; if (id == "picture" && s.avatarBmp == null) s.pickAvatar() else s.saveSettings() } }
         SkinButton(k, "Choose a picture…") { s.pickAvatar() }
         Choice(k, "Show phone model under the name", s.startSub, radio = false) { s.startSub = !s.startSub; s.saveSettings() }
-        T("Classic side strip text", Modifier.padding(horizontal = 4.dp, vertical = 2.dp), size = 12.sp, color = Pal.muted)
+        T("Bevel side strip text", Modifier.padding(horizontal = 4.dp, vertical = 2.dp), size = 12.sp, color = Pal.muted)
         NameField(k, s.startBanner, "Retrodesk") { s.startBanner = it; s.saveSettings() }
     }
     Group(k, "Size") {
@@ -72,7 +72,7 @@ fun StartTab(s: LauncherState) {
     }
     Group(k, "Show") {
         Choice(k, "RetroDesk Programs folder", s.startRetro, radio = false) { s.startRetro = !s.startRetro; s.saveSettings() }
-        Choice(k, "User banner (Luna and Aero)", s.startHeader, radio = false) { s.startHeader = !s.startHeader; s.saveSettings() }
+        Choice(k, "User banner (Gel and Glass)", s.startHeader, radio = false) { s.startHeader = !s.startHeader; s.saveSettings() }
         Choice(k, "Run", s.startRun, radio = false) { s.startRun = !s.startRun; s.saveSettings() }
         Choice(k, "Stand By", s.startStandby, radio = false) { s.startStandby = !s.startStandby; s.saveSettings() }
     }

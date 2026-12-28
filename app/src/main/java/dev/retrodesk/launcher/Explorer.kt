@@ -221,7 +221,7 @@ private fun sdRoot(ctx: android.content.Context): String? =
 
 /** Quick Access: the usual folders that exist, then the ones the user pinned. */
 private fun quickItems(s: LauncherState): List<Pair<String, String>> {
-    val root = Environment.getExternalStorageDirectory()
+    val root = phoneRoot()
     val places = PLACES.map { (dir, label) -> label to File(root, dir).path }.filter { File(it.second).exists() }
     return places + s.quickFolders.filter { File(it).isDirectory }.map { File(it).name to it }
 }
@@ -230,7 +230,7 @@ private fun quickItems(s: LauncherState): List<Pair<String, String>> {
 private fun crumbs(path: String?): List<Pair<String, String?>> {
     val out = mutableListOf<Pair<String, String?>>("My Phone" to null)
     if (path == null) return out
-    val root = Environment.getExternalStorageDirectory().path
+    val root = phoneRoot().path
     val (label, base) = when {
         path == root || path.startsWith("$root/") -> "C:" to root
         path.startsWith("/storage/") -> "D:" to "/storage/" + path.removePrefix("/storage/").substringBefore('/')
@@ -245,7 +245,7 @@ private fun crumbs(path: String?): List<Pair<String, String?>> {
 /** Reads a typed address: "C:\DCIM", "D:\", "/sdcard/Download" or blank for My Phone. Null means no such folder. */
 private fun resolveAddress(ctx: android.content.Context, text: String): Result<String?> {
     val t = text.trim()
-    val root = Environment.getExternalStorageDirectory().path
+    val root = phoneRoot().path
     if (t.isEmpty() || t.equals("My Phone", true)) return Result.success(null)
     val f = when {
         t.length >= 2 && t[1] == ':' && t[0].equals('c', true) -> File(root, t.drop(2).trim('\\', '/').replace('\\', '/'))
@@ -303,7 +303,7 @@ private fun FileIcon(e: Entry, size: Dp, alpha: Float = 1f) {
     }
     val t = thumb
     if (t != null) Image(t, null, Modifier.size(size), contentScale = ContentScale.Crop, alpha = alpha)
-    else Image(if (e.dir) Glyphs.folder else Glyphs.forFile(e.file.name), null, Modifier.size(size), alpha = alpha)
+    else GIcon(if (e.dir) Glyphs.folder else Glyphs.forFile(e.file.name), null, Modifier.size(size), alpha = alpha)
 }
 
 /** Tap, or hold then either let go (menu) or drag (move the files into another window or the Recycle Bin). */
@@ -368,9 +368,14 @@ fun Explorer(s: LauncherState, w: Win) {
     }
     fun back() { if (w.history.isNotEmpty()) { w.forward.add(w.path); w.path = w.history.removeAt(w.history.lastIndex); w.query = null } }
     fun forward() { if (w.forward.isNotEmpty()) { w.history.add(w.path); w.path = w.forward.removeAt(w.forward.lastIndex); w.query = null } }
+    LaunchedEffect(SecureMode.on, w.path) {
+        // Secure Mode: File Explorer only ever shows the sandbox.
+        if (SecureMode.on && !SecureMode.inside(w.path)) { w.path = phoneRoot().path; w.query = null }
+    }
     fun up() {
         val p = w.path ?: return
-        val root = Environment.getExternalStorageDirectory().path
+        if (SecureMode.on && p == phoneRoot().path) return
+        val root = phoneRoot().path
         go(if (p == root || File(p).parentFile?.path == "/storage") null else File(p).parent)
     }
     fun commitAddress() {
@@ -406,6 +411,7 @@ fun Explorer(s: LauncherState, w: Win) {
         when {
             isImage(f) -> s.viewImage(f.path)
             isAudio(f) -> s.playFile(f)
+            f.extension.lowercase() in listOf("apk", "rdpkg") -> s.open(Builtin.INSTALLER, arg = f.path)
             isThemeFile(f) -> installTheme(f)
             isBackupFile(f) -> restoreFrom(f)
             f.extension.lowercase() in listOf("html", "htm", "xhtml") -> s.openUrl(android.net.Uri.fromFile(f).toString())
@@ -445,7 +451,7 @@ fun Explorer(s: LauncherState, w: Win) {
     fun setSort(key: Int) { if (w.sort == key) w.sortDesc = !w.sortDesc else { w.sort = key; w.sortDesc = key == 1 || key == 2 } }
 
     val entries by produceState<List<Entry>?>(
-        null, w.path, w.hidden, w.sort, w.sortDesc, w.foldersFirst, w.filter, w.query, s.fsTick, s.filesAccess,
+        null, w.path, w.hidden, w.sort, w.sortDesc, w.foldersFirst, w.filter, w.query, s.fsTick, (s.filesAccess || SecureMode.on),
     ) {
         val p = w.path
         val q = w.query?.trim().orEmpty()
@@ -481,6 +487,7 @@ fun Explorer(s: LauncherState, w: Win) {
                 add(MenuItem("Open", bold = true) { if (e.dir) go(e.file.path) else openFile(e.file) })
                 if (e.dir) add(MenuItem("Open in new window") { s.openExplorer(e.file.path, newWindow = true) })
                 if (w.query != null) add(MenuItem("Open containing folder") { go(dir.path) })
+                if (!e.dir && e.file.extension.lowercase() in listOf("apk", "rdpkg")) add(MenuItem("Install") { s.open(Builtin.INSTALLER, arg = e.file.path) })
                 if (!e.dir && isThemeFile(e.file)) add(MenuItem("Install theme") { installTheme(e.file) })
                 if (!e.dir && isBackupFile(e.file)) add(MenuItem("Restore settings from this") { restoreFrom(e.file) })
                 if (!e.dir && isText(e.file)) add(MenuItem("Edit in Notepad") { editInNotepad(e.file) })
@@ -520,7 +527,7 @@ fun Explorer(s: LauncherState, w: Win) {
                         content = {
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Image(if (e.dir) Glyphs.folder else Glyphs.forFile(e.file.name), null, Modifier.size(32.dp))
+                                    GIcon(if (e.dir) Glyphs.folder else Glyphs.forFile(e.file.name), null, Modifier.size(32.dp))
                                     T(e.file.name, bold = true, maxLines = 2)
                                 }
                                 PropLine("Type", if (e.dir) "File folder" else Files.mime(e.file))
@@ -670,7 +677,7 @@ fun Explorer(s: LauncherState, w: Win) {
                             parts.forEachIndexed { i, (label, path) ->
                                 if (i > 0) T("\u203A", color = Pal.muted, size = 13.sp)
                                 Pressable(onClick = { go(path) }) { p ->
-                                    T(label, Modifier.padding(horizontal = 4.dp, vertical = 6.dp).then(if (p) Modifier.background(Pal.selection) else Modifier),
+                                    T(label, Modifier.padding(horizontal = 4.dp, vertical = 6.dp).then(if (p) Modifier.selectionFill() else Modifier),
                                         color = if (p) Pal.selectionText else Pal.text, size = 13.sp, maxLines = 1)
                                 }
                             }
@@ -687,7 +694,7 @@ fun Explorer(s: LauncherState, w: Win) {
             Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp).height(30.dp).field(k).padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Image(Glyphs.search, null, Modifier.size(18.dp))
+            GIcon(Glyphs.search, null, Modifier.size(18.dp))
             val req = remember { FocusRequester() }
             LaunchedEffect(Unit) { req.requestFocus() }
             BasicTextField(
@@ -700,7 +707,7 @@ fun Explorer(s: LauncherState, w: Win) {
         }
 
         if (w.selected.isNotEmpty()) Row(
-            Modifier.fillMaxWidth().background(Pal.selection).padding(horizontal = 8.dp, vertical = 2.dp),
+            Modifier.fillMaxWidth().selectionFill().padding(horizontal = 8.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             T("${w.selected.size} selected" + w.selected.sumOf { File(it).let { f -> if (f.isFile) f.length() else 0L } }.let { if (it > 0) " · ${Files.size(it)}" else "" } + " · hold for actions", Modifier.weight(1f), color = Pal.selectionText, size = 13.sp, maxLines = 1)
@@ -722,11 +729,11 @@ fun Explorer(s: LauncherState, w: Win) {
                     },
                 ) {
                     when {
-                        !s.filesAccess -> Column(
+                        !(s.filesAccess || SecureMode.on) -> Column(
                             Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Image(Glyphs.lock, null, Modifier.size(40.dp))
+                            GIcon(Glyphs.lock, null, Modifier.size(40.dp))
                             T("File Explorer needs permission to see your files.", align = androidx.compose.ui.text.style.TextAlign.Center)
                             SkinButton(k, "Allow access") { s.requestFilesAccess() }
                         }
@@ -742,7 +749,7 @@ fun Explorer(s: LauncherState, w: Win) {
                                         val picked = e.file.path in w.selected
                                         val cut = s.fileClip?.let { c -> c.cut && e.file in c.files } == true
                                         Column(
-                                            Modifier.fillMaxWidth().padding(2.dp).then(if (picked) Modifier.background(Pal.selection) else Modifier)
+                                            Modifier.fillMaxWidth().padding(2.dp).then(if (picked) Modifier.selectionFill() else Modifier)
                                                 .fileGestures(s, { dragTargets(e) }, { tapped(e) }, { x, y -> s.menu = MenuSpec(x, y, itemMenu(e)) })
                                                 .padding(4.dp),
                                             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -805,7 +812,7 @@ fun Explorer(s: LauncherState, w: Win) {
 /** "C:\Download\Music\" style address. */
 internal fun dosPath(path: String?): String {
     if (path == null) return "My Phone"
-    val root = Environment.getExternalStorageDirectory().path
+    val root = phoneRoot().path
     return when {
         path.startsWith(root) -> "C:\\" + path.removePrefix(root).trim('/').replace('/', '\\')
         path.startsWith("/storage/") -> {
@@ -827,7 +834,7 @@ private fun UsageBar(used: Float) {
 @Composable
 private fun DriveList(s: LauncherState, wide: Boolean, go: (String) -> Unit) {
     val ctx = LocalContext.current
-    val root = Environment.getExternalStorageDirectory()
+    val root = phoneRoot()
     val sd = remember { sdRoot(ctx) }
     fun frac(f: File) = f.totalSpace.takeIf { it > 0 }?.let { 1f - f.freeSpace.toFloat() / it } ?: 0f
     Column(Modifier.fillMaxSize().padding(4.dp).verticalScroll(rememberScrollState())) {
@@ -848,10 +855,10 @@ private fun QuickPanel(s: LauncherState, current: String?, go: (String?) -> Unit
             val on = path == current
             Pressable(Modifier.fillMaxWidth(), onClick = { go(path) }) { p ->
                 Row(
-                    Modifier.fillMaxWidth().then(if (p || on) Modifier.background(Pal.selection) else Modifier).height(34.dp).padding(horizontal = 6.dp),
+                    Modifier.fillMaxWidth().then(if (p || on) Modifier.selectionFill() else Modifier).height(34.dp).padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Image(if (path == null) Glyphs.myPhone else Glyphs.folder, null, Modifier.size(20.dp))
+                    GIcon(if (path == null) Glyphs.myPhone else Glyphs.folder, null, Modifier.size(20.dp))
                     T(label, Modifier.weight(1f), color = if (p || on) Pal.selectionText else Pal.text, size = 13.sp, maxLines = 1)
                 }
             }
@@ -863,10 +870,10 @@ private fun QuickPanel(s: LauncherState, current: String?, go: (String?) -> Unit
 private fun PlainRow(s: LauncherState, icon: ImageVector, name: String, detail: String?, used: Float?, onClick: () -> Unit) {
     Pressable(Modifier.fillMaxWidth(), onClick = onClick) { p ->
         Row(
-            Modifier.fillMaxWidth().then(if (p) Modifier.background(Pal.selection) else Modifier).heightIn(min = 46.dp).padding(horizontal = 8.dp, vertical = 4.dp),
+            Modifier.fillMaxWidth().then(if (p) Modifier.selectionFill() else Modifier).heightIn(min = 46.dp).padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Image(icon, null, Modifier.size(30.dp))
+            GIcon(icon, null, Modifier.size(30.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 T(name, color = if (p) Pal.selectionText else Pal.text, maxLines = 1)
                 if (used != null) UsageBar(used)
@@ -884,7 +891,7 @@ private fun FileRow(s: LauncherState, e: Entry, picked: Boolean, details: Boolea
     val df = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
     val dd = remember { DateFormat.getDateInstance(DateFormat.SHORT) }
     Row(
-        Modifier.fillMaxWidth().then(if (picked) Modifier.background(Pal.selection) else Modifier).then(gestures)
+        Modifier.fillMaxWidth().then(if (picked) Modifier.selectionFill() else Modifier).then(gestures)
             .height(if (details) 36.dp else 44.dp).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -910,7 +917,7 @@ private fun ToolButton(s: LauncherState, icon: ImageVector, label: String, enabl
         Box(
             Modifier.size(34.dp, 32.dp).then(if (p) Modifier.skinButton(s.skin, true) else Modifier),
             contentAlignment = Alignment.Center,
-        ) { Image(icon, label, Modifier.size(22.dp), alpha = if (enabled) 1f else 0.35f) }
+        ) { GIcon(icon, label, Modifier.size(22.dp), alpha = if (enabled) 1f else 0.35f) }
     }
 }
 

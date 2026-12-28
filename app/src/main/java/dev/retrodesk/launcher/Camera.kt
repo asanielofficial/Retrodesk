@@ -8,14 +8,23 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.util.Size
 import android.view.Surface
+import android.util.Rational
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
+import androidx.camera.core.UseCaseGroup
+import androidx.camera.core.ViewPort
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.FallbackStrategy
+import androidx.camera.video.FileOutputOptions
 import androidx.camera.video.MediaStoreOutputOptions
 import androidx.camera.video.Quality
 import androidx.camera.video.QualitySelector
@@ -84,7 +93,7 @@ fun CameraApp(s: LauncherState, w: Win) {
     val owner = remember { generateSequence(ctx) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<LifecycleOwner>().firstOrNull() }
     if (!s.camOk) {
         Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
-            Image(Glyphs.camera, null, Modifier.size(48.dp))
+            GIcon(Glyphs.camera, null, Modifier.size(48.dp))
             T("Camera needs permission.", align = TextAlign.Center)
             SkinButton(k, "Allow") { s.requestCameraAccess() }
         }
@@ -115,7 +124,14 @@ fun CameraApp(s: LauncherState, w: Win) {
         )
     }
 
-    DisposableEffect(back, video) {
+    // What you see is what you get: preview and capture share one viewport the size of the preview area.
+    // It updates a moment after the window stops resizing, and never while filming.
+    var boxSize by remember { mutableStateOf(IntSize.Zero) }
+    var bindSize by remember { mutableStateOf(IntSize.Zero) }
+    LaunchedEffect(boxSize, recording) { delay(350); if (recording == null) bindSize = boxSize }
+
+    DisposableEffect(back, video, bindSize) {
+        if (bindSize.width <= 0 || bindSize.height <= 0) return@DisposableEffect onDispose { }
         val future = ProcessCameraProvider.getInstance(ctx)
         var provider: ProcessCameraProvider? = null
         future.addListener({
@@ -125,7 +141,13 @@ fun CameraApp(s: LauncherState, w: Win) {
                 val sel = if (back) CameraSelector.DEFAULT_BACK_CAMERA else CameraSelector.DEFAULT_FRONT_CAMERA
                 p.unbindAll()
                 val lo = owner ?: error("No lifecycle owner")
-                camera = if (video) p.bindToLifecycle(lo, sel, preview, videoCapture) else p.bindToLifecycle(lo, sel, preview, imageCapture)
+                val group = UseCaseGroup.Builder()
+                    .addUseCase(preview).addUseCase(if (video) videoCapture else imageCapture)
+                    .setViewPort(
+                        ViewPort.Builder(Rational(bindSize.width, bindSize.height), previewView.display?.rotation ?: Surface.ROTATION_0)
+                            .setScaleType(ViewPort.FILL_CENTER).build(),
+                    ).build()
+                camera = p.bindToLifecycle(lo, sel, group)
             }.onFailure { s.error("Camera", it.message ?: "Couldn't start the camera.") }
         }, main)
         onDispose { runCatching { provider?.unbindAll() }; camera = null }
@@ -146,12 +168,13 @@ fun CameraApp(s: LauncherState, w: Win) {
             put(MediaStore.Images.Media.DISPLAY_NAME, "$name.jpg"); put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
             if (Build.VERSION.SDK_INT >= 29) put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/RetroDesk")
         }
-        val out = ImageCapture.OutputFileOptions.Builder(ctx.contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv).build()
+        val out = if (SecureMode.on) ImageCapture.OutputFileOptions.Builder(File(File(phoneDir(Environment.DIRECTORY_PICTURES), "RetroDesk").also { it.mkdirs() }, "$name.jpg")).build()
+        else ImageCapture.OutputFileOptions.Builder(ctx.contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv).build()
         imageCapture.targetRotation = previewView.display?.rotation ?: Surface.ROTATION_0
         imageCapture.takePicture(out, main, object : ImageCapture.OnImageSavedCallback {
             override fun onImageSaved(r: ImageCapture.OutputFileResults) {
-                val f = File(File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "RetroDesk"), "$name.jpg")
-                last = f; thumb = thumbOf(ctx, r.savedUri, f); s.filesChanged()
+                val f = File(File(phoneDir(Environment.DIRECTORY_PICTURES), "RetroDesk"), "$name.jpg")
+                last = f; thumb = thumbOf(ctx, if (SecureMode.on) null else r.savedUri, f); s.filesChanged()
             }
             override fun onError(e: ImageCaptureException) { s.error("Camera", e.message ?: "The photo wasn't saved.") }
         })
@@ -163,16 +186,21 @@ fun CameraApp(s: LauncherState, w: Win) {
             put(MediaStore.Video.Media.DISPLAY_NAME, name)
             if (Build.VERSION.SDK_INT >= 29) put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/RetroDesk")
         }
-        val mo = MediaStoreOutputOptions.Builder(ctx.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI).setContentValues(cv).build()
-        var pr = videoCapture.output.prepareRecording(ctx, mo)
+        var pr = if (SecureMode.on) {
+            val vf = File(File(phoneDir(Environment.DIRECTORY_MOVIES), "RetroDesk").also { it.mkdirs() }, "$name.mp4")
+            videoCapture.output.prepareRecording(ctx, FileOutputOptions.Builder(vf).build())
+        } else {
+            val mo = MediaStoreOutputOptions.Builder(ctx.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI).setContentValues(cv).build()
+            videoCapture.output.prepareRecording(ctx, mo)
+        }
         if (s.micOk) pr = pr.withAudioEnabled()
         recording = pr.start(main) { ev ->
             if (ev is VideoRecordEvent.Finalize) {
                 recording = null
                 if (ev.hasError()) s.error("Camera", "The video wasn't saved.")
                 else {
-                    val f = File(File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "RetroDesk"), "$name.mp4")
-                    last = f; thumb = thumbOf(ctx, ev.outputResults.outputUri, f); s.filesChanged()
+                    val f = File(File(phoneDir(Environment.DIRECTORY_MOVIES), "RetroDesk"), "$name.mp4")
+                    last = f; thumb = thumbOf(ctx, if (SecureMode.on) null else ev.outputResults.outputUri, f); s.filesChanged()
                 }
             }
         }
@@ -180,7 +208,7 @@ fun CameraApp(s: LauncherState, w: Win) {
 
     /** Opens File Explorer on the folder the camera saves into. */
     fun gallery() {
-        val dir = File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES), "RetroDesk")
+        val dir = File(phoneDir(android.os.Environment.DIRECTORY_PICTURES), "RetroDesk")
         dir.mkdirs()
         s.openExplorer(dir.path)
     }
@@ -195,7 +223,7 @@ fun CameraApp(s: LauncherState, w: Win) {
         Box(Modifier.fillMaxWidth().weight(1f).background(Pal.mediaScreen)) {
             AndroidView(
                 factory = { previewView },
-                modifier = Modifier.fillMaxSize().pointerInput(camera) {
+                modifier = Modifier.fillMaxSize().onSizeChanged { boxSize = it }.pointerInput(camera) {
                     detectTapGestures { o ->
                         runCatching {
                             camera?.cameraControl?.startFocusAndMetering(
@@ -219,37 +247,58 @@ fun CameraApp(s: LauncherState, w: Win) {
                 size = 13.sp, bold = true, color = Pal.selectionText,
             )
         }
-        Column(Modifier.fillMaxWidth().padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.fillMaxWidth().padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             SkinSlider(k, zoom, Modifier.fillMaxWidth()) { zoom = it }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(44.dp).background(Pal.mediaScreen).border(1.dp, Pal.outline),
+                    Modifier.size(48.dp).background(Pal.mediaScreen).border(1.dp, Pal.outline),
                     contentAlignment = Alignment.Center,
                 ) {
                     val t = thumb
                     if (t != null) Pressable(Modifier.fillMaxSize(), onLongClick = { gallery() }, onClick = { last?.let { s.openPath(it) } ?: gallery() }) { _ ->
                         Image(t, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    } else Pressable(Modifier.fillMaxSize(), onClick = { gallery() }) { _ -> Image(Glyphs.camera, null, Modifier.size(24.dp).padding(10.dp)) }
+                    } else Pressable(Modifier.fillMaxSize(), onClick = { gallery() }) { _ -> GIcon(Glyphs.camera, null, Modifier.fillMaxSize().padding(10.dp)) }
                 }
-                SmallButton(k, if (video) "Video" else "Photo") { if (recording == null) video = !video }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    SkinButton(k, if (recording != null) "■" else if (count > 0) "✕" else if (video) "●" else "◎") {
+                    val ring = Pal.text
+                    val fill = if (video) Pal.alert else Pal.window
+                    Pressable(Modifier.size(60.dp), onClick = {
                         when {
                             count > 0 -> { count = 0; pending = false }
                             recording != null -> recording?.stop()
                             timer > 0 -> { pending = true; count = timer }
                             else -> trigger()
                         }
+                    }) { p ->
+                        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                            val c = androidx.compose.ui.geometry.Offset(size.width / 2, size.height / 2)
+                            drawCircle(ring, size.width / 2 - 2.dp.toPx(), c, style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
+                            if (recording != null || count > 0) {
+                                val q = size.width * 0.26f
+                                drawRect(Pal.alert, androidx.compose.ui.geometry.Offset(c.x - q, c.y - q), androidx.compose.ui.geometry.Size(q * 2, q * 2))
+                            } else drawCircle(fill, size.width / 2 - 8.dp.toPx() + (if (p) -3.dp.toPx() else 0f), c)
+                        }
                     }
                 }
-                SmallButton(k, if (back) "Rear" else "Front") { if (recording == null) back = !back }
+                Box(Modifier.width(76.dp), contentAlignment = Alignment.CenterEnd) {
+                    SmallButton(k, if (back) "Rear" else "Front") { if (recording == null) back = !back }
+                }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                SmallButton(k, listOf("Flash off", "Flash auto", "Flash on")[flash].let { if (video) (if (flash == 2) "Light on" else "Light off") else it }) {
-                    flash = if (video) (if (flash == 2) 0 else 2) else (flash + 1) % 3
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    SmallButton(k, if (video) "Video" else "Photo") { if (recording == null) video = !video }
                 }
-                SmallButton(k, if (grid) "Grid on" else "Grid off") { grid = !grid }
-                SmallButton(k, if (timer == 0) "No timer" else "${timer}s timer") { timer = when (timer) { 0 -> 3; 3 -> 10; else -> 0 } }
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    SmallButton(k, if (video) (if (flash == 2) "Light on" else "Light off") else listOf("⚡ off", "⚡ auto", "⚡ on")[flash]) {
+                        flash = if (video) (if (flash == 2) 0 else 2) else (flash + 1) % 3
+                    }
+                }
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    SmallButton(k, if (timer == 0) "Timer off" else "Timer ${timer}s") { timer = when (timer) { 0 -> 3; 3 -> 10; else -> 0 } }
+                }
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    SmallButton(k, if (grid) "Grid on" else "Grid off") { grid = !grid }
+                }
             }
         }
     }

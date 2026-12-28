@@ -78,6 +78,7 @@ object Chords {
 @Composable
 fun KeyboardTab(s: LauncherState) {
     val k = s.skin
+    KeyboardSetup(s)
     Group(k, "Keyboard shortcuts") {
         Choice(k, "Use a hardware keyboard", s.kbOn, radio = false) { s.kbOn = !s.kbOn; s.saveKeys() }
         T(

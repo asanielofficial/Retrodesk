@@ -28,10 +28,14 @@ class MainActivity : ComponentActivity() {
         hideSystemBars()
 
         prefs = Prefs(this)
+        // A Secure Mode session that was cut short is erased before anything is shown.
+        val secureRecovered = SecureMode.recover(this, prefs)
         // Theme files first, then the three settings, all before the first frame.
         Themes.reset()
         prefs.themeFiles.forEach { ThemeFile.load(it) }
         Theme.apply(prefs.theme, prefs.darkMode, prefs.colour)
+        Programs.reload(this)
+        Plugins.reload(this)
         repo = AppRepo(this, lifecycleScope)
         state = LauncherState(this, repo, prefs)
         state.widgetCtl = WidgetController(this, state)
@@ -51,6 +55,11 @@ class MainActivity : ComponentActivity() {
             }
             // Show what went wrong if the last run crashed, with a way to copy it.
             LaunchedEffect(Unit) {
+                if (secureRecovered) { kotlinx.coroutines.delay(600); state.msgBox(DialogSpec("Secure Mode", MsgIcon.INFO, "Secure Mode ended unexpectedly. Its data was erased and your settings are back as they were.")) }
+                if (!SecureMode.on && state.appsPending > 0) {
+                    kotlinx.coroutines.delay(800)
+                    state.msgBox(DialogSpec("Secure Mode", MsgIcon.WARNING, "${state.appsPending} apps are still turned off by Secure Mode. They come back automatically once Shizuku is running, or open Android Settings > Apps and enable them.", listOf("App settings" to { state.openIntent(Intent(android.provider.Settings.ACTION_APPLICATION_SETTINGS)) }, "OK" to {})))
+                }
                 kotlinx.coroutines.delay(900)
                 RetroApp.takeCrash(this@MainActivity)?.let { report ->
                     state.msgBox(DialogSpec(
@@ -61,7 +70,15 @@ class MainActivity : ComponentActivity() {
                     ))
                 }
             }
-            LauncherScreen(state)
+            // Opened from an alarm notification after a cold start: wait for the desktop to lay out first.
+            LaunchedEffect(Unit) {
+                kotlinx.coroutines.delay(1200)
+                intent?.getStringExtra("open")?.let { state.launch(it) }
+            }
+            val dens0 = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(dens0.density, dens0.fontScale * Pal.rd("fontScale")),
+            ) { LauncherScreen(state) }
         }
     }
 
@@ -80,6 +97,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        Plugins.foreground = true
+        Plugins.reload(this)
+        state.repin()
         state.notifAccess = NotifHub.hasAccess(this)
         state.filesAccess = hasFilesAccess()
         state.filesChanged()
@@ -111,9 +131,15 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Home pressed while the launcher is already showing. */
+    override fun onPause() {
+        super.onPause()
+        Plugins.foreground = false
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.hasCategory(Intent.CATEGORY_HOME)) state.home()
+        intent.getStringExtra("open")?.let { state.launch(it) }
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =

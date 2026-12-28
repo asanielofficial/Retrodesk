@@ -72,6 +72,16 @@ fun LauncherScreen(s: LauncherState) {
     // Re-fit icons whenever the grid changes size or the app list changes.
     LaunchedEffect(s.deskW, s.deskH, s.iconLarge, s.repo.apps) { s.normalize() }
     LaunchedEffect(s.deskW, s.deskH) { s.fitWindows() }
+    // Apps Secure Mode disabled and couldn't restore (Shizuku was down at exit or the app was closed): bring them back as soon as Shizuku is ready.
+    LaunchedEffect(ShizukuBridge.status, s.appsPending, SecureMode.on) {
+        if (!SecureMode.on && s.appsPending > 0 && shizukuReady()) s.reenableNow()
+    }
+    // Tor follows the Control Panel setting; Web Explorer's proxy follows Tor's state (closed port until it is confirmed).
+    LaunchedEffect(s.torWeb, TorNet.state, TorNet.socksPort) {
+        if (s.torWeb && TorNet.state == "off") TorNet.start(s.ctx)
+        if (!s.torWeb && TorNet.state != "off") TorNet.stop(s.ctx)
+        Gecko.applyTor(s)
+    }
 
     // Pop a balloon for notifications that arrive while the launcher is showing.
     var seen by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -114,7 +124,7 @@ fun LauncherScreen(s: LauncherState) {
 
         if (s.startOpen) {
             Scrim { s.startOpen = false }
-            Box(Modifier.align(Alignment.BottomStart).padding(bottom = TASKBAR_H)) {
+            Box(Modifier.align(Alignment.BottomStart).padding(bottom = TASKBAR_H).popIn(s, "start", fromBottom = true, originX = 0f)) {
                 StartMenu(s, screenH - TASKBAR_H - barH - 8.dp)
             }
         }
@@ -122,30 +132,30 @@ fun LauncherScreen(s: LauncherState) {
         s.balloon?.let { n ->
             val at = if (s.topBar) Modifier.align(Alignment.TopEnd).padding(top = barH + 6.dp, end = 8.dp)
             else Modifier.align(Alignment.BottomEnd).padding(bottom = TASKBAR_H + 10.dp, end = 8.dp)
-            Balloon(s, n, at)
+            key(n.key) { Balloon(s, n, at.popIn(s, "flyout", fromBottom = !s.topBar, originX = 1f)) }
         }
 
         if (s.mediaFlyout) {
             Scrim { s.mediaFlyout = false }
             val at = if (s.topBar) Modifier.align(Alignment.TopEnd).padding(top = barH + 4.dp, end = 6.dp)
             else Modifier.align(Alignment.BottomEnd).padding(bottom = TASKBAR_H + 4.dp, end = 6.dp)
-            MediaFlyout(s, at)
+            MediaFlyout(s, at.popIn(s, "flyout", fromBottom = !s.topBar, originX = 1f))
         }
 
         s.flyout?.let { f ->
             Scrim { s.flyout = null }
             val at = if (s.topBar) Modifier.align(Alignment.TopEnd).padding(top = barH + 4.dp, end = 6.dp)
             else Modifier.align(Alignment.BottomEnd).padding(bottom = TASKBAR_H + 4.dp, end = 6.dp)
-            TrayFlyout(s, f, at)
+            key(f) { TrayFlyout(s, f, at.popIn(s, "flyout", fromBottom = !s.topBar, originX = 1f)) }
         }
 
         s.fileDrag?.let { d -> if (d.moved) DragChip(s, d, origin) }
-        if (s.switcher) TaskSwitcher(s)
+        if (s.switcher) Box(Modifier.fillMaxSize().popIn(s, "flyout", fromBottom = true)) { TaskSwitcher(s) }
         s.taskPreview?.let { tp -> TaskPreviewPopup(s, tp, origin) }
 
         s.menu?.let { m ->
             Scrim { s.menu = null }
-            ContextMenu(s, m, origin)
+            key(m) { ContextMenu(s, m, origin) }
         }
 
         s.zoom?.let { z -> key(z.id) { ZoomOutline(s, z, origin) } }
@@ -176,8 +186,8 @@ private fun MenuPanel(s: LauncherState, m: MenuSpec, origin: Offset, onSub: (Men
     val gutter = 30.dp * sc
     val look = when (k) {
         SkinKind.CLASSIC -> Modifier.bevel(fill = Pal.menu).padding(3.dp)
-        SkinKind.LUNA -> Modifier.shadow(4.dp).background(Pal.menu).border(1.dp, Pal.outline).padding(2.dp)
-        SkinKind.AERO -> Modifier.shadow(6.dp, RoundedCornerShape(4.dp)).background(Pal.menu, RoundedCornerShape(4.dp))
+        SkinKind.LUNA -> Modifier.shadow(4.dp).background(Pal.menu).topShade().border(1.dp, Pal.outline).padding(2.dp)
+        SkinKind.AERO -> Modifier.shadow(6.dp, RoundedCornerShape(4.dp)).background(Pal.menu, RoundedCornerShape(4.dp)).topShade()
             .border(1.dp, Pal.outline, RoundedCornerShape(4.dp))
             .drawBehind {
                 // Icon gutter: a pale strip with a hairline, as in Windows 7.
@@ -201,6 +211,7 @@ private fun MenuPanel(s: LauncherState, m: MenuSpec, origin: Offset, onSub: (Men
                 }
             }
             .widthIn(min = 200.dp * sc)
+            .popIn(s, "menu", fromBottom = false, originX = 0f)
             .then(look),
     ) {
         m.items.forEach { item ->
@@ -230,7 +241,7 @@ private fun MenuPanel(s: LauncherState, m: MenuSpec, origin: Offset, onSub: (Men
                         k == SkinKind.AERO -> Modifier
                             .background(Brush.verticalGradient(listOf(Pal.hoverTop, Pal.hoverBottom)), RoundedCornerShape(3.dp))
                             .border(1.dp, Pal.hover, RoundedCornerShape(3.dp))
-                        else -> Modifier.background(Pal.selection)
+                        else -> Modifier.selectionFill()
                     }
                     // Aero's glass hover is light, so its text stays in the text colour.
                     val fg = when { !item.enabled -> Pal.disabled; p && k != SkinKind.AERO -> Pal.selectionText; else -> Pal.text }
@@ -260,7 +271,7 @@ private fun Balloon(s: LauncherState, n: TrayNotif, modifier: Modifier) {
     val app = s.repo.byPackage(n.pkg)
     Pressable(modifier.widthIn(max = 290.dp), onClick = { s.openNotifApp(n) }) {
         Row(look.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (app != null) Image(app.icon, null, Modifier.size(26.dp)) else Image(Glyphs.bell, null, Modifier.size(26.dp))
+            if (app != null) Image(app.icon, null, Modifier.size(26.dp)) else GIcon(Glyphs.bell, null, Modifier.size(26.dp))
             Column(Modifier.weight(1f, fill = false)) {
                 T(n.title.ifBlank { app?.label ?: "" }, bold = true, maxLines = 1)
                 if (n.text.isNotBlank()) T(n.text, maxLines = 3, size = 13.sp)
@@ -298,7 +309,7 @@ private fun StandBy(s: LauncherState) {
 private fun ZoomOutline(s: LauncherState, z: ZoomSpec, origin: Offset) {
     val t = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        try { t.animateTo(1f, tween(240, easing = LinearEasing)) }
+        try { t.animateTo(1f, tween((s.animMs * 5 / 4).coerceAtLeast(1), easing = LinearEasing)) }
         finally { z.onDone(); if (s.zoom === z) s.zoom = null }
     }
     val color = Pal.zoomOutline
@@ -346,10 +357,10 @@ private fun DragChip(s: LauncherState, d: FileDrag, origin: Offset) {
     Row(
         Modifier.zIndex(100f)
             .offset { IntOffset((d.pos.x - origin.x).roundToInt() + 8, (d.pos.y - origin.y).roundToInt() - 40) }
-            .background(Pal.selection).padding(horizontal = 8.dp, vertical = 4.dp),
+            .selectionFill().padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        androidx.compose.foundation.Image(if (d.files[0].isDirectory) Glyphs.folder else Glyphs.forFile(d.files[0].name), null, Modifier.size(20.dp))
+        GIcon(if (d.files[0].isDirectory) Glyphs.folder else Glyphs.forFile(d.files[0].name), null, Modifier.size(20.dp))
         T(if (d.files.size > 1) "${d.files.size} items" else d.files[0].name, color = Pal.selectionText, size = 12.sp, maxLines = 1)
     }
 }

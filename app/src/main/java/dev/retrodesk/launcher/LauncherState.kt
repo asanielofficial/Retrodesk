@@ -47,9 +47,13 @@ enum class Builtin(val id: String, val label: String, val w: Float, val h: Float
     WEB("web", "Web Explorer", 360f, 560f),
     CMD("cmd", "Command Prompt", 360f, 320f),
     CAMERA("camera", "Camera", 340f, 520f),
+    CLOCK("clock", "Clock", 340f, 500f),
     RUN("run", "Run", 320f, 190f, dialog = true),
     /** Web Explorer's Downloads, History, Favorites and Add-ons windows; the argument says which. */
-    WEB_TOOL("webtool", "Web Explorer", 340f, 440f);
+    WEB_TOOL("webtool", "Web Explorer", 340f, 440f),
+    INSTALLER("packages", "Package Manager", 360f, 520f),
+    PLUGIN("plugin", "Plugin", 360f, 540f),
+    PROGRAM("program", "Program", 360f, 540f);
 
     val key get() = "b:$id"
 
@@ -175,6 +179,8 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     var taskGroup by mutableStateOf(prefs.taskGroup)
     /** New RetroDesk program windows open in pseudo-fullscreen. */
     var openFull by mutableStateOf(prefs.openFull)
+    /** Web Explorer goes through the built-in Tor, and fails closed until Tor is connected. */
+    var torWeb by mutableStateOf(prefs.torWeb)
 
     /** True while the front window is in pseudo-fullscreen, which hides the taskbar and top bar. */
     val immersive: Boolean
@@ -249,10 +255,26 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     var calOk by mutableStateOf(false)
     var camOk by mutableStateOf(false)
     var micOk by mutableStateOf(false)
+    /** Asks for permission to show alarm notifications (Android 13+). */
+    fun requestNotifyPermission() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        (ctx as? android.app.Activity)?.let {
+            if (androidx.core.content.ContextCompat.checkSelfPermission(it, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                androidx.core.app.ActivityCompat.requestPermissions(it, arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 10)
+        }
+    }
+
     fun requestCameraAccess() {
         (ctx as? android.app.Activity)?.let {
             androidx.core.app.ActivityCompat.requestPermissions(it, arrayOf(android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO), 9)
         }
+    }
+    /** Programs that declare the "sms" permission get SMS and contacts access on first launch. */
+    fun requestSmsAccess() {
+        val need = listOf(android.Manifest.permission.READ_SMS, android.Manifest.permission.SEND_SMS, android.Manifest.permission.READ_CONTACTS)
+            .filter { androidx.core.content.ContextCompat.checkSelfPermission(ctx, it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
+        if (need.isEmpty()) return
+        (ctx as? android.app.Activity)?.let { androidx.core.app.ActivityCompat.requestPermissions(it, need.toTypedArray(), 11) }
     }
     fun requestCalendarAccess() {
         (ctx as? android.app.Activity)?.let {
@@ -390,8 +412,8 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     /** RetroDesk's own programs, for the Start menu folder. */
     fun retroPrograms(): List<String> = listOf(
         Builtin.MY_PHONE, Builtin.EXPLORER, Builtin.WEB, Builtin.NOTEPAD, Builtin.CALC, Builtin.MEDIA, Builtin.IMAGES,
-        Builtin.CMD, Builtin.CAMERA, Builtin.TASKMGR, Builtin.DISPLAY, Builtin.CALENDAR, Builtin.BIN, Builtin.RUN,
-    ).map { it.key }
+        Builtin.CMD, Builtin.CAMERA, Builtin.CLOCK, Builtin.TASKMGR, Builtin.DISPLAY, Builtin.CALENDAR, Builtin.BIN, Builtin.RUN, Builtin.INSTALLER,
+    ).map { it.key } + programKeys()
     var menu by mutableStateOf<MenuSpec?>(null)
     var balloon by mutableStateOf<TrayNotif?>(null)
     var standby by mutableStateOf(false)
@@ -411,6 +433,14 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     var tip by mutableStateOf<Tip?>(null)
     var pixelIcons by mutableStateOf(prefs.pixelIcons)
     var quiet by mutableStateOf(prefs.quiet)
+    var animMs by mutableIntStateOf(prefs.animMs)
+    var motion by mutableStateOf(Motion.parse(prefs.motion))
+    init { Looks.load(prefs.looks) }
+    fun setMotion(part: String, style: String) { motion = if (style == "auto") motion - part else motion + (part to style); prefs.motion = Motion.write(motion) }
+    fun setLook(name: String, v: Float) { if (v == Pal.themeRd(name)) Looks.numbers.remove(name) else Looks.numbers[name] = v; prefs.looks = Looks.write() }
+    fun setLookColour(name: String, c: androidx.compose.ui.graphics.Color?) { if (c == null) Looks.colours.remove(name) else Looks.colours[name] = c; prefs.looks = Looks.write() }
+    /** Gives shapes, colours and animations back to the theme. */
+    fun clearLooks() { Looks.load(""); prefs.looks = ""; motion = emptyMap(); prefs.motion = ""; animMs = 190; prefs.animMs = 190 }
 
     val folders = mutableStateListOf<Folder>().apply { addAll(prefs.folders) }
     val widgets = mutableStateListOf<WidgetItem>().apply { addAll(prefs.widgets) }
@@ -452,13 +482,13 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     val focused: Win? get() = windows.filter { !it.min }.maxByOrNull { it.z }
 
     // ---------- settings ----------
-    fun saveSettings() {
+    fun saveSettings() = prefs.batch {
         prefs.wall = wall; prefs.iconLarge = iconLarge
-        prefs.tapDouble = tapDouble; prefs.weekMon = weekMon; prefs.openFull = openFull; prefs.taskGroup = taskGroup; prefs.menuScale = menuScale; prefs.startPinned = startPinned; prefs.startFrequent = startFrequent; prefs.startHidden = startHidden.joinToString(",")
+        prefs.tapDouble = tapDouble; prefs.weekMon = weekMon; prefs.openFull = openFull; prefs.torWeb = torWeb; prefs.taskGroup = taskGroup; prefs.menuScale = menuScale; prefs.startPinned = startPinned; prefs.startFrequent = startFrequent; prefs.startHidden = startHidden.joinToString(",")
         prefs.startUser = startUser; prefs.startBanner = startBanner; prefs.startAvatar = startAvatar; prefs.startSub = startSub
         prefs.startWidth = startWidth; prefs.startRows = startRows; prefs.startExtra = startExtra.joinToString(",")
         prefs.startRun = startRun; prefs.startStandby = startStandby; prefs.startRetro = startRetro; prefs.startHeader = startHeader; prefs.startDirectAll = startDirectAll; prefs.startByUse = startByUse
-         prefs.iconHoldMs = iconHoldMs; prefs.groupHoldMs = groupHoldMs; prefs.seconds = seconds; prefs.trayIcons = trayIcons; prefs.pixelIcons = pixelIcons; prefs.quiet = quiet; prefs.topBar = topBar; prefs.widgetSnap = widgetSnap; prefs.autoBackup = autoBackup; prefs.appWinMode = appWinMode
+         prefs.iconHoldMs = iconHoldMs; prefs.groupHoldMs = groupHoldMs; prefs.seconds = seconds; prefs.trayIcons = trayIcons; prefs.pixelIcons = pixelIcons; prefs.quiet = quiet; prefs.animMs = animMs; prefs.topBar = topBar; prefs.widgetSnap = widgetSnap; prefs.autoBackup = autoBackup; prefs.appWinMode = appWinMode
     }
     /** Applies and saves the three theme settings; every window, menu and dialog redraws at once. */
     fun setTheme(id: String = Theme.themeId, dark: Boolean = Theme.dark, colour: String = Theme.colourId) {
@@ -474,6 +504,29 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
         prefs.themeFiles = prefs.themeFiles + json
         Theme.refresh()
         return null
+    }
+
+    private fun themeFileId(j: String): String? = runCatching {
+        val arr = org.json.JSONObject(j).optJSONArray("themes")
+        if (arr != null && arr.length() == 1) arr.getJSONObject(0).optString("id") else null
+    }.getOrNull()
+
+    /** Reloads the theme list from the saved files, dropping any unsaved editor draft. */
+    fun reloadThemes() { Themes.reset(); prefs.themeFiles.forEach { ThemeFile.load(it) } }
+
+    /** Saves an edited theme as its own file, replacing an earlier save of the same id, and switches to it. */
+    fun saveEditedTheme(id: String, json: String) {
+        prefs.themeFiles = prefs.themeFiles.filterNot { themeFileId(it) == id } + json
+        reloadThemes()
+        setTheme(id, Theme.dark, Colours.DEFAULT)
+    }
+
+    fun isSavedTheme(id: String) = prefs.themeFiles.any { themeFileId(it) == id }
+
+    fun deleteEditedTheme(id: String) {
+        prefs.themeFiles = prefs.themeFiles.filterNot { themeFileId(it) == id }
+        reloadThemes()
+        setTheme(if (Themes.contains(Theme.themeId)) Theme.themeId else Themes.DEFAULT, Theme.dark, Colours.DEFAULT)
     }
 
     /** Removes every installed theme file and falls back to a built-in theme if needed. */
@@ -532,6 +585,17 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     }
 
     fun noteSaveAs(d: NoteDoc, onDone: (() -> Unit)? = null) {
+        if (SecureMode.on) {
+            // No system picker here: save straight into the sandbox's Documents folder.
+            val dir = phoneDir(android.os.Environment.DIRECTORY_DOCUMENTS).also { it.mkdirs() }
+            val base = (d.name ?: "Note.txt").let { if (it.contains('.')) it else "$it.txt" }
+            var f = java.io.File(dir, base); var n = 1
+            while (f.exists() && d.uri?.path != f.path) f = java.io.File(dir, base.substringBeforeLast('.') + " (${n++})." + base.substringAfterLast('.'))
+            val wasScratch = d.uri == null
+            d.uri = android.net.Uri.fromFile(f); d.name = f.name
+            if (noteSave(d)) { if (wasScratch && d.scratch) prefs.notes = ""; filesChanged(); onDone?.invoke() }
+            return
+        }
         val pick = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain")
             .putExtra(Intent.EXTRA_TITLE, d.name ?: "Untitled.txt")
         requestDocument(pick) { uri ->
@@ -544,6 +608,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     }
 
     fun noteOpenPicker(d: NoteDoc) {
+        if (SecureMode.on) { openExplorer(phoneDir(android.os.Environment.DIRECTORY_DOCUMENTS).also { it.mkdirs() }.path); return }
         val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/*")
             .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("text/*", "application/json", "application/xml"))
         requestDocument(pick) { uri -> if (uri != null) noteOpen(uri, d) }
@@ -562,6 +627,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
 
     /** Starts a system document picker; [cb] gets the chosen file, or null if cancelled. */
     fun requestDocument(intent: Intent, cb: (android.net.Uri?) -> Unit) {
+        if (SecureMode.on) { error("Secure Mode", "The system file picker shows the whole phone, so it is off. Use File Explorer."); return cb(null) }
         val act = ctx as? android.app.Activity ?: return cb(null)
         docCallback = cb
         @Suppress("DEPRECATION")
@@ -585,7 +651,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
             .putExtra(Intent.EXTRA_TITLE, "retrodesk-backup.json")
         requestDocument(pick) { uri ->
             if (uri != null) runCatching {
-                ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(prefs.export(appVersion).toByteArray()) }
+                ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(Backup.create(ctx, prefs, appVersion, full = true).toByteArray()) }
             }
         }
     }
@@ -608,32 +674,72 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
             "Restore",
         ) {
             // Rebuild everything from the restored settings by restarting the activity.
-            if (prefs.import(text)) (ctx as? android.app.Activity)?.recreate()
-            else error("Restore settings", "That file isn't a RetroDesk backup.")
+            if (!replaceWith(text, keepPersonal = false)) error("Restore settings", "That file isn't a RetroDesk backup.")
         }
         return true
     }
 
-    /** Writes Documents/RetroDesk/retrodesk-autobackup.json at most once a day, when turned on and allowed. */
-    fun autoBackupNow(force: Boolean = false) {
-        if (!prefs.autoBackup) return
-        if (!force && System.currentTimeMillis() - prefs.lastAutoBackup < 20L * 3600_000L) return
-        runCatching {
-            saveSettings(); saveDesk(); saveWidgets(); widgetCtl?.recordProviders()
-            val dir = java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS), "RetroDesk")
-            dir.mkdirs()
-            java.io.File(dir, AUTO_BACKUP).writeText(prefs.export(appVersion))
-            prefs.lastAutoBackup = System.currentTimeMillis()
+    // ---------- profiles ----------
+    /** Set once a backup or profile has replaced the settings, so what is still in memory isn't written over them. */
+    private var replaced = false
+
+    private fun replaceWith(text: String, keepPersonal: Boolean): Boolean {
+        if (!Backup.apply(ctx, prefs, text, keepPersonal)) return false
+        replaced = true
+        (ctx as? android.app.Activity)?.recreate()
+        return true
+    }
+
+    fun saveProfile(name: String) {
+        saveSettings(); saveDesk(); saveWidgets(); widgetCtl?.recordProviders()
+        if (!Backup.save(ctx, prefs, appVersion, name)) error("Profiles", "That profile couldn't be saved.")
+    }
+
+    fun switchProfile(name: String) {
+        confirm("Switch profile", "Change the desktop, theme, icons and keyboard to \"$name\"? Save the current setup first if you want it back.", "Switch") {
+            val text = Backup.read(ctx, name)
+            if (text == null || !replaceWith(text, keepPersonal = true)) error("Profiles", "That profile couldn't be read.")
         }
     }
-    private fun saveDesk() {
+
+    /** Writes Documents/RetroDesk/retrodesk-autobackup.json at most once a day, when turned on and allowed. */
+    fun autoBackupNow(force: Boolean = false) {
+        if (replaced || !prefs.autoBackup || SecureMode.on || SecureMode.ending) return
+        if (!force && System.currentTimeMillis() - prefs.lastAutoBackup < 20L * 3600_000L) return
+        if (backingUp) return
+        runCatching { saveSettings(); saveDesk(); saveWidgets(); widgetCtl?.recordProviders() }
+        backingUp = true
+        // Reading icons and sounds and asking the keyboard for its copy is slow, so it runs off the screen's thread.
+        Thread {
+            runCatching {
+                val json = Backup.create(ctx, prefs, appVersion, full = false)
+                if (SecureMode.on || SecureMode.ending) return@runCatching
+                val dir = java.io.File(phoneDir(android.os.Environment.DIRECTORY_DOCUMENTS), "RetroDesk")
+                dir.mkdirs()
+                // Written beside the old copy first, so being stopped half way can't leave a broken backup.
+                val part = java.io.File(dir, "$AUTO_BACKUP.part")
+                part.writeText(json)
+                if (!part.renameTo(java.io.File(dir, AUTO_BACKUP))) { java.io.File(dir, AUTO_BACKUP).writeText(json); part.delete() }
+                prefs.lastAutoBackup = System.currentTimeMillis()
+            }
+            backingUp = false
+            mainHandler.post { backupsDone++ }
+        }.start()
+    }
+    @Volatile private var backingUp = false
+    /** Goes up when a daily backup finishes, so Control Panel's "last backup" line redraws. */
+    var backupsDone by mutableStateOf(0)
+        private set
+    private fun saveDesk() = prefs.batch {
         prefs.desk = desk.toList(); prefs.bin = bin.toList(); prefs.pinned = pinned.toList(); prefs.quick = quick.toList()
         prefs.folders = folders.toList()
     }
 
     // ---------- entries ----------
-    fun label(key: String): String = if (key.startsWith(FILE_KEY)) java.io.File(key.removePrefix(FILE_KEY)).name.ifBlank { "/" } else Builtin.of(key)?.label ?: folder(key)?.name ?: repo.find(key)?.label ?: "Missing app"
-    fun exists(key: String) = if (key.startsWith(FILE_KEY)) java.io.File(key.removePrefix(FILE_KEY)).exists() else Builtin.of(key) != null || folder(key) != null || repo.find(key) != null
+    fun programKeys(): List<String> = Programs.items.map { PROG_KEY + it.id } + Plugins.items.map { PLUG_KEY + it.pkg }
+
+    fun label(key: String): String = if (key.startsWith(PLUG_KEY)) (Plugins.find(key.removePrefix(PLUG_KEY))?.label ?: "Missing plugin") else if (key.startsWith(PROG_KEY)) (Programs.find(key.removePrefix(PROG_KEY))?.name ?: "Missing program") else if (key.startsWith(FILE_KEY)) java.io.File(key.removePrefix(FILE_KEY)).name.ifBlank { "/" } else Builtin.of(key)?.label ?: folder(key)?.name ?: repo.find(key)?.label ?: "Missing app"
+    fun exists(key: String) = if (key.startsWith(PLUG_KEY)) Plugins.find(key.removePrefix(PLUG_KEY)) != null else if (key.startsWith(PROG_KEY)) Programs.find(key.removePrefix(PROG_KEY)) != null else if (key.startsWith(FILE_KEY)) java.io.File(key.removePrefix(FILE_KEY)).exists() else Builtin.of(key) != null || folder(key) != null || repo.find(key) != null
     fun folder(key: String): Folder? = if (key.startsWith("f:")) folders.firstOrNull { it.key == key } else null
 
     /** Title-bar and taskbar text for a window. */
@@ -650,13 +756,16 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
         Builtin.IMAGES -> (w.path?.let { java.io.File(it).name + " - " } ?: "") + "Image Viewer"
         Builtin.NOTEPAD -> noteDoc(w).let { (if (it.dirty) "*" else "") + (it.name ?: "Untitled") + " - Notepad" }
         Builtin.WEB -> (w.caption?.takeIf { it.isNotBlank() }?.let { "$it - " } ?: "") + "Web Explorer"
+        Builtin.INSTALLER -> "Package Manager"
+        Builtin.PLUGIN -> Plugins.find(w.arg)?.label ?: "Plugin"
+        Builtin.PROGRAM -> Programs.find(w.arg ?: "")?.name ?: "Program"
         Builtin.WEB_TOOL -> when (w.arg) { "downloads" -> "Downloads"; "history" -> "History"; "favorites" -> "Favorites"; "addons" -> "Add-ons"; else -> "Web Explorer" }
         else -> w.kind.label
     }
 
     /** Everything that can be launched, for All Programs and Search. */
     fun allEntries(): List<String> {
-        val b = listOf(Builtin.MY_PHONE, Builtin.EXPLORER, Builtin.NOTEPAD, Builtin.CALC, Builtin.MEDIA, Builtin.IMAGES, Builtin.TASKMGR, Builtin.DISPLAY, Builtin.CALENDAR, Builtin.WEB, Builtin.CMD, Builtin.CAMERA).map { it.key }
+        val b = listOf(Builtin.MY_PHONE, Builtin.EXPLORER, Builtin.NOTEPAD, Builtin.CALC, Builtin.MEDIA, Builtin.IMAGES, Builtin.TASKMGR, Builtin.DISPLAY, Builtin.CALENDAR, Builtin.WEB, Builtin.CMD, Builtin.CAMERA, Builtin.CLOCK, Builtin.INSTALLER).map { it.key } + programKeys()
         val all = b + repo.apps.map { it.key }
         return if (startByUse) { usageTick; all.sortedWith(compareByDescending<String> { usage[it] ?: 0 }.thenBy { label(it).lowercase() }) }
         else all.sortedBy { label(it).lowercase() }
@@ -876,6 +985,12 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
         )
     }
 
+    /** Adds a RetroDesk widget. Its id is negative: -(copy number * 1000 + kind + 1). */
+    fun addRdWidget(kind: RdWidget) {
+        val seq = (widgets.filter { it.id < 0 }.maxOfOrNull { (-it.id) / 1000 } ?: 0) + 1
+        placeWidget(-(seq * 1000 + kind.ordinal + 1), kind.w, kind.h)
+    }
+
     fun saveWidgets() { prefs.widgets = widgets.toList() }
 
     /** A restored widget was bound again under a new id; keep its place and size. */
@@ -953,6 +1068,14 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
         val b = Builtin.of(key)
         val f = folder(key)
         when {
+            key.startsWith(PLUG_KEY) -> Plugins.find(key.removePrefix(PLUG_KEY))?.let { p ->
+                if ("sms" in p.permissions) requestSmsAccess()
+                open(Builtin.PLUGIN, arg = p.pkg)
+            }
+            key.startsWith(PROG_KEY) -> Programs.find(key.removePrefix(PROG_KEY))?.let { p ->
+                if ("sms" in p.permissions) requestSmsAccess()
+                open(Builtin.PROGRAM, arg = p.id)
+            }
             key.startsWith(FILE_KEY) -> openPath(java.io.File(key.removePrefix(FILE_KEY)))
             b != null -> open(b)
             f != null -> open(Builtin.FOLDER, arg = f.id)
@@ -1000,6 +1123,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     // ---------- Android apps in windows ----------
     /** Opens an app the way Control Panel says; falls back to full screen when windows aren't available. */
     fun launchApp(a: AppInfo, newWindow: Boolean = false) {
+        if (SecureMode.on) { error("Secure Mode", "Android apps are turned off in Secure Mode."); return }
         when {
             appWinMode == 1 && ShizukuBridge.status in setOf(ShizukuBridge.Status.READY, ShizukuBridge.Status.CONNECTING, ShizukuBridge.Status.NO_PERMISSION) ->
                 open(Builtin.APPWIN, arg = a.key, newWindow = newWindow)
@@ -1097,7 +1221,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
         if (t.isEmpty()) return "Type something to open."
         val lower = t.lowercase()
         // A file or folder: a DOS-style path, an Android path, or a file:// address.
-        val root = android.os.Environment.getExternalStorageDirectory().path
+        val root = phoneRoot().path
         val asPath = when {
             lower.length >= 2 && lower[1] == ':' && lower[0] == 'c' -> java.io.File(root, t.drop(2).trim('\\', '/').replace('\\', '/'))
             t.startsWith("/") -> java.io.File(t)
@@ -1106,7 +1230,8 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
         if (asPath != null) return if (asPath.exists()) { openPath(asPath); null } else "Windows can't find \u201C$t\u201D."
         if (lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("about:") || lower.startsWith("file://")) { openUrl(t); return null }
         // Programs: exact name, then the start of a name, from the built-in programs and the installed apps.
-        val names = mapOf("camera" to Builtin.CAMERA.key, "cmd" to Builtin.CMD.key, "command" to Builtin.CMD.key, "explorer" to Builtin.EXPLORER.key, "notepad" to Builtin.NOTEPAD.key,
+        val names = mapOf("camera" to Builtin.CAMERA.key, "clock" to Builtin.CLOCK.key, "timedate.cpl" to Builtin.CLOCK.key, "cmd" to Builtin.CMD.key, "command" to Builtin.CMD.key, "explorer" to Builtin.EXPLORER.key, "notepad" to Builtin.NOTEPAD.key,
+            "packages" to Builtin.INSTALLER.key, "pkgmgr" to Builtin.INSTALLER.key, "setup" to Builtin.INSTALLER.key,
             "calc" to Builtin.CALC.key, "taskmgr" to Builtin.TASKMGR.key, "control" to Builtin.DISPLAY.key, "iexplore" to Builtin.WEB.key,
             "mplayer2" to Builtin.MEDIA.key, "wmplayer" to Builtin.MEDIA.key)
         names[lower.removeSuffix(".exe")]?.let { launch(it); return null }
@@ -1174,6 +1299,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     fun open(kind: Builtin, tab: Int? = null, arg: String? = null, size: Pair<Float, Float>? = null, newWindow: Boolean = false) {
         startOpen = false; menu = null
         if (kind == Builtin.SWITCHER) { taskPreview = null; switcher = true; return }
+        if (SecureMode.on && kind == Builtin.CMD) { error("Secure Mode", "Command Prompt reaches outside Tor and the sandbox, so it is off."); return }
         val fresh = newWindow && kind.multi
         if (!fresh) windows.firstOrNull { it.kind == kind && it.arg == arg }?.let { w ->
             if (tab != null) w.tab = tab
@@ -1201,9 +1327,18 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     }
 
     private fun zoomIn(w: Win, from: Rect?) {
-        if (from == null || deskW <= 0f) return
+        if (from == null || deskW <= 0f || animMs == 0) return
         w.appearing = true
         zoom = ZoomSpec(from, winRect(w)) { w.appearing = false }
+    }
+
+    /** A closing window leaves an outline that shrinks into its middle, unless window animation is off. */
+    private fun zoomOut(w: Win) {
+        if (w.min || w.appearing || w.kind.dialog || deskW <= 0f || animMs == 0 || zoom != null) return
+        if (Motion.resolve(motion["window"] ?: "auto", "window", skin) == "none") return
+        val from = winRect(w)
+        val d = minOf(from.width, from.height) * 0.3f
+        zoom = ZoomSpec(from, Rect(from.left + d, from.top + d, from.right - d, from.bottom - d))
     }
 
     fun winSize(w: Win): Pair<Float, Float> {
@@ -1354,10 +1489,11 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
             ))
             return
         }
+        zoomOut(w)
         windows.remove(w); taskRects.remove(w.id)
         if (snapPreview?.first == w) snapPreview = null
         if (taskPreview?.w == w) taskPreview = null
-        if (w.kind == Builtin.WEB) webPages.remove(w.id)?.destroy()
+        if (w.kind == Builtin.WEB || w.kind == Builtin.PROGRAM) webPages.remove(w.id)?.destroy()
         if (w.kind == Builtin.APPWIN) appDisplays.remove(w.id)?.let { id -> runCatching { ShizukuBridge.service?.release(id) } }
         if (w.kind == Builtin.MSGBOX) dialogs.remove(w.arg)
         if (w.kind == Builtin.NOTEPAD) noteDocs.remove(w.id)
@@ -1432,6 +1568,89 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
         if (windows.any { !it.min }) home() else windows.forEach { it.min = false }
     }
 
+    // ---------- Secure Mode ----------
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    fun secureToggle() { if (SecureMode.on) confirmExitSecure() else confirmEnterSecure() }
+
+    private fun confirmEnterSecure() {
+        if (!shizukuReady()) { error("Secure Mode", "Secure Mode needs Shizuku running and allowed for RetroDesk."); return }
+        confirm(
+            "Secure Mode",
+            "Web Explorer goes through Tor only. Files live in a private sandbox. " +
+                "${SecureMode.targets(ctx, prefs.secureKeep).size} apps are turned off and the screen is pinned. " +
+                "When you exit, apps come back, everything from this session is erased and RetroDesk restarts.",
+            "Enter",
+        ) { enterSecure() }
+    }
+
+    private fun confirmExitSecure() {
+        confirm("Exit Secure Mode", "Everything from this session will be erased.", "Exit") { exitSecure() }
+    }
+
+    private fun enterSecure() {
+        // 1. Remember exactly how things are, so exiting can put them back.
+        saveSettings(); saveDesk(); saveWidgets(); widgetCtl?.recordProviders()
+        val snap = runCatching { SecureMode.snapshotFile(ctx).writeText(prefs.export(appVersion)) }
+        if (snap.isFailure) { error("Secure Mode", "Couldn't prepare the session."); return }
+        Thread {
+            val prev = runCatching { privSh("settings get secure lock_to_app_enabled").trim() }.getOrDefault("0")
+            runCatching { SecureMode.lockAppFile(ctx).writeText(if (prev == "1") "1" else "0") }
+            runCatching { privSh("settings put secure lock_to_app_enabled 1") }
+            runCatching { SecureMode.disableApps(ctx, SecureMode.targets(ctx, prefs.secureKeep).map { it.first }) }
+            mainHandler.post {
+                prefs.secureOn = true
+                SecureMode.root = SecureMode.create(ctx)
+                SecureMode.on = true
+                prefs.notes = ""; noteDocs.clear()
+                torWeb = true; saveSettings()                 // Tor is part of Secure Mode
+                SecureMode.clearClipboard(ctx)
+                restartLauncher()                              // close everything that was open
+                (ctx as? android.app.Activity)?.let { a -> runCatching { a.startLockTask() } }
+            }
+        }.start()
+    }
+
+    private fun exitSecure() {
+        (ctx as? android.app.Activity)?.let { a -> runCatching { a.stopLockTask() } }
+        Thread {
+            val prev = runCatching { SecureMode.lockAppFile(ctx).readText().trim() }.getOrDefault("0")
+            runCatching { privSh("settings put secure lock_to_app_enabled ${if (prev == "1") 1 else 0}") }
+            val _back = if (shizukuReady()) runCatching { SecureMode.reenableApps(ctx) }.getOrDefault(false) else false
+            mainHandler.post {
+                SecureMode.ending = true
+                webPages.values.forEach { it.destroy() }; webPages.clear(); windows.clear()
+                SecureMode.wipe(ctx)
+                SecureMode.restore(ctx, prefs)
+                SecureMode.on = false; SecureMode.root = null
+                // A new process, so nothing from the session is left in memory.
+                val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setClass(ctx, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                ctx.startActivity(home)
+                mainHandler.postDelayed({ android.os.Process.killProcess(android.os.Process.myPid()) }, 400)
+            }
+        }.start()
+    }
+
+    /** Pins the screen again if Android's pinning was left (Back + Overview) during a session. */
+    fun repin() {
+        if (!SecureMode.on) return
+        val a = ctx as? android.app.Activity ?: return
+        val am = a.getSystemService(android.app.ActivityManager::class.java)
+        if (am.lockTaskModeState == android.app.ActivityManager.LOCK_TASK_MODE_NONE) runCatching { a.startLockTask() }
+    }
+
+    /** Apps that Secure Mode disabled and couldn't bring back (Shizuku was down). Tries again whenever Shizuku is ready. */
+    var appsPending by mutableStateOf(SecureMode.pending(ctx).size)
+
+    fun reenableNow() {
+        if (!shizukuReady()) { error("Secure Mode", "Start Shizuku and allow RetroDesk first, then try again."); return }
+        Thread {
+            val ok = SecureMode.reenableApps(ctx)
+            mainHandler.post { appsPending = SecureMode.pending(ctx).size; repo.reload(); if (!ok) error("Secure Mode", "Some apps are still off. In Android Settings > Apps, open the app and tap Enable.") }
+        }.start()
+    }
+
     fun restartLauncher() {
         webPages.values.forEach { it.destroy() }; webPages.clear()
         windows.clear(); startOpen = false; menu = null; balloon = null
@@ -1449,7 +1668,7 @@ class FileClip(val files: List<java.io.File>, val cut: Boolean)
 fun explorerName(path: String): String {
     val f = java.io.File(path)
     return when {
-        path == android.os.Environment.getExternalStorageDirectory().path -> "Internal storage (C:)"
+        path == phoneRoot().path -> "Internal storage (C:)"
         f.parentFile?.path == "/storage" -> "SD card (D:)"
         else -> f.name
     }
