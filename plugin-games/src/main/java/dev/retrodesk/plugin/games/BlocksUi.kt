@@ -20,7 +20,7 @@ import dev.retrodesk.sdk.LocalHost
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
-internal val PIECES = listOf(0xFFE8453C, 0xFFF59A23, 0xFFF2CF2E, 0xFF45B55A, 0xFF2E8BE6, 0xFF9B59D0).map { Color(it) }
+internal val PIECES = listOf(0xFFF5271C, 0xFFFF8A00, 0xFFFFD000, 0xFF17C23A, 0xFF0A7CFF, 0xFF9B30E8).map { Color(it) }
 
 /** Board above, three waiting pieces below. */
 private class Trays(width: Float, height: Float) {

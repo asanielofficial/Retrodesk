@@ -282,3 +282,10 @@ Fixes:
 ## Games 1.2
 
 New: Blocks, Sudoku (notes, hints, three levels), Reversi against the phone, Snake. Minesweeper, Solitaire and 2048 are redrawn.
+
+## v5.2 notes: fuller colour
+
+- Gel and Glass use stronger blues, greens and reds, with layered gradients on title bars, the taskbar, Start and the title buttons.
+- Luna and Aero wallpapers are deeper. Icons are richer and lit from the top.
+- Bevel keeps its original palette.
+- These built-in colours now differ from classic-look's themes.json.

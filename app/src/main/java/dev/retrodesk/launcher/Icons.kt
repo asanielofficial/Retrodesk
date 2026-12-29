@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.Dp
@@ -30,13 +31,29 @@ import androidx.compose.ui.unit.dp
 /** Original 32x32 glyphs for the launcher's own windows. */
 private class P(val d: String, val fill: Long? = null, val stroke: Long? = null, val sw: Float = 1f, val round: Boolean = false)
 
+/** The same hue and brightness, further from grey. */
+private fun vivid(c: Color): Color {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(c.toArgb(), hsv)
+    // Near-greys stay grey, so metal and paper don't pick up a tint.
+    if (hsv[1] > 0.12f) hsv[1] = minOf(1f, hsv[1] * 1.3f + 0.05f)
+    return Color(android.graphics.Color.HSVToColor(hsv)).copy(alpha = c.alpha)
+}
+
+/** Lit from the top, in the 32 unit space the glyphs are drawn in. White and see-through parts stay flat. */
+private fun shade(argb: Long): androidx.compose.ui.graphics.Brush {
+    val c = vivid(Color(argb))
+    if (argb == 0xFFFFFFFF || c.alpha < 1f) return SolidColor(c)
+    return androidx.compose.ui.graphics.Brush.verticalGradient(0f to brighter(c, 0.55f), 0.45f to c, 1f to darker(c, 0.28f), startY = 2f, endY = 30f)
+}
+
 private fun vec(name: String, vararg ps: P): ImageVector =
     ImageVector.Builder(name, 32.dp, 32.dp, 32f, 32f).apply {
         ps.forEach { p ->
             addPath(
                 pathData = PathParser().parsePathString(p.d).toNodes(),
-                fill = p.fill?.let { SolidColor(Color(it)) },
-                stroke = p.stroke?.let { SolidColor(Color(it)) },
+                fill = p.fill?.let { shade(it) },
+                stroke = p.stroke?.let { SolidColor(vivid(Color(it))) },
                 strokeLineWidth = p.sw,
                 strokeLineCap = if (p.round) StrokeCap.Round else StrokeCap.Butt,
             )
