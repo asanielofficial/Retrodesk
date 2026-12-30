@@ -17,7 +17,10 @@ object Custom {
     val PARTS = listOf("back" to "Background", "key" to "Keys", "text" to "Text", "accent" to "Accent", "field" to "Top strip")
     val STYLES = listOf("bevel" to "Bevel", "gel" to "Gel", "glass" to "Glass", "flat" to "Flat")
 
-    class Theme(val name: String, val style: String, val colours: List<String>)
+    class Theme(val name: String, val style: String, val colours: List<String>, val look: Map<String, String> = emptyMap())
+
+    /** The colours that are optional on top of the five. */
+    val EXTRAS = listOf("fn" to "Fn keys", "enter" to "Enter", "line" to "Outline", "back2" to "Fade to")
 
     val PRESETS = listOf(
         Theme("Midnight", "glass", listOf("#101418", "#232A33", "#E8EEF5", "#3D7BFF", "#1A2028")),
@@ -27,6 +30,15 @@ object Custom {
         Theme("Terminal", "bevel", listOf("#001100", "#062A06", "#33FF66", "#17802E", "#000800")),
         Theme("Rose", "gel", listOf("#F7DDE4", "#FFF0F3", "#4A1C2A", "#D6336C", "#FFFFFF")),
         Theme("Contrast", "flat", listOf("#000000", "#000000", "#FFFF00", "#FFFFFF", "#000000")),
+        Theme("XP Blue", "gel", listOf("#245EDC", "#F4F3EA", "#000000", "#2F9E2F", "#FFFFFF"), mapOf("look.shape" to "round", "look.c_fn" to "#3F86F5", "look.c_back2" to "#0A2E8C")),
+        Theme("Aero Sky", "glass", listOf("#0B5FB5", "#BFE3FF", "#06263F", "#00A8FF", "#E8F6FF"), mapOf("look.shape" to "round", "look.c_back2" to "#35C8E8", "look.backdir" to "diagonal")),
+        Theme("Candy", "gel", listOf("#FF4FA3", "#FFFFFF", "#5A0033", "#FF006E", "#FFF0F8"), mapOf("look.shape" to "pill", "look.depth" to "3", "look.c_fn" to "#FFC01F", "look.c_back2" to "#8A3FFC", "look.font" to "medium")),
+        Theme("Neon", "flat", listOf("#07000F", "#140A26", "#F4F0FF", "#FF00D4", "#07000F"), mapOf("look.shape" to "round", "look.outline" to "thin", "look.c_line" to "#00F0FF", "look.c_back2" to "#24004A", "look.shadow" to "1")),
+        Theme("Sunset", "gel", listOf("#FF6A00", "#FFF4E8", "#4A1500", "#D7005A", "#FFF9F2"), mapOf("look.shape" to "round", "look.c_back2" to "#C4006B", "look.c_fn" to "#FFB000")),
+        Theme("Rainbow", "gel", listOf("#111111", "#333333", "#FFFFFF", "#FFFFFF", "#1C1C1C"), mapOf("look.shape" to "round", "look.colouring" to "across", "look.c_fn" to "#3A3A3A", "look.shadow" to "1")),
+        Theme("Arcade", "bevel", listOf("#1B0A5C", "#FFD500", "#1A1000", "#FF2D2D", "#FFF6B0"), mapOf("look.depth" to "4", "look.c_fn" to "#00C853", "look.font" to "black")),
+        Theme("Typewriter", "gel", listOf("#2B2622", "#EFE6D2", "#201A14", "#B3261E", "#E7DCC3"), mapOf("look.shape" to "circle", "look.depth" to "3", "look.outline" to "thick", "look.c_line" to "#8C8577", "look.font" to "serif")),
+        Theme("Gem", "glass", listOf("#06302B", "#00A676", "#FFFFFF", "#FFB300", "#0A4A40"), mapOf("look.shape" to "cut", "look.c_fn" to "#6A1B9A", "look.c_back2" to "#001A3D", "look.shadow" to "1")),
     )
 
     const val SAMPLE_LAYOUT = "q|1 w|2 e|3 r|4 t|5 y|6 u|7 i|8 o|9 p|0\na s d f g h j k l\n{shift}*1.5 z x c v b n m {back}*1.5\n{sym}*1.4 {emoji} , {space}*4 . {enter}*1.4"
@@ -34,12 +46,30 @@ object Custom {
     fun prefs(ctx: Context) = ctx.getSharedPreferences("custom", Context.MODE_PRIVATE)
     fun backgroundFile(ctx: Context) = File(ctx.filesDir, "background.jpg")
 
-    private fun mix(a: Int, b: Int, t: Float): Int {
-        fun ch(x: Int, y: Int) = (x + (y - x) * t).toInt().coerceIn(0, 255)
-        return Color.rgb(ch(Color.red(a), Color.red(b)), ch(Color.green(a), Color.green(b)), ch(Color.blue(a), Color.blue(b)))
+    private fun mix(a: Int, b: Int, t: Float) = KeyPainter.mix(a, b, t)
+    private fun readable(on: Int) = KeyPainter.readable(on)
+
+    /** The shape, depth, lettering and extra colours, all stored as "look." entries. */
+    fun looks(ctx: Context): Map<String, String> =
+        prefs(ctx).all.mapNotNull { (k, v) -> if (k.startsWith("look.") && v is String) k to v else null }.toMap()
+
+    fun setLook(ctx: Context, key: String, value: String) {
+        val e = prefs(ctx).edit()
+        if (value.isEmpty()) e.remove("look.$key") else e.putString("look.$key", value)
+        e.apply()
     }
 
-    private fun readable(on: Int) = if (Color.red(on) * 299 + Color.green(on) * 587 + Color.blue(on) * 114 > 140_000) Color.BLACK else Color.WHITE
+    private fun replaceLooks(ctx: Context, e: android.content.SharedPreferences.Editor, look: Map<String, String>) {
+        looks(ctx).keys.forEach { e.remove(it) }
+        look.forEach { (k, v) -> e.putString(k, v) }
+    }
+
+    /** Back to RetroDesk's own look. */
+    fun useRetroDesk(ctx: Context) {
+        val e = prefs(ctx).edit().putBoolean("owntheme", false)
+        replaceLooks(ctx, e, emptyMap())
+        e.apply()
+    }
 
     /** Adds the keyboard's own choices to the rows that came from RetroDesk. */
     fun overlay(ctx: Context, base: Map<String, String>): Map<String, String> {
@@ -57,9 +87,17 @@ object Custom {
         }
         // Once arranged on the keyboard itself, the toolbar is the keyboard's own.
         p.getString("toolbar", null)?.let { m["toolbar"] = it }
-        if (!p.getBoolean("owntheme", false)) return m
-        val colours = PARTS.indices.map { i -> parse(p.getString("c_${PARTS[i].first}", null), PRESETS[0].colours[i]) }
-        paintTheme(m, colours, p.getString("style", "flat") ?: "flat")
+        if (p.getBoolean("owntheme", false)) {
+            val colours = PARTS.indices.map { i -> parse(p.getString("c_${PARTS[i].first}", null), PRESETS[0].colours[i]) }
+            paintTheme(m, colours, p.getString("style", "flat") ?: "flat")
+        }
+        val look = looks(ctx)
+        m.putAll(look)
+        // A chosen shine strength replaces the theme's.
+        look["look.gloss"]?.toIntOrNull()?.let {
+            m["fx.gloss"] = (it.coerceIn(0, 100) / 100f).toString()
+            m["fx.highlight"] = (it.coerceIn(0, 100) / 125f).toString()
+        }
         return m
     }
 
@@ -89,6 +127,8 @@ object Custom {
     fun sample(t: Theme): KbSkin {
         val m = HashMap<String, String>()
         paintTheme(m, t.colours.map { parse(it, "#808080") }, t.style)
+        m.putAll(t.look)
+        t.look["look.gloss"]?.toIntOrNull()?.let { m["fx.gloss"] = (it / 100f).toString(); m["fx.highlight"] = (it / 125f).toString() }
         return KbSkin.parse(m)
     }
 
@@ -109,13 +149,15 @@ object Custom {
         (0 until a.length()).map { i ->
             val o = a.getJSONObject(i)
             val c = o.getJSONArray("c")
-            Theme(o.getString("n"), o.getString("s"), (0 until PARTS.size).map { c.getString(it) })
+            val look = HashMap<String, String>()
+            o.optJSONObject("k")?.let { k -> k.keys().forEach { n -> look[n] = k.getString(n) } }
+            Theme(o.getString("n"), o.getString("s"), (0 until PARTS.size).map { c.getString(it) }, look)
         }
     }.getOrDefault(emptyList())
 
     private fun store(ctx: Context, list: List<Theme>) {
         val a = org.json.JSONArray()
-        list.forEach { t -> a.put(JSONObject().put("n", t.name).put("s", t.style).put("c", org.json.JSONArray(t.colours))) }
+        list.forEach { t -> a.put(JSONObject().put("n", t.name).put("s", t.style).put("c", org.json.JSONArray(t.colours)).put("k", JSONObject(t.look))) }
         prefs(ctx).edit().putString("mythemes", a.toString()).apply()
     }
 
@@ -126,7 +168,7 @@ object Custom {
         var n = 1
         while (list.any { it.name == "Mine $n" }) n++
         val colours = PARTS.indices.map { p.getString("c_${PARTS[it].first}", PRESETS[0].colours[it])!! }
-        store(ctx, (list + Theme("Mine $n", p.getString("style", "flat") ?: "flat", colours)).takeLast(24))
+        store(ctx, (list + Theme("Mine $n", p.getString("style", "flat") ?: "flat", colours, looks(ctx))).takeLast(24))
     }
 
     fun deleteSaved(ctx: Context, name: String) = store(ctx, saved(ctx).filter { it.name != name })
@@ -134,6 +176,7 @@ object Custom {
     fun usePreset(ctx: Context, t: Theme) {
         val e = prefs(ctx).edit().putBoolean("owntheme", true).putString("style", t.style)
         PARTS.forEachIndexed { i, part -> e.putString("c_${part.first}", t.colours[i]) }
+        replaceLooks(ctx, e, t.look)
         e.apply()
     }
 
@@ -144,6 +187,7 @@ object Custom {
         val p = prefs(ctx)
         val o = JSONObject().put("hyperboard", 1).put("owntheme", p.getBoolean("owntheme", false)).put("keyalpha", p.getInt("keyalpha", 100))
         TEXT_KEYS.forEach { k -> p.getString(k, null)?.let { o.put(k, it) } }
+        looks(ctx).forEach { (k, v) -> o.put(k, v) }
         return o.toString()
     }
 
@@ -152,6 +196,9 @@ object Custom {
         check(o.has("hyperboard") && s.length < 20_000)
         val e = prefs(ctx).edit().putBoolean("owntheme", o.optBoolean("owntheme")).putInt("keyalpha", o.optInt("keyalpha", 100).coerceIn(30, 100))
         TEXT_KEYS.forEach { k -> if (o.has(k)) e.putString(k, o.getString(k)) }
+        val look = HashMap<String, String>()
+        o.keys().forEach { k -> if (k.startsWith("look.")) look[k] = o.getString(k).take(20) }
+        replaceLooks(ctx, e, look)
         e.apply()
         true
     }.getOrDefault(false)

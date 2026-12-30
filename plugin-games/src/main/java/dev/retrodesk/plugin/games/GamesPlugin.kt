@@ -137,4 +137,4 @@ private fun DrawScope.icon(id: String) {
     }
 }
 
-internal val FELT = Color(0xFF0B6B35)
+internal val FELT = Color(0xFF007A2E)

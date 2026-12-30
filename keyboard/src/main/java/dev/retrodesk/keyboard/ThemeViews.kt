@@ -41,11 +41,14 @@ class ThemePreview(context: Context, private val big: Boolean, private val onPar
     override fun onDraw(c: Canvas) {
         val s = skin
         val w = width.toFloat(); val h = height.toFloat()
-        c.drawColor(s.cOr("kbBack", "face"))
+        painter.backdrop(c, s, w, h)
+        KeyPainter.letters(text, s, d)
         picture?.let { p ->
             val scale = maxOf(w / p.width, h / p.height)
             val pw = p.width * scale; val ph = p.height * scale
             c.drawBitmap(p, null, RectF((w - pw) / 2, (h - ph) / 2, (w + pw) / 2, (h + ph) / 2), null)
+            val dim = (s.opt("look.dim", "").toIntOrNull() ?: 0).coerceIn(0, 80)
+            if (dim > 0) c.drawColor(dim * 255 / 100 shl 24)
         }
         stripH = h * 0.18f
         val g = if (big) s.gap * d else 1.5f * d
@@ -67,15 +70,16 @@ class ThemePreview(context: Context, private val big: Boolean, private val onPar
                     val r = RectF(x + g / 2, stripH + ri * rh + g / 2, x + kw - g / 2, stripH + (ri + 1) * rh - g / 2)
                     keys.add(r)
                     if (ch == '↵') enter.set(r)
-                    val on = ch == '↵'
-                    val faded = picture != null && s.keyAlpha < 100 && !on
+                    val tint = if (s.borders) painter.tint(s, ch == '↵', ch == '⇧' || ch == '⌫' || ch == '?', r.centerX() / w, (r.centerY() - stripH) / (h - stripH)) else null
+                    val faded = (picture != null || s.opt("look.c_back2", "").isNotEmpty()) && s.keyAlpha < 100
                     if (faded) c.saveLayerAlpha(r, s.keyAlpha * 255 / 100)
-                    if (s.borders || on) painter.key(c, r, s, d, pressed = false, on = on)
+                    if (s.borders) painter.key(c, r, s, d, pressed = false, on = false, tint = tint)
                     if (faded) c.restore()
                     if (big && ch != '␣') {
-                        text.textSize = r.height() * 0.42f
-                        text.color = if (on) s.c("selectionText") else s.c("text")
-                        c.drawText(if (ch == '?') "?123" else ch.toString(), r.centerX(), r.centerY() - (text.ascent() + text.descent()) / 2, text)
+                        val f = painter.face(r, s, d, false)
+                        text.textSize = f.height() * 0.42f * KeyPainter.letterScale(s)
+                        text.color = tint?.let { KeyPainter.readable(it) } ?: s.c("text")
+                        c.drawText(if (ch == '?') "?123" else ch.toString(), f.centerX(), f.centerY() - (text.ascent() + text.descent()) / 2, text)
                     }
                 }
                 x += kw

@@ -92,6 +92,9 @@ private val ALTS = mapOf(
 private val SPANISH_ALTS = mapOf('a' to "á", 'e' to "é", 'i' to "í", 'o' to "ó", 'u' to "úü")
 
 private const val DEFAULT_SYMBOLS = "© ® ™ ° ± × ÷ ≠ ≈ ∞\n€ £ ¥ ¢ ₹ ₩ ₿ § ¶ •\n← → ↑ ↓ ↔ ✓ ✗ ★ ♥ …\nα β γ δ π Σ Ω µ √ ∑"
+/** Keys that can take a colour of their own, and which of them are not letters. */
+private val FUNCTION_KEYS = intArrayOf(SHIFT, BACK, PAGE, MOD, PC, FN, EMOJI, CLIP, LANG)
+private val TINTED = intArrayOf(CHAR, SPACE, FLICK, ENTER) + FUNCTION_KEYS
 
 @SuppressLint("ViewConstructor")
 class KeyboardView(private val ime: RetroIme) : View(ime) {
@@ -194,10 +197,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
         fades.clear(); scroller.forceFinished(true); painter.clear()
         fitSoon = SystemClock.uptimeMillis() + 1500
         postInvalidateDelayed(300)
-        text.typeface = Typeface.create(
-            when (skin.font) { "serif" -> Typeface.SERIF; "mono" -> Typeface.MONOSPACE; else -> Typeface.SANS_SERIF },
-            if (skin.bold) Typeface.BOLD else Typeface.NORMAL,
-        )
+        KeyPainter.letters(text, skin, d)
         Media.changed = { if (ime.page.isMedia) invalidate() }
         requestLayout(); layoutKeys(); invalidate(); syncWeb()
     }
@@ -465,7 +465,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
         val now = SystemClock.uptimeMillis()
         if (now < fitSoon || now - fitLast > 500) { fitLast = now; checkFit() }
         if (scroller.computeScrollOffset()) { scrollY = scroller.currY.toFloat(); postInvalidateOnAnimation() }
-        c.drawColor(s.cOr("kbBack", "face"))
+        painter.backdrop(c, s, width.toFloat(), height.toFloat())
         val picture = background
         if (picture != null) {
             // Fill the keyboard, cropping the picture evenly.
@@ -473,6 +473,8 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
             val pw = picture.width * scale; val ph = picture.height * scale
             rf.set((width - pw) / 2, (height - ph) / 2, (width + pw) / 2, (height + ph) / 2)
             c.drawBitmap(picture, null, rf, null)
+            val dim = (s.opt("look.dim", "").toIntOrNull() ?: 0).coerceIn(0, 80)
+            if (dim > 0) c.drawColor(dim * 255 / 100 shl 24)
         }
         c.save(); c.translate(ox, 0f)
         drawStrip(c)
@@ -502,20 +504,24 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
             val shrink = if (s.fx != "shrink") 1f else KeyFx.scale(s.fx, if (pressed) 1f else
                 fades.lastOrNull { it.key === p }?.let { (1f - (now - it.at) / maxOf(1, s.fxMs).toFloat()).coerceIn(0f, 1f) } ?: 0f)
             if (shrink != 1f) { c.save(); c.scale(shrink, shrink, p.vis.centerX(), p.vis.centerY()) }
+            var tint: Int? = null
             if (s.borders || pressed || on) {
-                val faded = background != null && s.keyAlpha < 100 && !pressed && !on
+                tint = if (on || key.kind !in TINTED) null else painter.tint(
+                    s, key.kind == ENTER, key.kind in FUNCTION_KEYS,
+                    p.vis.centerX() / maxOf(1f, vw), (p.vis.centerY() - stripH) / maxOf(1f, height - nav - stripH),
+                )
+                val faded = (background != null || s.opt("look.c_back2", "").isNotEmpty()) && s.keyAlpha < 100 && !pressed && !on
                 if (faded) c.saveLayerAlpha(p.vis, s.keyAlpha * 255 / 100)
-                drawKey(c, p.vis, pressed, on, accent = key.kind == ENTER)
+                drawKey(c, p.vis, pressed, on, tint)
                 if (faded) c.restore()
             }
-            drawKeyFace(c, p, on)
+            drawKeyFace(c, p, on, if (s.borders || pressed || on) painter.face(p.vis, s, d, pressed) else p.vis, tint)
             if (shrink != 1f) c.restore()
         }
         if (fades.isNotEmpty()) {
             fades.removeAll { now - it.at >= s.fxMs }
-            val rad = if (s.style == "bevel") 0f else (if (s.corner >= 0) s.corner.toFloat() else s.radius) * d
             val colour = KeyFx.colour(s.fxColour, s.c("selection"))
-            for (f in fades) KeyFx.release(c, f.key.vis, s.fx, 1f - (now - f.at) / s.fxMs.toFloat(), colour, rad, f.x, f.y, d, paint)
+            for (f in fades) KeyFx.release(c, f.key.vis, s.fx, 1f - (now - f.at) / s.fxMs.toFloat(), colour, painter.radius(f.key.vis, s, d), f.x, f.y, d, paint)
             if (fades.isNotEmpty()) postInvalidateOnAnimation()
         }
         for (t in touches.values) if (t.gesture && t.pts.size >= 4 && s.trail > 0) {
@@ -558,15 +564,14 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
         }
     }
 
-    private fun drawKey(c: Canvas, r: RectF, pressed: Boolean, on: Boolean, accent: Boolean = false) = painter.key(c, r, skin, d, pressed, on)
+    private fun drawKey(c: Canvas, r: RectF, pressed: Boolean, on: Boolean, tint: Int? = null) = painter.key(c, r, skin, d, pressed, on, tint)
 
     private fun edges(c: Canvas, r: RectF, w: Float, tl: Int, br: Int) = painter.edges(c, r, w, tl, br)
 
-    private fun drawKeyFace(c: Canvas, p: Placed, on: Boolean) {
+    private fun drawKeyFace(c: Canvas, p: Placed, on: Boolean, r: RectF, tint: Int?) {
         val s = skin
         val key = p.key
-        val col = if (on) s.c("selectionText") else s.c("text")
-        val r = p.vis
+        val col = if (on) s.c("selectionText") else tint?.let { KeyPainter.readable(it) } ?: s.c("text")
         val cx = r.centerX(); val cy = r.centerY()
         val ic = minOf(r.height(), r.width()) * 0.42f
         when (key.kind) {
@@ -577,7 +582,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
                 EditorInfo.IME_ACTION_DONE -> "check"
                 EditorInfo.IME_ACTION_GO, EditorInfo.IME_ACTION_NEXT, EditorInfo.IME_ACTION_SEND -> "go"
                 else -> "enter"
-            }, cx, cy, ic, s.c("text"), false, false)
+            }, cx, cy, ic, col, false, false)
             EMOJI -> icon(c, "smile", cx, cy, ic, col, false, false)
             CLIP -> icon(c, "clip", cx, cy, ic, col, false, false)
             CLEAR -> icon(c, "trash", cx, cy, ic, col, false, false)
@@ -601,7 +606,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
             }
             SPACE -> if (flickBoard) label(c, if (ime.kana.isEmpty()) "空白" else "変換", cx, cy, r, col, 0.28f)
             else if (ime.page != Page.NUM) {
-                paint.style = Paint.Style.FILL; paint.color = s.c("muted")
+                paint.style = Paint.Style.FILL; paint.color = if (tint != null) col else s.c("muted")
                 c.drawRect(cx - r.width() * 0.18f, cy - d, cx + r.width() * 0.18f, cy + d, paint)
             }
             PC -> when (key.id) {
@@ -622,7 +627,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
                 val base = if (key.label[0].isLetter()) 0.44f else 0.4f
                 label(c, if (ime.shift > 0 && key.label[0].isLetter()) key.label.uppercase() else key.label, cx, cy, r, col, if (n > 3) base * 0.5f else if (n > 1) base * 0.7f else base)
                 if (skin.hints && key.alts.isNotEmpty()) {
-                    text.textSize = r.height() * 0.2f; text.color = skin.c("muted")
+                    text.textSize = r.height() * 0.2f; text.color = if (tint != null) col else skin.c("muted")
                     c.drawText(key.alts.take(1), r.right - r.width() * 0.2f, r.top + r.height() * 0.27f, text)
                 }
             }
@@ -630,7 +635,7 @@ class KeyboardView(private val ime: RetroIme) : View(ime) {
     }
 
     private fun label(c: Canvas, t: String, cx: Float, cy: Float, r: RectF, col: Int, size: Float) {
-        text.textSize = r.height() * size * skin.text
+        text.textSize = r.height() * size * skin.text * KeyPainter.letterScale(skin)
         text.color = col
         c.drawText(t, cx, cy - (text.ascent() + text.descent()) / 2f, text)
     }

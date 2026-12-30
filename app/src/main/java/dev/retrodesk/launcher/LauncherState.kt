@@ -166,7 +166,7 @@ class MenuSpec(val x: Float, val y: Float, val items: List<MenuItem>)
 /** "system" shows the phone's own Android wallpaper (including live wallpapers) behind the desktop. */
 const val SYSTEM_WALL = "system"
 
-val WALLS = listOf("default" to "Theme default", SYSTEM_WALL to "Phone wallpaper", "teal" to "Teal", "navy" to "Navy", "plum" to "Plum", "slate" to "Slate", "forest" to "Forest")
+val WALLS = listOf("default" to "Theme default", SYSTEM_WALL to "Phone wallpaper", "teal" to "Teal", "navy" to "Navy", "plum" to "Plum", "slate" to "Slate", "forest" to "Forest", "sunset" to "Sunset", "aurora" to "Aurora", "ocean" to "Ocean", "candy" to "Candy", "ember" to "Ember")
 
 class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     /** Drawing style of the current theme; the palette itself is [Theme.current]. */

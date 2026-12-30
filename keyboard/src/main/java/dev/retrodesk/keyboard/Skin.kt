@@ -35,6 +35,8 @@ class KbSkin(
 ) {
     fun opt(k: String, def: String): String = raw[k] ?: def
     fun sameAs(o: KbSkin) = raw == o.raw
+    /** This look with some options changed, for sample tiles. */
+    fun with(extra: Map<String, String>) = parse(raw + extra)
     private fun flag(k: String, def: Boolean) = opt(k, if (def) "1" else "0") == "1"
     private fun num(k: String, def: Int, lo: Int, hi: Int) = (opt(k, "").toIntOrNull() ?: def).coerceIn(lo, hi)
 

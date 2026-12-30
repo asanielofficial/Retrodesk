@@ -178,20 +178,20 @@ private val LIGHT = listOf(
         shadow = c("#aca899"),
         dark = c("#716f64"),
         edge = c("#ffffff"),
-        border = c("#7f9db9"),
-        selection = c("#316ac5"),
+        border = c("#5a8fd0"),
+        selection = c("#2a63d4"),
         selectionText = c("#ffffff"),
-        title1 = c("#3a93ff"),
-        title2 = c("#0053e1"),
+        title1 = c("#2e90ff"),
+        title2 = c("#0050e2"),
         titleText = c("#ffffff"),
-        wave = c("#316ac5"),
+        wave = c("#1d5fe0"),
         buttonTop = c("#ffffff"),
-        buttonBottom = c("#e3e1d4"),
-        hover = c("#f8b331"),
+        buttonBottom = c("#dedac6"),
+        hover = c("#ffae12"),
     ),
     Palette(
         "glass", "Glass", SkinKind.AERO,
-        face = c("#f0f0f0"),
+        face = c("#eef2f8"),
         window = c("#ffffff"),
         text = c("#000000"),
         light = c("#e8e8e8"),
@@ -199,15 +199,15 @@ private val LIGHT = listOf(
         dark = c("#707070"),
         edge = c("#ffffff"),
         border = c("#abadb3"),
-        selection = c("#3399ff"),
+        selection = c("#1585ff"),
         selectionText = c("#ffffff"),
-        title1 = c("#d6e6f7"),
-        title2 = c("#a9c4e0"),
+        title1 = c("#c2e0ff"),
+        title2 = c("#63a6f2"),
         titleText = c("#000000"),
-        wave = c("#2b78c5"),
+        wave = c("#0f74d8"),
         buttonTop = c("#f3f3f3"),
-        buttonBottom = c("#d2d2d2"),
-        hover = c("#3c7fb1"),
+        buttonBottom = c("#c9d6e8"),
+        hover = c("#1f8fe0"),
     ),
 )
 
@@ -242,16 +242,16 @@ private val DARK = listOf(
         shadow = c("#1a1916"),
         dark = c("#8a8674"),
         edge = c("#5c594d"),
-        border = c("#5d7391"),
-        selection = c("#316ac5"),
+        border = c("#3f78c0"),
+        selection = c("#2a68d8"),
         selectionText = c("#ffffff"),
-        title1 = c("#2468c4"),
-        title2 = c("#0a2f78"),
+        title1 = c("#1f78e8"),
+        title2 = c("#04329c"),
         titleText = c("#ffffff"),
-        wave = c("#6ea8ff"),
+        wave = c("#5aa2ff"),
         buttonTop = c("#56534a"),
         buttonBottom = c("#3c3a33"),
-        hover = c("#c98f24"),
+        hover = c("#e89a0c"),
     ),
     Palette(
         "glass", "Glass", SkinKind.AERO,
@@ -263,15 +263,15 @@ private val DARK = listOf(
         dark = c("#7a808a"),
         edge = c("#50545b"),
         border = c("#4d525a"),
-        selection = c("#2f7fd1"),
+        selection = c("#1a80e8"),
         selectionText = c("#ffffff"),
-        title1 = c("#45596e"),
-        title2 = c("#232f3d"),
+        title1 = c("#2f6ea8"),
+        title2 = c("#143a66"),
         titleText = c("#ffffff"),
-        wave = c("#62b0f5"),
+        wave = c("#4db4ff"),
         buttonTop = c("#4a4e55"),
         buttonBottom = c("#33363c"),
-        hover = c("#4f9fd6"),
+        hover = c("#39a8f0"),
     ),
 )
 
@@ -307,11 +307,16 @@ object Colours {
     const val DEFAULT = "default"
     private val BUILT_IN = listOf(
         ColourChoice("default", "Default", null),
-        ColourChoice("teal", "Teal", c("#0f7c80")),
-        ColourChoice("green", "Green", c("#3a7d32")),
-        ColourChoice("purple", "Purple", c("#6b3fa0")),
-        ColourChoice("red", "Red", c("#b03038")),
-        ColourChoice("orange", "Orange", c("#b35c00")),
+        ColourChoice("blue", "Blue", c("#1456f0")),
+        ColourChoice("sky", "Sky", c("#0095e8")),
+        ColourChoice("teal", "Teal", c("#00929e")),
+        ColourChoice("green", "Green", c("#279c14")),
+        ColourChoice("lime", "Lime", c("#66b000")),
+        ColourChoice("gold", "Gold", c("#d29a00")),
+        ColourChoice("orange", "Orange", c("#ea6400")),
+        ColourChoice("red", "Red", c("#d71920")),
+        ColourChoice("pink", "Pink", c("#e01e86")),
+        ColourChoice("purple", "Purple", c("#7d27d9")),
         ColourChoice("graphite", "Graphite", c("#5f6368")),
     )
     private val list = androidx.compose.runtime.mutableStateListOf(*BUILT_IN.toTypedArray())
@@ -408,8 +413,10 @@ fun withColour(o: Palette, colour: Color): Palette {
     val ch = hsb(colour)
     val strength = minOf(1f, ch[1] * 2f)
     fun tint(c: Color) = withHueAtSameLuminance(c, ch[0], hsb(c)[1] * strength)
+    // Title bars take most of the accent's own saturation, so a vivid accent reads as vivid there too.
+    fun rich(c: Color) = withHueAtSameLuminance(c, ch[0], maxOf(hsb(c)[1], ch[1] * 0.85f) * strength)
     val dark = o.isDark; val luna = o.style == SkinKind.LUNA; val aero = o.style == SkinKind.AERO
-    p = p.copy(title1 = tint(o.title1), title2 = tint(o.title2), border = tint(o.border))
+    p = p.copy(title1 = rich(o.title1), title2 = rich(o.title2), border = tint(o.border))
     fun worst(t: Color) = minOf(contrastRatio(t, p.title1), contrastRatio(t, p.title2))
     if (worst(p.titleText) < 3f) p = p.copy(titleText = if (worst(Color.White) >= worst(Color.Black)) Color.White else Color.Black)
     if (luna || aero) {
@@ -713,11 +720,7 @@ object Pal {
     fun frame(active: Boolean): Color = if (active) p.title2 else desaturate(p.title2)
 
     /** Title bar gradient: left to right in bevel, top to bottom otherwise. */
-    fun titleBrush(active: Boolean): Brush {
-        val a = if (active) p.title1 else desaturate(p.title1)
-        val b = if (active) p.title2 else desaturate(p.title2)
-        return if (p.style == SkinKind.CLASSIC) Brush.horizontalGradient(listOf(a, b)) else Brush.verticalGradient(listOf(a, b))
-    }
+    fun titleBrush(active: Boolean): Brush = titleBrushFor(p, active)
     /** Aero's glass sheen over the top half of a title bar. */
     val titleSheen get() = Color.White.copy(alpha = if (p.isDark) 0.08f else 0.35f)
 
@@ -738,7 +741,10 @@ object Pal {
         if (p.style == SkinKind.CLASSIC) SolidColor(c) else Brush.verticalGradient(listOf(brighter(c, 0.15f), c, darker(c, 0.25f)))
     fun taskbar(): Brush = p.rdColors["taskbar"]?.let { overlay(it) } ?: when (p.style) {
         SkinKind.CLASSIC -> SolidColor(p.face)
-        SkinKind.LUNA -> Brush.verticalGradient(0f to brighter(p.title1, 0.15f), 0.12f to p.title2, 0.85f to p.title2, 1f to darker(p.title2, 0.3f))
+        SkinKind.LUNA -> Brush.verticalGradient(
+            0f to darker(p.title2, 0.1f), 0.05f to brighter(p.title1, 0.35f), 0.16f to p.title1, 0.3f to mix(p.title2, p.title1, 0.35f),
+            0.75f to mix(p.title2, p.title1, 0.25f), 0.92f to p.title2, 1f to darker(p.title2, 0.45f),
+        )
         SkinKind.AERO -> Brush.verticalGradient(
             0f to darker(p.title2, 1.6f).copy(alpha = 0.9f), 0.5f to darker(p.title2, 2.2f).copy(alpha = 0.9f),
             0.5f to darker(p.title2, 3.2f).copy(alpha = 0.94f), 1f to darker(p.title2, 3.6f).copy(alpha = 0.94f),
@@ -768,7 +774,8 @@ object Pal {
         SkinKind.LUNA -> {
             val top = if (p.isDark) darker(LUNA_START_TOP, 0.35f) else LUNA_START_TOP
             val bottom = if (p.isDark) darker(LUNA_START_BOTTOM, 0.35f) else LUNA_START_BOTTOM
-            Brush.verticalGradient(if (pressed) listOf(bottom, top) else listOf(top, bottom))
+            if (pressed) Brush.verticalGradient(listOf(darker(bottom, 0.25f), bottom, top))
+            else Brush.verticalGradient(0f to brighter(top, 0.5f), 0.18f to top, 0.55f to mix(top, bottom, 0.5f), 0.85f to bottom, 1f to darker(bottom, 0.3f))
         }
         SkinKind.AERO -> Brush.radialGradient(listOf(brighter(p.selection, if (pressed) 0.2f else 0.5f), p.selection, darker(p.selection, 1.2f)))
         SkinKind.CLASSIC -> SolidColor(p.face)
@@ -785,7 +792,7 @@ object Pal {
         SkinKind.AERO -> Brush.verticalGradient(listOf(darker(p.title2, 1.4f), darker(p.title2, 2.6f)))
     }
     /** The right-hand column of the luna and aero Start menu. */
-    val startSide get() = if (p.style == SkinKind.LUNA) mix(p.window, p.title1, 0.14f) else mix(p.window, p.title2, 0.18f)
+    val startSide get() = if (p.style == SkinKind.LUNA) mix(p.window, p.title1, 0.22f) else mix(p.window, p.title2, 0.28f)
     /** Start menu body in aero: dark glass. */
     val startGlass get() = darker(p.title2, 2.4f).copy(alpha = 0.92f)
 
@@ -872,19 +879,19 @@ object Pal {
 
 // Fixed values from THEMING.md section 4, and the few chrome colours the tokens don't cover.
 private val TOOLTIP_LIGHT = c("#ffffe1")
-private val LUNA_LINE = c("#24518f")
+private val LUNA_LINE = c("#003c74")
 private val LUNA_LINE_DARK = c("#6d8fc2")
 private val AERO_HOVER_TOP = c("#eaf6fd")
 private val AERO_HOVER_BOTTOM = c("#a7d9f5")
 private val AERO_HOVER_TOP_DARK = c("#40637f")
 private val AERO_HOVER_BOTTOM_DARK = c("#27465f")
-private val CAP_CLOSE_LUNA = c("#e0603c")
-private val CAP_CLOSE_AERO = c("#c75050")
-private val CAP_LUNA = c("#2f6fea")
-private val CAP_AERO = c("#bdd3ea")
-private val CAP_AERO_DARK = c("#46627f")
-private val LUNA_START_TOP = c("#3fa63a")
-private val LUNA_START_BOTTOM = c("#2a7c27")
+private val CAP_CLOSE_LUNA = c("#e8481c")
+private val CAP_CLOSE_AERO = c("#d8352a")
+private val CAP_LUNA = c("#1a5cf5")
+private val CAP_AERO = c("#8fc0f4")
+private val CAP_AERO_DARK = c("#2f6499")
+private val LUNA_START_TOP = c("#46b82f")
+private val LUNA_START_BOTTOM = c("#1f7d14")
 private val DANGER = c("#b00020")
 private val ALERT = c("#e53935")
 private val STANDBY_ORANGE = c("#ff8c1a")
@@ -899,11 +906,34 @@ private val PHOSPHOR = c("#39ff14")
 private val GRAPH_GRID = c("#0b5a1e")
 private val GRAPH_MEM = c("#f4d03f")
 private val IMAGE_BACKDROP = c("#2b2f36")
+private fun titleBrushFor(p: Palette, active: Boolean): Brush {
+    val a = if (active) p.title1 else desaturate(p.title1)
+    val b = if (active) p.title2 else desaturate(p.title2)
+    return when (p.style) {
+        SkinKind.CLASSIC -> Brush.horizontalGradient(listOf(a, b))
+        // A bright lip, a deep body and a second lift near the bottom.
+        SkinKind.LUNA -> Brush.verticalGradient(
+            0f to darker(b, 0.15f), 0.07f to brighter(a, 0.3f), 0.2f to a, 0.42f to b,
+            0.68f to b, 0.9f to mix(b, a, 0.55f), 1f to darker(b, 0.3f),
+        )
+        SkinKind.AERO -> Brush.verticalGradient(0f to brighter(a, 0.35f), 0.45f to a, 0.5f to mix(a, b, 0.6f), 1f to b)
+    }
+}
+
+/** Wallpapers made of colour alone, top left to bottom right. */
+private val WALL_BLENDS = mapOf(
+    "sunset" to listOf(c("#2a0a5e"), c("#c8146e"), c("#ff6a00"), c("#ffc21a")),
+    "aurora" to listOf(c("#03123d"), c("#0a6fb0"), c("#00c983"), c("#063a52")),
+    "ocean" to listOf(c("#00b4e6"), c("#0a5fd6"), c("#06206e")),
+    "candy" to listOf(c("#ff3d9a"), c("#a43cf0"), c("#1f7bff")),
+    "ember" to listOf(c("#1a0306"), c("#a8101c"), c("#f25c05")),
+)
+
 private val WALL_TEAL = c("#008080")
-private val WALL_NAVY = c("#0a246a")
-private val WALL_PLUM = c("#5b2c6f")
-private val WALL_SLATE = c("#3b4a5a")
-private val WALL_FOREST = c("#2d5a36")
+private val WALL_NAVY = c("#0b2a96")
+private val WALL_PLUM = c("#7a1f9c")
+private val WALL_SLATE = c("#2c567f")
+private val WALL_FOREST = c("#1c7a30")
 
 private fun DrawScope.edges(p: Float, inset: Float, tl: Color, br: Color) {
     val w = size.width; val h = size.height
@@ -1073,17 +1103,18 @@ fun DrawScope.drawWallpaper(k: SkinKind, wall: String) = clipRect { drawWallpape
 private fun DrawScope.drawWallpaperUnclipped(k: SkinKind, wall: String) {
     val w = size.width; val h = size.height
     Pal.wallColor(wall)?.let { drawRect(it); return }
+    WALL_BLENDS[wall]?.let { drawRect(Brush.linearGradient(it, Offset.Zero, Offset(w, h))); return }
     when (k) {
         SkinKind.CLASSIC -> drawRect(WALL_TEAL)
         SkinKind.LUNA -> {
-            drawRect(Brush.verticalGradient(listOf(Color(0xFF2C6BD0), Color(0xFF5A98E5), Color(0xFFA8CFF2), Color(0xFFD4E9F6))))
+            drawRect(Brush.verticalGradient(listOf(Color(0xFF0F55D8), Color(0xFF2F86F0), Color(0xFF7FC0FF), Color(0xFFC4E8FF))))
             drawOval(Color(0x55FFFFFF), Offset(w * 0.12f, h * 0.48f), Size(w * 0.36f, h * 0.05f))
             drawOval(Color(0x44FFFFFF), Offset(w * 0.6f, h * 0.43f), Size(w * 0.26f, h * 0.035f))
-            drawOval(Color(0xFF4B9A2B), Offset(w * 0.2f, h * 0.76f), Size(w * 1.4f, h * 0.55f))
-            drawOval(Color(0xFF63B13C), Offset(-w * 0.6f, h * 0.72f), Size(w * 1.55f, h * 0.65f))
+            drawOval(Color(0xFF2F9A10), Offset(w * 0.2f, h * 0.76f), Size(w * 1.4f, h * 0.55f))
+            drawOval(Color(0xFF52C418), Offset(-w * 0.6f, h * 0.72f), Size(w * 1.55f, h * 0.65f))
         }
         SkinKind.AERO -> {
-            drawRect(Brush.linearGradient(listOf(Color(0xFF031D45), Color(0xFF0B4B8B), Color(0xFF08294F)), Offset.Zero, Offset(w, h)))
+            drawRect(Brush.linearGradient(listOf(Color(0xFF021650), Color(0xFF0759B8), Color(0xFF052A68)), Offset.Zero, Offset(w, h)))
             drawRect(Brush.radialGradient(listOf(Color(0x8078CDFF), Color.Transparent), Offset(w * 0.72f, h * 0.28f), w * 0.8f))
             drawRect(Brush.radialGradient(listOf(Color(0xAA0B74BB), Color.Transparent), Offset(w * 0.4f, h * 1.15f), w))
             rotate(-28f) {
@@ -1171,7 +1202,7 @@ private fun DrawScope.sunkenFor(pp: Palette) {
 fun ThemePreview(pp: Palette, modifier: Modifier = Modifier) {
     val classic = pp.style == SkinKind.CLASSIC
     val aero = pp.style == SkinKind.AERO
-    val title = if (classic) Brush.horizontalGradient(listOf(pp.title1, pp.title2)) else Brush.verticalGradient(listOf(pp.title1, pp.title2))
+    val title = titleBrushFor(pp, true)
     val topShape = if (classic) RoundedCornerShape(0.dp) else RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp)
     Column(
         modifier.drawBehind {

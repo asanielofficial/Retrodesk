@@ -109,9 +109,10 @@ class CustomizeActivity : Activity() {
             if (hold != null) thumb.setOnLongClickListener { hold(); true }
             strip.addView(card)
         }
-        fun matches(t: Custom.Theme) = own && p.getString("style", "") == t.style &&
+        fun matches(t: Custom.Theme) = own && p.getString("style", "") == t.style && Custom.looks(this) == t.look &&
             Custom.PARTS.indices.all { p.getString("c_${Custom.PARTS[it].first}", "").equals(t.colours[it], true) }
-        card("RetroDesk", KbSkin.launcher(this), !own, { remember(); p.edit().putBoolean("owntheme", false).apply(); build() })
+        val look = Custom.looks(this)
+        card("RetroDesk", KbSkin.launcher(this), !own && look.isEmpty(), { remember(); Custom.useRetroDesk(this); build() })
         Custom.saved(this).forEach { t ->
             card(t.name, Custom.sample(t), matches(t), { remember(); Custom.usePreset(this, t); build() }) {
                 AlertDialog.Builder(this).setMessage("Delete ${t.name}?")
@@ -121,7 +122,12 @@ class CustomizeActivity : Activity() {
         }
         Custom.PRESETS.forEach { t -> card(t.name, Custom.sample(t), matches(t), { remember(); Custom.usePreset(this, t); build() }) }
         column.addView(HorizontalScrollView(this).apply { addView(strip) })
-        column.addView(button("+ Save current as my theme") { remember(); Custom.saveCurrent(this); build() })
+        column.addView(
+            rowOf(
+                button("+ Save as my theme") { remember(); Custom.saveCurrent(this); build() },
+                button("Surprise me") { remember(); Custom.usePreset(this, surprise()); build() },
+            ),
+        )
 
         // ---- Colours
         column.addView(heading("Colours  (or tap the preview)"))
@@ -141,7 +147,36 @@ class CustomizeActivity : Activity() {
             row.addView(cell, weight())
         }
         column.addView(row)
-        if (part.isNotEmpty()) addPicker(shown.getValue(part))
+        val extra = LinearLayout(this)
+        Custom.EXTRAS.forEach { (id, name) ->
+            val set = KeyPainter.colour(look["look.c_$id"].orEmpty())
+            val view = View(this).apply {
+                background = dot(set ?: 0x22888888, id == part)
+                setOnClickListener { openColour(if (part == id) "" else id) }
+            }
+            swatches[id] = view
+            val cell = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setGravity(Gravity.CENTER_HORIZONTAL)
+                addView(view, LinearLayout.LayoutParams((40 * d).toInt(), (40 * d).toInt()))
+                addView(TextView(this@CustomizeActivity).apply { text = if (set == null) "$name +" else name; textSize = 12f })
+            }
+            extra.addView(cell, weight())
+        }
+        column.addView(extra)
+        if (part.isNotEmpty()) {
+            val main = shown[part]
+            val set = KeyPainter.colour(look["look.c_$part"].orEmpty())
+            addPicker(main ?: set ?: shown.getValue("accent"))
+            if (main == null) {
+                column.addView(button(if (part == "enter") "Use the accent colour" else "Remove this colour") {
+                    remember(); Custom.setLook(this, "c_$part", ""); part = ""; build()
+                })
+                if (part == "enter") column.addView(button("Same as other keys") { remember(); Custom.setLook(this, "c_enter", "plain"); part = ""; build() })
+            }
+        }
+        chips("Rainbow keys", "colouring", listOf("" to "Off", "rows" to "By row", "across" to "Across", "diagonal" to "Diagonal"))
+        if (look["look.c_back2"] != null) chips("Fade direction", "backdir", listOf("" to "Down", "across" to "Across", "diagonal" to "Diagonal"))
 
         // ---- Key style, as sample keys
         column.addView(heading("Key style"))
@@ -153,6 +188,36 @@ class CustomizeActivity : Activity() {
             styles.addView(framed(own && p.getString("style", "") == id, sample, 70, 50, name), weight())
         }
         column.addView(styles)
+
+        // ---- Key shape, as sample keys
+        column.addView(heading("Key shape"))
+        val shapes = LinearLayout(this)
+        listOf("" to "Theme", "square" to "Square", "round" to "Round", "pill" to "Pill", "circle" to "Circle", "cut" to "Cut").forEach { (id, name) ->
+            val sample = ThemePreview(this, big = false).also { it.skin = now.with(mapOf("look.shape" to id)) }
+            sample.setOnClickListener { remember(); Custom.setLook(this, "shape", id); build() }
+            shapes.addView(framed(look["look.shape"].orEmpty() == id, sample, 64, 46, name))
+        }
+        column.addView(HorizontalScrollView(this).apply { addView(shapes) })
+        slider("3D depth", 0, 6, look["look.depth"]?.toIntOrNull() ?: 0, { if (it == 0) "Off" else "$it" }) { Custom.setLook(this, "depth", "$it"); refresh() }
+        slider("Shine", -1, 100, look["look.gloss"]?.toIntOrNull() ?: -1, { if (it < 0) "Theme" else "$it%" }) { Custom.setLook(this, "gloss", if (it < 0) "" else "$it"); refresh() }
+        chips("Outline", "outline", listOf("" to "Theme", "none" to "None", "thin" to "Thin", "thick" to "Thick"))
+
+        // ---- Lettering, each name in its own type
+        column.addView(heading("Lettering"))
+        val fonts = LinearLayout(this)
+        (listOf("" to "Theme") + KeyPainter.FONTS).forEach { (id, name) ->
+            fonts.addView(chip(name, look["look.font"].orEmpty() == id) { remember(); Custom.setLook(this, "font", id); build() }.apply {
+                if (id.isNotEmpty()) typeface = KeyPainter.typeface(id, false)
+            })
+        }
+        column.addView(HorizontalScrollView(this).apply { addView(fonts) })
+        slider("Letter size", 70, 140, look["look.size"]?.toIntOrNull() ?: 100, { "$it%" }) { Custom.setLook(this, "size", "$it"); refresh() }
+        column.addView(rowOf(
+            chip(if (now.bold) "Bold: on" else "Bold: off", now.bold) { remember(); KbSkin.setLocal(this, "bold", if (now.bold) "0" else "1"); build() },
+            chip("Letter shadow", look["look.shadow"] == "1") { remember(); Custom.setLook(this, "shadow", if (look["look.shadow"] == "1") "" else "1"); build() },
+            chip("Corner hints", now.hints) { remember(); KbSkin.setLocal(this, "hints", if (now.hints) "0" else "1"); build() },
+            chip("Key faces", now.borders) { remember(); KbSkin.setLocal(this, "borders", if (now.borders) "0" else "1"); build() },
+        ))
 
         // ---- Shape and size
         column.addView(heading("Shape and size"))
@@ -170,6 +235,7 @@ class CustomizeActivity : Activity() {
                 button("Remove") { Custom.backgroundFile(this).delete(); preview.loadPicture() },
             ),
         )
+        slider("Darken picture", 0, 80, look["look.dim"]?.toIntOrNull() ?: 0, { "$it%" }) { Custom.setLook(this, "dim", "$it"); refresh() }
         slider("Key opacity", 30, 100, now.keyAlpha, { "$it%" }) { p.edit().putInt("keyalpha", it).apply(); refresh() }
 
         // ---- Motion
@@ -202,6 +268,50 @@ class CustomizeActivity : Activity() {
         scroll.post { scroll.scrollTo(0, at) }
     }
 
+    private fun chip(label: String, chosen: Boolean, on: () -> Unit) = TextView(this).apply {
+        text = label
+        textSize = 14f
+        gravity = Gravity.CENTER
+        setTextColor(if (chosen) Color.WHITE else 0xFF888888.toInt())
+        setPadding(pad, pad / 2, pad, pad / 2)
+        background = GradientDrawable().apply {
+            setColor(if (chosen) 0xFF1565FF.toInt() else 0x22888888)
+            setCornerRadius(18 * d)
+        }
+        setOnClickListener { on() }
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, pad / 4, pad / 3, pad / 4) }
+    }
+
+    /** A named row of choices for one "look." setting. */
+    private fun chips(name: String, key: String, choices: List<Pair<String, String>>) {
+        column.addView(TextView(this).apply { text = name; setPadding(0, pad / 2, 0, 0) })
+        val row = LinearLayout(this)
+        val now = Custom.looks(this)["look.$key"].orEmpty()
+        choices.forEach { (id, label) -> row.addView(chip(label, now == id) { remember(); Custom.setLook(this, key, id); build() }) }
+        column.addView(HorizontalScrollView(this).apply { addView(row) })
+    }
+
+    /** A bright theme around one random hue. */
+    private fun surprise(): Custom.Theme {
+        val r = java.util.Random()
+        val hue = r.nextInt(360).toFloat()
+        fun hsv(turn: Int, s: Float, v: Float) = Custom.hex(Color.HSVToColor(floatArrayOf((hue + turn) % 360, s, v)))
+        val dark = r.nextBoolean()
+        val colours = if (dark) listOf(hsv(0, 0.9f, 0.22f), hsv(0, 0.7f, 0.42f), "#FFFFFF", hsv(160, 0.95f, 1f), hsv(0, 0.8f, 0.3f))
+        else listOf(hsv(0, 0.85f, 0.95f), hsv(0, 0.06f, 1f), "#111111", hsv(200, 0.95f, 0.85f), "#FFFFFF")
+        fun <T> pick(vararg v: T) = v[r.nextInt(v.size)]
+        return Custom.Theme(
+            "Surprise", pick("gel", "glass", "flat", "bevel"), colours,
+            mapOf(
+                "look.shape" to pick("square", "round", "pill", "cut"),
+                "look.depth" to pick("0", "2", "3"),
+                "look.c_back2" to hsv(pick(40, 90, 300), 0.9f, if (dark) 0.3f else 0.75f),
+                "look.backdir" to pick("down", "across", "diagonal"),
+                "look.c_fn" to hsv(pick(40, 180, 320), 0.8f, if (dark) 0.6f else 0.95f),
+            ),
+        )
+    }
+
     private fun dot(colour: Int, chosen: Boolean) = GradientDrawable().apply {
         setShape(GradientDrawable.OVAL)
         setColor(colour)
@@ -215,8 +325,10 @@ class CustomizeActivity : Activity() {
     }
 
     private fun setColour(colour: Int) {
-        Custom.ownFromCurrent(this)
-        Custom.prefs(this).edit().putString("c_$part", Custom.hex(colour)).apply()
+        if (Custom.PARTS.any { it.first == part }) {
+            Custom.ownFromCurrent(this)
+            Custom.prefs(this).edit().putString("c_$part", Custom.hex(colour)).apply()
+        } else Custom.setLook(this, "c_$part", Custom.hex(colour))
         swatches[part]?.background = dot(colour, true)
         hexButton?.text = Custom.hex(colour)
         refresh()

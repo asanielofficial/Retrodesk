@@ -282,3 +282,25 @@ Fixes:
 ## Games 1.2
 
 New: Blocks, Sudoku (notes, hints, three levels), Reversi against the phone, Snake. Minesweeper, Solitaire and 2048 are redrawn.
+
+## v5.2 notes: fuller colour
+
+- Gel and Glass use stronger blues, greens and reds, with layered gradients on title bars, the taskbar, Start and the title buttons.
+- Luna and Aero wallpapers are deeper. Icons are richer and lit from the top.
+- Bevel keeps its original palette.
+- These built-in colours now differ from classic-look's themes.json.
+
+## v5.3 notes: keyboard looks, more colour
+
+HyperBoard 2.9, in its theme editor (changes show on the preview at once):
+- Key shape: theme, square, round, pill, circle, cut.
+- 3D depth, shine strength, outline style and colour.
+- Own colours for function keys and Enter (Enter uses the accent unless you change it).
+- Rainbow keys by row, across or diagonally; a two-colour fade behind the keys; picture darkening.
+- Ten lettering styles, letter size, letter shadow, corner hints, key faces on or off.
+- Ten new bright themes and "Surprise me". Saved themes and Copy as text include all of the above.
+
+RetroDesk 5.3:
+- Stronger accent colours, plus Blue, Sky, Lime, Gold and Pink; title bars follow their saturation.
+- Gradient wallpapers: Sunset, Aurora, Ocean, Candy, Ember.
+- The Themes preview draws the same title bar as real windows, and the Start side column has more colour.
