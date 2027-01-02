@@ -418,7 +418,7 @@ fun SeekRow(k: SkinKind, pos: Long, dur: Long, enabled: Boolean, onSeek: (Long) 
 private fun ArtBox(art: ImageBitmap?, size: Dp, k: SkinKind) {
     Box(Modifier.size(size).background(Pal.mediaScreen).border(1.dp, Pal.outline), contentAlignment = Alignment.Center) {
         if (art != null) Image(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else Image(Glyphs.media, null, Modifier.size(size * 0.6f))
+        else GIcon(Glyphs.media, null, Modifier.size(size * 0.6f))
     }
 }
 

@@ -43,11 +43,20 @@ class AppRepo(private val ctx: Context, private val scope: CoroutineScope) {
     private val byKey by derivedStateOf { apps.associateBy { it.key } }
 
     private val callback = object : LauncherApps.Callback() {
-        override fun onPackageRemoved(packageName: String, user: UserHandle) = reload()
-        override fun onPackageAdded(packageName: String, user: UserHandle) = reload()
-        override fun onPackageChanged(packageName: String, user: UserHandle) = reload()
-        override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = reload()
-        override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = reload()
+        override fun onPackageRemoved(packageName: String, user: UserHandle) = changed(packageName)
+        override fun onPackageAdded(packageName: String, user: UserHandle) = changed(packageName)
+        override fun onPackageChanged(packageName: String, user: UserHandle) = changed(packageName)
+        override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = changed(*packageNames)
+        override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = changed(*packageNames)
+    }
+
+    /** Icons already drawn, by key, so one app changing doesn't redraw every other app's icon. */
+    private val icons = java.util.concurrent.ConcurrentHashMap<String, Pair<String, ImageBitmap>>()
+    private val latest = java.util.concurrent.atomic.AtomicInteger()
+
+    private fun changed(vararg packages: String) {
+        icons.entries.removeAll { it.value.first in packages }
+        reload()
     }
 
     fun start() {
@@ -58,23 +67,26 @@ class AppRepo(private val ctx: Context, private val scope: CoroutineScope) {
     fun stop() = la.unregisterCallback(callback)
 
     fun reload() {
+        val turn = latest.incrementAndGet()
         scope.launch(Dispatchers.Default) {
             // Work profiles are not handled yet; only the main user's apps are listed.
             val me = Process.myUserHandle()
             val list = la.getActivityList(null, me)
                 .filter { it.componentName.packageName != ctx.packageName }
                 .map { info ->
+                    val key = "a:" + info.componentName.flattenToShortString()
                     AppInfo(
-                        key = "a:" + info.componentName.flattenToShortString(),
+                        key = key,
                         label = info.label.toString(),
                         component = info.componentName,
                         user = me,
-                        icon = info.getIcon(0).toBitmap(iconPx, iconPx).asImageBitmap(),
+                        icon = icons.getOrPut(key) { info.componentName.packageName to info.getIcon(0).toBitmap(iconPx, iconPx).asImageBitmap() }.second,
                     )
                 }
                 .sortedBy { it.label.lowercase() }
             withContext(Dispatchers.Main) {
-                apps = list
+                // Several changes can arrive together; an older read must not replace a newer one.
+                if (turn == latest.get()) apps = list
             }
         }
     }

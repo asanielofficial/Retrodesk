@@ -115,6 +115,7 @@ fun LauncherScreen(s: LauncherState) {
                 DesktopBackground(s)
                 Box(Modifier.fillMaxSize().zIndex(0.5f)) { DesktopIcons(s) }
                 Box(Modifier.fillMaxSize().zIndex(0.7f)) { WidgetLayer(s) }
+                if (s.deskPages > 1) PageDots(s, Modifier.align(Alignment.BottomCenter).zIndex(0.8f))
                 s.windows.toList().forEach { w -> key(w.id) { WindowFrame(s, w) } }
                 // Under the dragged window, above every other.
                 s.snapPreview?.let { (w, r) -> SnapPreview(s, r, Modifier.zIndex(0.5f + w.z)) }
@@ -124,7 +125,7 @@ fun LauncherScreen(s: LauncherState) {
 
         if (s.startOpen) {
             Scrim { s.startOpen = false }
-            Box(Modifier.align(Alignment.BottomStart).padding(bottom = TASKBAR_H)) {
+            Box(Modifier.align(Alignment.BottomStart).padding(bottom = TASKBAR_H).popIn(s, "start", fromBottom = true, originX = 0f)) {
                 StartMenu(s, screenH - TASKBAR_H - barH - 8.dp)
             }
         }
@@ -132,30 +133,30 @@ fun LauncherScreen(s: LauncherState) {
         s.balloon?.let { n ->
             val at = if (s.topBar) Modifier.align(Alignment.TopEnd).padding(top = barH + 6.dp, end = 8.dp)
             else Modifier.align(Alignment.BottomEnd).padding(bottom = TASKBAR_H + 10.dp, end = 8.dp)
-            Balloon(s, n, at)
+            key(n.key) { Balloon(s, n, at.popIn(s, "flyout", fromBottom = !s.topBar, originX = 1f)) }
         }
 
         if (s.mediaFlyout) {
             Scrim { s.mediaFlyout = false }
             val at = if (s.topBar) Modifier.align(Alignment.TopEnd).padding(top = barH + 4.dp, end = 6.dp)
             else Modifier.align(Alignment.BottomEnd).padding(bottom = TASKBAR_H + 4.dp, end = 6.dp)
-            MediaFlyout(s, at)
+            MediaFlyout(s, at.popIn(s, "flyout", fromBottom = !s.topBar, originX = 1f))
         }
 
         s.flyout?.let { f ->
             Scrim { s.flyout = null }
             val at = if (s.topBar) Modifier.align(Alignment.TopEnd).padding(top = barH + 4.dp, end = 6.dp)
             else Modifier.align(Alignment.BottomEnd).padding(bottom = TASKBAR_H + 4.dp, end = 6.dp)
-            TrayFlyout(s, f, at)
+            key(f) { TrayFlyout(s, f, at.popIn(s, "flyout", fromBottom = !s.topBar, originX = 1f)) }
         }
 
         s.fileDrag?.let { d -> if (d.moved) DragChip(s, d, origin) }
-        if (s.switcher) TaskSwitcher(s)
+        if (s.switcher) Box(Modifier.fillMaxSize().popIn(s, "flyout", fromBottom = true)) { TaskSwitcher(s) }
         s.taskPreview?.let { tp -> TaskPreviewPopup(s, tp, origin) }
 
         s.menu?.let { m ->
             Scrim { s.menu = null }
-            ContextMenu(s, m, origin)
+            key(m) { ContextMenu(s, m, origin) }
         }
 
         s.zoom?.let { z -> key(z.id) { ZoomOutline(s, z, origin) } }
@@ -211,6 +212,7 @@ private fun MenuPanel(s: LauncherState, m: MenuSpec, origin: Offset, onSub: (Men
                 }
             }
             .widthIn(min = 200.dp * sc)
+            .popIn(s, "menu", fromBottom = false, originX = 0f)
             .then(look),
     ) {
         m.items.forEach { item ->
@@ -270,7 +272,7 @@ private fun Balloon(s: LauncherState, n: TrayNotif, modifier: Modifier) {
     val app = s.repo.byPackage(n.pkg)
     Pressable(modifier.widthIn(max = 290.dp), onClick = { s.openNotifApp(n) }) {
         Row(look.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (app != null) Image(app.icon, null, Modifier.size(26.dp)) else Image(Glyphs.bell, null, Modifier.size(26.dp))
+            if (app != null) Image(app.icon, null, Modifier.size(26.dp)) else GIcon(Glyphs.bell, null, Modifier.size(26.dp))
             Column(Modifier.weight(1f, fill = false)) {
                 T(n.title.ifBlank { app?.label ?: "" }, bold = true, maxLines = 1)
                 if (n.text.isNotBlank()) T(n.text, maxLines = 3, size = 13.sp)
@@ -308,7 +310,7 @@ private fun StandBy(s: LauncherState) {
 private fun ZoomOutline(s: LauncherState, z: ZoomSpec, origin: Offset) {
     val t = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        try { t.animateTo(1f, tween(240, easing = LinearEasing)) }
+        try { t.animateTo(1f, tween((s.animMs * 5 / 4).coerceAtLeast(1), easing = LinearEasing)) }
         finally { z.onDone(); if (s.zoom === z) s.zoom = null }
     }
     val color = Pal.zoomOutline
@@ -359,7 +361,7 @@ private fun DragChip(s: LauncherState, d: FileDrag, origin: Offset) {
             .selectionFill().padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        androidx.compose.foundation.Image(if (d.files[0].isDirectory) Glyphs.folder else Glyphs.forFile(d.files[0].name), null, Modifier.size(20.dp))
+        GIcon(if (d.files[0].isDirectory) Glyphs.folder else Glyphs.forFile(d.files[0].name), null, Modifier.size(20.dp))
         T(if (d.files.size > 1) "${d.files.size} items" else d.files[0].name, color = Pal.selectionText, size = 12.sp, maxLines = 1)
     }
 }

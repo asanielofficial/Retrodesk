@@ -94,6 +94,7 @@ private fun WindowFrameBody(s: LauncherState, w: Win) {
 
     Column(
         place.zIndex(1f + w.z)
+            .windowAppear(s)
             // Show Desktop held: windows fade to outlines so the desktop shows through.
             .alpha(if (s.peek) 0.08f else Pal.rd("windowAlpha"))
             .drawWithContent {
@@ -244,7 +245,11 @@ private fun RowScope.CaptionButtons(s: LauncherState, w: Win) {
                         val wide = k == SkinKind.AERO && close
                         Box(
                             Modifier.size(if (wide) 40.dp else 26.dp, if (k == SkinKind.AERO) 22.dp else 26.dp)
-                                .background(Brush.verticalGradient(listOf(brighter(base, 0.25f), base)), sh)
+                                .background(
+                                    if (k == SkinKind.AERO) Brush.verticalGradient(0f to brighter(base, 0.6f), 0.48f to brighter(base, 0.15f), 0.52f to darker(base, 0.12f), 1f to brighter(base, 0.2f))
+                                    else Brush.verticalGradient(0f to brighter(base, 0.7f), 0.3f to brighter(base, 0.15f), 0.65f to base, 1f to darker(base, 0.3f)),
+                                    sh,
+                                )
                                 .border(1.dp, Pal.capOutline, sh),
                             contentAlignment = Alignment.Center,
                         ) { CapGlyph(cap, Pal.capGlyph(close), if (k == SkinKind.LUNA) 11.dp else 10.dp) }
@@ -259,8 +264,8 @@ private fun RowScope.CaptionButtons(s: LauncherState, w: Win) {
 @Composable
 fun WinIcon(s: LauncherState, w: Win, size: androidx.compose.ui.unit.Dp) {
     val app = if (w.kind == Builtin.APPWIN) s.repo.find(w.arg ?: "") else null
-    if (app != null) Image(app.icon, app.label, Modifier.size(size))
-    else Image(Glyphs.forBuiltin(w.kind), null, Modifier.size(size))
+    if (app != null) EntryIcon(s, app.key, size)
+    else GIcon(Glyphs.forBuiltin(w.kind), null, Modifier.size(size))
 }
 
 /** Where a dragged window will land, drawn under it. */

@@ -97,7 +97,7 @@ fun ProcessesTab(s: LauncherState) {
         val app = s.repo.byPackage(p.pkg)
         val own = p.pkg == ctx.packageName
         Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (app != null) Image(app.icon, null, Modifier.size(24.dp)) else Image(Glyphs.cmd, null, Modifier.size(24.dp))
+            if (app != null) Image(app.icon, null, Modifier.size(24.dp)) else GIcon(Glyphs.cmd, null, Modifier.size(24.dp))
             Column(Modifier.weight(1f)) {
                 T((app?.label ?: p.name) + if (p.part.isNotEmpty() && app != null) " (${p.part})" else "", maxLines = 1, size = 14.sp)
                 T("PID ${p.pid} · ${mb(p.rssKb)} · ${p.user}", color = Pal.muted, size = 11.sp, maxLines = 1)

@@ -166,7 +166,7 @@ class MenuSpec(val x: Float, val y: Float, val items: List<MenuItem>)
 /** "system" shows the phone's own Android wallpaper (including live wallpapers) behind the desktop. */
 const val SYSTEM_WALL = "system"
 
-val WALLS = listOf("default" to "Theme default", SYSTEM_WALL to "Phone wallpaper", "teal" to "Teal", "navy" to "Navy", "plum" to "Plum", "slate" to "Slate", "forest" to "Forest")
+val WALLS = listOf("default" to "Theme default", SYSTEM_WALL to "Phone wallpaper", "teal" to "Teal", "navy" to "Navy", "plum" to "Plum", "slate" to "Slate", "forest" to "Forest", "sunset" to "Sunset", "aurora" to "Aurora", "ocean" to "Ocean", "candy" to "Candy", "ember" to "Ember")
 
 class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     /** Drawing style of the current theme; the palette itself is [Theme.current]. */
@@ -418,6 +418,108 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     var balloon by mutableStateOf<TrayNotif?>(null)
     var standby by mutableStateOf(false)
     var selected by mutableStateOf<String?>(null)
+
+    // ---------- desktop pages, gestures, automation ----------
+    var deskPages by mutableStateOf(prefs.deskPages)
+        private set
+    /** The desktop page on show, from 0. */
+    var page by mutableStateOf(0)
+        private set
+    var gestures by mutableStateOf(prefs.gestures)
+        private set
+    var rules by mutableStateOf(prefs.rules)
+        private set
+
+    fun goPage(n: Int) { page = n.coerceIn(0, deskPages - 1); selected = null; menu = null }
+
+    fun setGesture(slot: String, action: String) { gestures = gestures + (slot to action); prefs.gestures = gestures }
+
+    fun changeRules(list: List<String>) {
+        rules = list; prefs.rules = list
+        // A new timed rule waits for its next time instead of running for one that has passed.
+        prefs.ruleCheck = System.currentTimeMillis()
+    }
+
+    /** Sets how many pages there are. What sat on a removed page moves to the last one. */
+    fun changePages(n: Int) {
+        val count = n.coerceIn(1, 5)
+        deskPages = count; prefs.deskPages = count
+        if (page >= count) page = count - 1
+        for (i in widgets.indices) if (widgets[i].p >= count) widgets[i] = widgets[i].copy(p = count - 1)
+        saveWidgets()
+        normalize()
+    }
+
+    private fun takenOn(pg: Int, except: String? = null) = desk.filter { it.p == pg && it.key != except }.map { it.c to it.r }.toSet()
+
+    fun moveToPage(key: String, pg: Int) {
+        val i = desk.indexOfFirst { it.key == key }; if (i < 0) return
+        val me = desk[i]
+        val to = pg.coerceIn(0, deskPages - 1)
+        if (me.p == to) return
+        val taken = takenOn(to)
+        val here = me.c to me.r
+        val cell = if (here !in taken && here !in widgetCells(to)) here else freeCell(taken, to)
+        desk[i] = me.copy(c = cell.first, r = cell.second, p = to)
+        saveDesk()
+    }
+
+    /** Applies each timed rule whose time has come since the last look, oldest first. */
+    fun runTimeRules() {
+        val timed = rules.filter { it.startsWith("t") }
+        if (timed.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val last = prefs.ruleCheck
+        prefs.ruleCheck = now
+        if (last <= 0L) return
+        timed.mapNotNull { rule ->
+            val hm = rule.substring(1).substringBefore('>').split(':')
+            val h = hm.getOrNull(0)?.toIntOrNull() ?: return@mapNotNull null
+            val m = hm.getOrNull(1)?.toIntOrNull() ?: return@mapNotNull null
+            val at = java.util.Calendar.getInstance()
+            at.set(java.util.Calendar.HOUR_OF_DAY, h); at.set(java.util.Calendar.MINUTE, m)
+            at.set(java.util.Calendar.SECOND, 0); at.set(java.util.Calendar.MILLISECOND, 0)
+            if (at.timeInMillis > now) at.add(java.util.Calendar.DAY_OF_MONTH, -1)
+            if (at.timeInMillis > last) at.timeInMillis to rule.substringAfter('>') else null
+        }.sortedBy { it.first }.forEach { runRuleAction(it.second) }
+    }
+
+    fun fire(trigger: String) = rules.filter { it.substringBefore('>') == trigger }.forEach { runRuleAction(it.substringAfter('>')) }
+
+    private fun runRuleAction(a: String) {
+        val value = a.substringAfter(':', "")
+        when (a.substringBefore(':')) {
+            "dark1" -> setTheme(dark = true)
+            "dark0" -> setTheme(dark = false)
+            "theme" -> if (Themes.contains(value)) setTheme(id = value)
+            "wall" -> { wall = value; saveSettings() }
+            "quiet1" -> { quiet = true; saveSettings() }
+            "quiet0" -> { quiet = false; saveSettings() }
+            "standby" -> standby = true
+            // Android only lets an app be opened from the one on screen.
+            "open" -> if (Plugins.foreground) launch(value)
+        }
+    }
+
+    /** Runs what a desktop gesture is set to. */
+    fun gestureAction(slot: String): String = gestures[slot] ?: GESTURE_DEFAULTS[slot] ?: "none"
+
+    fun gesture(slot: String) {
+        val a = gestureAction(slot)
+        when {
+            a == "start" -> { allPrograms = startDirectAll; rdPrograms = false; startOpen = true }
+            a == "apps" -> { allPrograms = true; rdPrograms = false; startOpen = true }
+            a == "shade" -> expandShade()
+            a == "search" -> open(Builtin.SEARCH)
+            a == "notify" -> open(Builtin.NOTIFY)
+            a == "next" -> goPage(page + 1)
+            a == "prev" -> goPage(page - 1)
+            a == "desktop" -> showDesktop()
+            a == "standby" -> standby = true
+            a == "dark" -> setTheme(dark = !Theme.dark)
+            a.startsWith("app:") -> launch(a.removePrefix("app:"))
+        }
+    }
     var notifAccess by mutableStateOf(false)
     var zoom by mutableStateOf<ZoomSpec?>(null)
     /** Window being dragged into a snap zone, and the zone's rectangle in desktop dp. */
@@ -433,6 +535,14 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     var tip by mutableStateOf<Tip?>(null)
     var pixelIcons by mutableStateOf(prefs.pixelIcons)
     var quiet by mutableStateOf(prefs.quiet)
+    var animMs by mutableIntStateOf(prefs.animMs)
+    var motion by mutableStateOf(Motion.parse(prefs.motion))
+    init { Looks.load(prefs.looks) }
+    fun setMotion(part: String, style: String) { motion = if (style == "auto") motion - part else motion + (part to style); prefs.motion = Motion.write(motion) }
+    fun setLook(name: String, v: Float) { if (v == Pal.themeRd(name)) Looks.numbers.remove(name) else Looks.numbers[name] = v; prefs.looks = Looks.write() }
+    fun setLookColour(name: String, c: androidx.compose.ui.graphics.Color?) { if (c == null) Looks.colours.remove(name) else Looks.colours[name] = c; prefs.looks = Looks.write() }
+    /** Gives shapes, colours and animations back to the theme. */
+    fun clearLooks() { Looks.load(""); prefs.looks = ""; motion = emptyMap(); prefs.motion = ""; animMs = 190; prefs.animMs = 190 }
 
     val folders = mutableStateListOf<Folder>().apply { addAll(prefs.folders) }
     val widgets = mutableStateListOf<WidgetItem>().apply { addAll(prefs.widgets) }
@@ -474,13 +584,13 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     val focused: Win? get() = windows.filter { !it.min }.maxByOrNull { it.z }
 
     // ---------- settings ----------
-    fun saveSettings() {
+    fun saveSettings() = prefs.batch {
         prefs.wall = wall; prefs.iconLarge = iconLarge
         prefs.tapDouble = tapDouble; prefs.weekMon = weekMon; prefs.openFull = openFull; prefs.torWeb = torWeb; prefs.taskGroup = taskGroup; prefs.menuScale = menuScale; prefs.startPinned = startPinned; prefs.startFrequent = startFrequent; prefs.startHidden = startHidden.joinToString(",")
         prefs.startUser = startUser; prefs.startBanner = startBanner; prefs.startAvatar = startAvatar; prefs.startSub = startSub
         prefs.startWidth = startWidth; prefs.startRows = startRows; prefs.startExtra = startExtra.joinToString(",")
         prefs.startRun = startRun; prefs.startStandby = startStandby; prefs.startRetro = startRetro; prefs.startHeader = startHeader; prefs.startDirectAll = startDirectAll; prefs.startByUse = startByUse
-         prefs.iconHoldMs = iconHoldMs; prefs.groupHoldMs = groupHoldMs; prefs.seconds = seconds; prefs.trayIcons = trayIcons; prefs.pixelIcons = pixelIcons; prefs.quiet = quiet; prefs.topBar = topBar; prefs.widgetSnap = widgetSnap; prefs.autoBackup = autoBackup; prefs.appWinMode = appWinMode
+         prefs.iconHoldMs = iconHoldMs; prefs.groupHoldMs = groupHoldMs; prefs.seconds = seconds; prefs.trayIcons = trayIcons; prefs.pixelIcons = pixelIcons; prefs.quiet = quiet; prefs.animMs = animMs; prefs.topBar = topBar; prefs.widgetSnap = widgetSnap; prefs.autoBackup = autoBackup; prefs.appWinMode = appWinMode
     }
     /** Applies and saves the three theme settings; every window, menu and dialog redraws at once. */
     fun setTheme(id: String = Theme.themeId, dark: Boolean = Theme.dark, colour: String = Theme.colourId) {
@@ -643,7 +753,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
             .putExtra(Intent.EXTRA_TITLE, "retrodesk-backup.json")
         requestDocument(pick) { uri ->
             if (uri != null) runCatching {
-                ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(prefs.export(appVersion).toByteArray()) }
+                ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(Backup.create(ctx, prefs, appVersion, full = true).toByteArray()) }
             }
         }
     }
@@ -666,25 +776,63 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
             "Restore",
         ) {
             // Rebuild everything from the restored settings by restarting the activity.
-            if (prefs.import(text)) (ctx as? android.app.Activity)?.recreate()
-            else error("Restore settings", "That file isn't a RetroDesk backup.")
+            if (!replaceWith(text, keepPersonal = false)) error("Restore settings", "That file isn't a RetroDesk backup.")
         }
         return true
     }
 
-    /** Writes Documents/RetroDesk/retrodesk-autobackup.json at most once a day, when turned on and allowed. */
-    fun autoBackupNow(force: Boolean = false) {
-        if (!prefs.autoBackup || SecureMode.on || SecureMode.ending) return
-        if (!force && System.currentTimeMillis() - prefs.lastAutoBackup < 20L * 3600_000L) return
-        runCatching {
-            saveSettings(); saveDesk(); saveWidgets(); widgetCtl?.recordProviders()
-            val dir = java.io.File(phoneDir(android.os.Environment.DIRECTORY_DOCUMENTS), "RetroDesk")
-            dir.mkdirs()
-            java.io.File(dir, AUTO_BACKUP).writeText(prefs.export(appVersion))
-            prefs.lastAutoBackup = System.currentTimeMillis()
+    // ---------- profiles ----------
+    /** Set once a backup or profile has replaced the settings, so what is still in memory isn't written over them. */
+    private var replaced = false
+
+    private fun replaceWith(text: String, keepPersonal: Boolean): Boolean {
+        if (!Backup.apply(ctx, prefs, text, keepPersonal)) return false
+        replaced = true
+        (ctx as? android.app.Activity)?.recreate()
+        return true
+    }
+
+    fun saveProfile(name: String) {
+        saveSettings(); saveDesk(); saveWidgets(); widgetCtl?.recordProviders()
+        if (!Backup.save(ctx, prefs, appVersion, name)) error("Profiles", "That profile couldn't be saved.")
+    }
+
+    fun switchProfile(name: String) {
+        confirm("Switch profile", "Change the desktop, theme, icons and keyboard to \"$name\"? Save the current setup first if you want it back.", "Switch") {
+            val text = Backup.read(ctx, name)
+            if (text == null || !replaceWith(text, keepPersonal = true)) error("Profiles", "That profile couldn't be read.")
         }
     }
-    private fun saveDesk() {
+
+    /** Writes Documents/RetroDesk/retrodesk-autobackup.json at most once a day, when turned on and allowed. */
+    fun autoBackupNow(force: Boolean = false) {
+        if (replaced || !prefs.autoBackup || SecureMode.on || SecureMode.ending) return
+        if (!force && System.currentTimeMillis() - prefs.lastAutoBackup < 20L * 3600_000L) return
+        if (backingUp) return
+        runCatching { saveSettings(); saveDesk(); saveWidgets(); widgetCtl?.recordProviders() }
+        backingUp = true
+        // Reading icons and sounds and asking the keyboard for its copy is slow, so it runs off the screen's thread.
+        Thread {
+            runCatching {
+                val json = Backup.create(ctx, prefs, appVersion, full = false)
+                if (SecureMode.on || SecureMode.ending) return@runCatching
+                val dir = java.io.File(phoneDir(android.os.Environment.DIRECTORY_DOCUMENTS), "RetroDesk")
+                dir.mkdirs()
+                // Written beside the old copy first, so being stopped half way can't leave a broken backup.
+                val part = java.io.File(dir, "$AUTO_BACKUP.part")
+                part.writeText(json)
+                if (!part.renameTo(java.io.File(dir, AUTO_BACKUP))) { java.io.File(dir, AUTO_BACKUP).writeText(json); part.delete() }
+                prefs.lastAutoBackup = System.currentTimeMillis()
+            }
+            backingUp = false
+            mainHandler.post { backupsDone++ }
+        }.start()
+    }
+    @Volatile private var backingUp = false
+    /** Goes up when a daily backup finishes, so Control Panel's "last backup" line redraws. */
+    var backupsDone by mutableStateOf(0)
+        private set
+    private fun saveDesk() = prefs.batch {
         prefs.desk = desk.toList(); prefs.bin = bin.toList(); prefs.pinned = pinned.toList(); prefs.quick = quick.toList()
         prefs.folders = folders.toList()
     }
@@ -741,31 +889,31 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
         if (deskH <= 0f) return
         desk.removeAll { !exists(it.key) && repo.apps.isNotEmpty() }
         // Cells under widgets count as taken, so icons move out from beneath them.
-        val taken = HashSet<Pair<Int, Int>>(widgetCells())
-        val fixed = desk.map { it ->
-            val cell = it.c to it.r
-            if (it.c < cols && it.r < rows && taken.add(cell)) it else null
-        }
-        val out = desk.mapIndexed { i, it ->
-            fixed[i] ?: freeCell(taken).let { cell -> taken.add(cell); it.copy(c = cell.first, r = cell.second) }
+        val taken = HashMap<Int, HashSet<Pair<Int, Int>>>()
+        fun on(pg: Int) = taken.getOrPut(pg) { HashSet(widgetCells(pg)) }
+        val items = desk.map { if (it.p in 0 until deskPages) it else it.copy(p = deskPages - 1) }
+        val fixed = items.map { if (it.c < cols && it.r < rows && on(it.p).add(it.c to it.r)) it else null }
+        val out = items.mapIndexed { i, it ->
+            fixed[i] ?: freeCell(on(it.p), it.p).let { cell -> on(it.p).add(cell); it.copy(c = cell.first, r = cell.second) }
         }
         if (out != desk.toList()) { desk.clear(); desk.addAll(out); saveDesk() }
     }
 
-    private fun freeCell(taken: Set<Pair<Int, Int>>): Pair<Int, Int> {
-        val blocked = taken + widgetCells()
+    private fun freeCell(taken: Set<Pair<Int, Int>>, pg: Int = page): Pair<Int, Int> {
+        val covered = widgetCells(pg)
+        val blocked = taken + covered
         for (r in 0 until rows) for (c in 0 until cols) if ((c to r) !in blocked) return c to r
         // Grid full: fall back to any cell not under a widget, then to the corner.
-        for (r in 0 until rows) for (c in 0 until cols) if ((c to r) !in widgetCells()) return c to r
+        for (r in 0 until rows) for (c in 0 until cols) if ((c to r) !in covered) return c to r
         return 0 to 0
     }
 
     /** Icon cells whose centre lies under a widget. */
-    fun widgetCells(): Set<Pair<Int, Int>> {
+    fun widgetCells(pg: Int = page): Set<Pair<Int, Int>> {
         if (deskW <= 0f || deskH <= 0f) return emptySet()
         val cw = cellW; val ch = cellH
         val out = HashSet<Pair<Int, Int>>()
-        for (wi in widgets) for (r in 0 until rows) for (c in 0 until cols) {
+        for (wi in widgets.filter { it.p == pg }) for (r in 0 until rows) for (c in 0 until cols) {
             val cx = c * cw + cw / 2; val cy = r * ch + ch / 2
             if (cx >= wi.x && cx <= wi.x + wi.w && cy >= wi.y && cy <= wi.y + wi.h) out.add(c to r)
         }
@@ -787,7 +935,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
 
     /** Nearest cell that is neither under a widget nor holding another icon. */
     private fun nearestFree(c: Int, r: Int, except: String): Pair<Int, Int> {
-        val blocked = widgetCells() + desk.filter { it.key != except }.map { it.c to it.r }
+        val blocked = widgetCells() + takenOn(page, except)
         var best = c to r; var bd = Int.MAX_VALUE
         for (rr in 0 until rows) for (cc in 0 until cols) {
             if ((cc to rr) in blocked) continue
@@ -804,8 +952,8 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
         val i = desk.indexOfFirst { it.key == key }; if (i < 0) return
         val me = desk[i]
         var cc = cc0; var rr = rr0
-        if (!group && desk.any { it.key != key && it.c == cc && it.r == rr }) { val f = nearestFree(cc, rr, key); cc = f.first; rr = f.second }
-        val j = desk.indexOfFirst { it.key != key && it.c == cc && it.r == rr }
+        if (!group && desk.any { it.key != key && it.p == page && it.c == cc && it.r == rr }) { val f = nearestFree(cc, rr, key); cc = f.first; rr = f.second }
+        val j = desk.indexOfFirst { it.key != key && it.p == page && it.c == cc && it.r == rr }
         val target = if (j >= 0) desk[j].key else null
         when {
             target == null -> desk[i] = me.copy(c = cc, r = rr)
@@ -819,7 +967,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
                 folders.add(f)
                 val at = desk[j]
                 desk.removeAll { it.key == key || it.key == target }
-                desk.add(DeskItem(f.key, at.c, at.r))
+                desk.add(DeskItem(f.key, at.c, at.r, at.p))
             }
             else -> { desk[j] = desk[j].copy(c = me.c, r = me.r); desk[i] = me.copy(c = cc, r = rr) }
         }
@@ -828,8 +976,10 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
 
     fun addToDesktop(key: String) {
         if (desk.any { it.key == key }) return
-        val cell = freeCell(desk.map { it.c to it.r }.toSet())
-        desk.add(DeskItem(key, cell.first, cell.second))
+        // This page if it has room, else the first that does.
+        val pg = if (deskH <= 0f) page else (listOf(page) + (0 until deskPages)).firstOrNull { (takenOn(it) + widgetCells(it)).size < cols * rows } ?: page
+        val cell = freeCell(takenOn(pg), pg)
+        desk.add(DeskItem(key, cell.first, cell.second, pg))
         bin.remove(key); saveDesk()
     }
 
@@ -853,8 +1003,8 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     fun newFolder() {
         val f = Folder(newFolderId(), "New Folder", emptyList())
         folders.add(f)
-        val cell = freeCell(desk.map { it.c to it.r }.toSet())
-        desk.add(DeskItem(f.key, cell.first, cell.second))
+        val cell = freeCell(takenOn(page))
+        desk.add(DeskItem(f.key, cell.first, cell.second, page))
         saveDesk()
         open(Builtin.RENAME, arg = f.key)
     }
@@ -879,7 +1029,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     fun placeWidget(id: Int, wDp: Float, hDp: Float) {
         val w = wDp.coerceIn(120f, max(120f, deskW - 16f)); val h = hDp.coerceIn(60f, max(60f, deskH - 16f))
         val n = widgets.size % 4
-        val item = WidgetItem(id, max(4f, (deskW - w) / 2 + n * 10f), 16f + n * 16f, w, h)
+        val item = WidgetItem(id, max(4f, (deskW - w) / 2 + n * 10f), 16f + n * 16f, w, h, page)
         widgets.add(if (widgetSnap) snapped(item) else item)
         prefs.widgets = widgets.toList()
         normalize()
@@ -982,8 +1132,9 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
 
     fun arrange() {
         val first = listOf(Builtin.MY_PHONE.key, Builtin.BIN.key)
-        val sorted = desk.sortedWith(compareBy<DeskItem>({ first.indexOf(it.key).let { i -> if (i < 0) 9 else i } }, { label(it.key).lowercase() }))
-        desk.clear()
+        val others = desk.filter { it.p != page }
+        val sorted = desk.filter { it.p == page }.sortedWith(compareBy<DeskItem>({ first.indexOf(it.key).let { i -> if (i < 0) 9 else i } }, { label(it.key).lowercase() }))
+        desk.clear(); desk.addAll(others)
         // Fill cells in reading order, skipping those under widgets.
         val blocked = widgetCells()
         val cells = (0 until max(rows, 1) + sorted.size).flatMap { r -> (0 until cols).map { c -> c to r } }.filter { it !in blocked }
@@ -1062,10 +1213,10 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
         files.forEach { f ->
             val key = FILE_KEY + f.path
             if (desk.any { it.key == key }) return@forEach
-            val taken = desk.map { it.c to it.r }.toSet()
+            val taken = takenOn(page)
             var cell = nearestOpen(c, r)
             if (cell in taken) cell = freeCell(taken)
-            desk.add(DeskItem(key, cell.first, cell.second)); c = cell.first; r = cell.second
+            desk.add(DeskItem(key, cell.first, cell.second, page)); c = cell.first; r = cell.second
         }
         saveDesk()
     }
@@ -1281,9 +1432,18 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
     }
 
     private fun zoomIn(w: Win, from: Rect?) {
-        if (from == null || deskW <= 0f) return
+        if (from == null || deskW <= 0f || animMs == 0) return
         w.appearing = true
         zoom = ZoomSpec(from, winRect(w)) { w.appearing = false }
+    }
+
+    /** A closing window leaves an outline that shrinks into its middle, unless window animation is off. */
+    private fun zoomOut(w: Win) {
+        if (w.min || w.appearing || w.kind.dialog || deskW <= 0f || animMs == 0 || zoom != null) return
+        if (Motion.resolve(motion["window"] ?: "auto", "window", skin) == "none") return
+        val from = winRect(w)
+        val d = minOf(from.width, from.height) * 0.3f
+        zoom = ZoomSpec(from, Rect(from.left + d, from.top + d, from.right - d, from.bottom - d))
     }
 
     fun winSize(w: Win): Pair<Float, Float> {
@@ -1434,11 +1594,13 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
             ))
             return
         }
+        zoomOut(w)
         windows.remove(w); taskRects.remove(w.id)
         if (snapPreview?.first == w) snapPreview = null
         if (taskPreview?.w == w) taskPreview = null
         if (w.kind == Builtin.WEB || w.kind == Builtin.PROGRAM) webPages.remove(w.id)?.destroy()
         if (w.kind == Builtin.APPWIN) appDisplays.remove(w.id)?.let { id -> runCatching { ShizukuBridge.service?.release(id) } }
+        if (w.kind == Builtin.PLUGIN) w.arg?.let { Plugins.closed(it) }
         if (w.kind == Builtin.MSGBOX) dialogs.remove(w.arg)
         if (w.kind == Builtin.NOTEPAD) noteDocs.remove(w.id)
     }
@@ -1498,11 +1660,14 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
             focused?.kind == Builtin.WEB && webPages[focused!!.id]?.find != null -> webPages[focused!!.id]!!.endFind()
             focused?.kind == Builtin.WEB && webPages[focused!!.id]?.tab?.canBack == true -> webPages[focused!!.id]!!.tab!!.session.goBack()
             focused != null -> close(focused!!)
+            page > 0 -> goPage(0)
         }
     }
 
     /** Home pressed while already home: show the desktop. */
     fun home() {
+        // Home on an already clear desktop goes to the first page.
+        if (!startOpen && menu == null && windows.all { it.min }) page = 0
         menu = null; startOpen = false; balloon = null; mediaFlyout = false; flyout = null; switcher = false; taskPreview = null
         windows.forEach { it.min = true }
     }
@@ -1603,6 +1768,7 @@ class LauncherState(val ctx: Context, val repo: AppRepo, val prefs: Prefs) {
 }
 
 private const val REQ_DOC = 4201
+val GESTURE_DEFAULTS = mapOf("up" to "start", "down" to "shade", "left" to "next", "right" to "prev", "double" to "none")
 const val AUTO_BACKUP = "retrodesk-autobackup.json"
 
 /** Files cut or copied in File Explorer, waiting to be pasted. */

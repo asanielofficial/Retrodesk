@@ -21,6 +21,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var repo: AppRepo
     private lateinit var prefs: Prefs
     private lateinit var state: LauncherState
+    private var automation: android.content.BroadcastReceiver? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,6 +42,9 @@ class MainActivity : ComponentActivity() {
         state.widgetCtl = WidgetController(this, state)
         repo.start()
         ShizukuBridge.init(this)
+        automation = AutomationReceiver(state).also {
+            ContextCompat.registerReceiver(this, it, AutomationReceiver.filter(), ContextCompat.RECEIVER_NOT_EXPORTED)
+        }
 
         // A launcher never exits on Back; it closes the topmost menu or window instead.
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -97,11 +101,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        Plugins.foreground = true
         Plugins.reload(this)
         state.repin()
         state.notifAccess = NotifHub.hasAccess(this)
         state.filesAccess = hasFilesAccess()
         state.filesChanged()
+        state.runTimeRules()
         state.freeformOk = Freeform.supported(this)
         state.usageOk = hasUsageAccess(this)
         state.calOk = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
@@ -130,6 +136,11 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Home pressed while the launcher is already showing. */
+    override fun onPause() {
+        super.onPause()
+        Plugins.foreground = false
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.hasCategory(Intent.CATEGORY_HOME)) state.home()
@@ -145,6 +156,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        automation?.let { runCatching { unregisterReceiver(it) } }
         repo.stop()
         super.onDestroy()
     }

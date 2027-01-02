@@ -23,10 +23,10 @@ import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
 import java.io.File
 
-enum class Page { LETTERS, SYM1, SYM2, USER, NUM, EMOJI, CLIP, GIF, STICKER, IMAGE, SETTINGS, EDIT, TOOLS }
+enum class Page { LETTERS, SYM1, SYM2, USER, NUM, EMOJI, CLIP, SNIPPETS, GIF, STICKER, IMAGE, SETTINGS, EDIT, TOOLS, KAOMOJI }
 
 /** Pages with a scrolling area above a single control row. */
-val Page.isBody get() = this == Page.EMOJI || this == Page.CLIP || isMedia || this == Page.SETTINGS || this == Page.TOOLS
+val Page.isBody get() = this == Page.EMOJI || this == Page.CLIP || this == Page.SNIPPETS || isMedia || this == Page.SETTINGS || this == Page.TOOLS || this == Page.KAOMOJI
 val Page.isMedia get() = this == Page.GIF || this == Page.STICKER || this == Page.IMAGE
 enum class Kind { TEXT, EMAIL, URI, NUMBER, PHONE }
 
@@ -37,6 +37,166 @@ class RetroIme : InputMethodService() {
     private var root: KeyboardRoot? = null
     private val main = Handler(Looper.getMainLooper())
     lateinit var dict: Dict
+
+    // ---- Languages ----
+    /** The language of the board now showing: "en", "es" or "ja". */
+    var lang = "en"
+        private set
+    private val langPrefs get() = getSharedPreferences("lang", MODE_PRIVATE)
+    val languages: List<String>
+        get() = listOf("en", "es", "ja").filter { it in (langPrefs.getString("on", "en") ?: "en").split(',') }.ifEmpty { listOf("en") }
+
+    /** Takes up the chosen language, or plain English in fields that need Latin letters. */
+    private fun useLanguage() {
+        val chosen = langPrefs.getString("cur", "en")?.takeIf { it in languages } ?: languages.first()
+        lang = if (kind != Kind.TEXT || password) "en" else chosen
+        dict = Dict.get(this, if (lang == "es") "es" else "en")
+        dict.setCustom(skin.words)
+        if (lang == "ja") loadKanji()
+    }
+
+    fun nextLanguage() {
+        finishKana()
+        val all = languages
+        val next = all[(all.indexOf(lang) + 1) % all.size]
+        langPrefs.edit().putString("cur", next).apply()
+        useLanguage()
+        shift = 0; autoShift = false
+        refresh(); view?.relayout()
+    }
+
+    fun toggleLanguage(l: String) {
+        val on = languages.toMutableList()
+        if (!on.remove(l)) on.add(l)
+        if (on.isEmpty()) on.add("en")
+        langPrefs.edit().putString("on", on.joinToString(",")).apply()
+        useLanguage()
+        refresh(); view?.relayout(keepScroll = true)
+    }
+
+    // ---- Japanese ----
+    /** Kana typed and not yet turned into text. */
+    val kana = StringBuilder()
+    var candidates: List<KanaKanji.Candidate> = emptyList()
+        private set
+    /** The candidate shown in the text, or -1 while the kana themselves are. */
+    var chosen = -1
+        private set
+
+    private fun loadKanji() {
+        if (kanji != null || loading) return
+        loading = true
+        Thread {
+            val made = runCatching { KanaKanji(assets.open("ja_dict.dat"), assets.open("ja_conn.dat")) }.getOrNull()
+            main.post {
+                kanji = made; loading = false
+                if (made == null) Toast.makeText(this, "The Japanese dictionary couldn't be loaded", Toast.LENGTH_SHORT).show()
+                else if (kana.isNotEmpty()) convert()
+            }
+        }.start()
+    }
+
+    private val jaPrefs get() = getSharedPreferences("jalearn", MODE_PRIVATE)
+
+    private fun showComposing() {
+        val c = candidates.getOrNull(chosen)
+        val shown = if (c == null) kana.toString() else c.text + kana.substring(c.used.coerceAtMost(kana.length))
+        currentInputConnection?.setComposingText(shown, 1)
+        view?.invalidate()
+    }
+
+    /** Looks the kana up again after they change. */
+    private fun convert() {
+        chosen = -1
+        val typed = kana.toString()
+        var found = kanji?.candidates(typed) ?: listOf(KanaKanji.Candidate(typed, typed.length))
+        // What was picked for these kana last time goes first.
+        jaPrefs.getString(typed, null)?.let { mine -> found = listOf(KanaKanji.Candidate(mine, typed.length)) + found.filter { it.text != mine } }
+        candidates = found
+        view?.resetStrip()
+        showComposing()
+    }
+
+    private fun clearKana() { kana.setLength(0); candidates = emptyList(); chosen = -1; view?.resetStrip() }
+
+    /** Keeps what the text shows and stops converting. Called before anything else types. */
+    fun finishKana() {
+        if (kana.isEmpty()) return
+        currentInputConnection?.finishComposingText()
+        clearKana()
+    }
+
+    fun typeKana(c: Char) {
+        search?.let { it.append(c); view?.invalidate(); return }
+        if (currentInputConnection == null) return
+        if (chosen >= 0) pickCandidate(chosen)
+        lastFix = null; gestureAlts = emptyList(); gestureLen = 0
+        kana.append(c)
+        convert()
+    }
+
+    /** The small or voiced form of the last kana. */
+    fun markKana() {
+        if (kana.isEmpty()) return
+        kana.setCharAt(kana.length - 1, Kana.mark(kana[kana.length - 1]))
+        convert()
+    }
+
+    fun pickCandidate(i: Int) {
+        val c = candidates.getOrNull(i) ?: return
+        val ic = currentInputConnection ?: return
+        val used = c.used.coerceAtMost(kana.length)
+        val reading = kana.substring(0, used)
+        ic.commitText(c.text, 1)
+        if (!incognito && !password && !skin.secure && reading.length <= 24) {
+            if (jaPrefs.all.size > 3000) jaPrefs.edit().clear().apply()
+            jaPrefs.edit().putString(reading, c.text).apply()
+        }
+        kana.delete(0, used)
+        if (kana.isEmpty()) clearKana() else convert()
+        view?.invalidate()
+    }
+
+    // ---- Voice and snippets ----
+    val voice by lazy { Voice(this) }
+
+    fun startVoice() {
+        if (skin.secure || password || incognito) { Toast.makeText(this, "Voice typing is off here", Toast.LENGTH_SHORT).show(); return }
+        finishKana()
+        showTools = false
+        voice.start(when (lang) { "es" -> "es-US"; "ja" -> "ja-JP"; else -> "en-US" })
+    }
+
+    fun dictated(text: String) {
+        val ic = currentInputConnection ?: return
+        finishKana()
+        val before = ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
+        val lead = if (lang != "ja" && before.isNotEmpty() && !before[0].isWhitespace()) " " else ""
+        ic.commitText(lead + text + (if (lang == "ja") "" else " "), 1)
+        lastFix = null; gestureAlts = emptyList(); gestureLen = 0
+        refresh()
+    }
+
+    fun redraw() { view?.invalidate() }
+
+    fun snippet(s: Snippets.Snippet) {
+        val ic = currentInputConnection ?: return
+        finishKana()
+        val clip = if (skin.secure) "" else (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+        val (before, after) = Snippets.fill(s.text, clip)
+        ic.beginBatchEdit()
+        ic.commitText(before, 1)
+        if (after.isNotEmpty()) ic.commitText(after, 0)
+        ic.endBatchEdit()
+        lastFix = null; gestureAlts = emptyList(); gestureLen = 0
+    }
+
+    fun manageSnippets(clip: String? = null) {
+        val i = Intent(this, SnippetsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        if (clip != null) i.putExtra("clip", clip)
+        startActivity(i)
+        hide()
+    }
 
     var page = Page.LETTERS
     /** 0 off, 1 next letter, 2 caps lock. */
@@ -81,6 +241,21 @@ class RetroIme : InputMethodService() {
 
     var word = ""
     var suggestions: List<String> = emptyList()
+        // Any change here makes a lookup still running out of date.
+        set(value) { field = value; suggestSeq++ }
+    @Volatile private var suggestSeq = 0
+    private val suggester = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    /** Looks up completions away from the typing thread; only the newest request counts. */
+    private fun lookUp(typed: String, prev: String) {
+        val job = ++suggestSeq
+        val dictionary = dict
+        suggester.execute {
+            if (job != suggestSeq) return@execute
+            val found = runCatching { dictionary.suggest(typed, prev) }.getOrDefault(listOf(typed))
+            main.post { if (job == suggestSeq) { suggestions = found; view?.invalidate() } }
+        }
+    }
     private var lastFix: Pair<String, String>? = null
     private var skipFix: String? = null
     private var lastSpace = 0L
@@ -93,9 +268,29 @@ class RetroIme : InputMethodService() {
         Emoji.recentsInit(this)
         Clips.secure = skin.secure
         Clips.start(this)
+        offerTool("themesOffered", "themes")
+        offerTool("voiceOffered", "voice")
+        Custom.prefs(this).registerOnSharedPreferenceChangeListener(onLook)
+        getSharedPreferences("local", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(onLook)
+        IconChoices.watch(this, onLook, true)
     }
 
-    override fun onDestroy() { root?.drop(); Clips.stop(); dict.flush(); super.onDestroy() }
+    /** Theme changes show at once, so the editor's try-it box follows along. Held here so it is not collected. */
+    private val onLook = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> main.post { reloadSkin() } }
+
+    /** Puts a new button on an already arranged toolbar, once. It can be dragged off again. */
+    private fun offerTool(flag: String, id: String) {
+        val p = Custom.prefs(this)
+        if (p.getBoolean(flag, false)) return
+        val now = p.getString("toolbar", null)?.split(',')?.filter { it.isNotEmpty() } ?: skin.toolbar
+        p.edit().putBoolean(flag, true).apply { if (id !in now) putString("toolbar", (listOf(id) + now).joinToString(",")) }.apply()
+    }
+
+    override fun onDestroy() {
+        Custom.prefs(this).unregisterOnSharedPreferenceChangeListener(onLook)
+        getSharedPreferences("local", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(onLook)
+        IconChoices.watch(this, onLook, false)
+        root?.drop(); Clips.stop(); suggester.shutdown(); dict.flush(); super.onDestroy() }
 
     override fun onEvaluateFullscreenMode() = false
 
@@ -105,7 +300,13 @@ class RetroIme : InputMethodService() {
         return KeyboardRoot(this, keys).also { root = it }
     }
 
-    override fun onWindowHidden() { super.onWindowHidden(); root?.drop() }
+    override fun onWindowHidden() {
+        super.onWindowHidden(); finishKana(); voice.stop(); root?.drop()
+        // Android may end the process without onDestroy, so learned word pairs are written now.
+        if (::dict.isInitialized) dict.flush()
+    }
+
+    override fun onFinishInput() { super.onFinishInput(); clearKana() }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
@@ -134,6 +335,9 @@ class RetroIme : InputMethodService() {
             a == EditorInfo.IME_ACTION_NONE || a == EditorInfo.IME_ACTION_UNSPECIFIED) 0 else a
         plainEditor = cls == 0
         page = if (kind == Kind.NUMBER || kind == Kind.PHONE) Page.NUM else Page.LETTERS
+        if (!restarting) clearKana()
+        voice.stop()
+        useLanguage()
         shift = 0; autoShift = false
         mods.fill(0); lastFix = null; skipFix = null; expanded = false; gestureAlts = emptyList(); gestureLen = 0
         if (skin.secure) Media.wipe(this)
@@ -142,17 +346,22 @@ class RetroIme : InputMethodService() {
         Thread {
             val s = KbSkin.fetch(this)
             if (s != null) main.post {
+                // The keyboard was already drawn from the saved look; only redo it if something changed.
+                val changed = !s.sameAs(skin)
                 skin = s
                 dict.setCustom(s.words)
+                if (s.secure) voice.stop()
                 Clips.secure = s.secure
                 if (s.secure) { Clips.wipeMemory(); Media.wipe(this); if (page.isMedia) page = Page.LETTERS; search = null }
-                refresh(); view?.relayout()
+                if (changed) { refresh(); view?.relayout() } else view?.invalidate()
             }
         }.start()
     }
 
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candStart: Int, candEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candStart, candEnd)
+        // The cursor was moved away from the kana being typed.
+        if (kana.isNotEmpty() && candStart >= 0 && (newSelStart < candStart || newSelStart > candEnd)) finishKana()
         refresh()
     }
 
@@ -164,6 +373,7 @@ class RetroIme : InputMethodService() {
     /** Re-reads the word at the cursor, the suggestions and the automatic capital. */
     fun refresh() {
         if (search != null) { word = ""; prevWord = ""; suggestions = emptyList(); view?.invalidate(); return }
+        if (lang == "ja") { word = ""; prevWord = ""; suggestions = emptyList(); shift = 0; view?.invalidate(); return }
         val ic = currentInputConnection
         val before = ic?.getTextBeforeCursor(40, 0)?.toString() ?: ""
         var i = before.length
@@ -174,16 +384,24 @@ class RetroIme : InputMethodService() {
         var j = trimmed.length
         while (j > 0 && (trimmed[j - 1].isLetter() || trimmed[j - 1] == '\'')) j--
         prevWord = if (head.length > trimmed.length && j < trimmed.length) trimmed.substring(j) else ""
+        val wasNext = nextMode
         nextMode = false
-        suggestions = emptyList()
         calcResult = if (skin.calc && !password) Calc.answer(before) else null
-        calcResult?.let { suggestions = listOf(it) }
-        if (suggestOk && calcResult == null) {
-            if (word.isNotEmpty()) suggestions = dict.suggest(word, prevWord)
-            else if (prevWord.isNotEmpty() && before.endsWith(" ")) {
-                val n = dict.next(prevWord)
-                if (n.isNotEmpty()) { suggestions = n.map { if (shift > 0) it.replaceFirstChar { c -> c.uppercase() } else it }; nextMode = true }
+        val answer = calcResult
+        when {
+            answer != null -> suggestions = listOf(answer)
+            !suggestOk -> suggestions = emptyList()
+            word.isNotEmpty() -> {
+                // The last list stays up until the new one is ready, so the strip doesn't flicker.
+                suggestions = if (wasNext || suggestions.isEmpty()) listOf(word) else listOf(word) + suggestions.drop(1)
+                lookUp(word, prevWord)
             }
+            prevWord.isNotEmpty() && before.endsWith(" ") -> {
+                val n = dict.next(prevWord)
+                suggestions = n.map { if (shift > 0) it.replaceFirstChar { c -> c.uppercase() } else it }
+                nextMode = n.isNotEmpty()
+            }
+            else -> suggestions = emptyList()
         }
         if (shift != 2 && skin.autoCap) {
             val caps = if (ic != null && kind == Kind.TEXT && !noSuggest) ic.getCursorCapsMode(currentInputEditorInfo?.inputType ?: 0) else 0
@@ -202,6 +420,7 @@ class RetroIme : InputMethodService() {
             view?.invalidate(); return
         }
         val ic = currentInputConnection ?: return
+        finishKana()
         lastFix = null; gestureAlts = emptyList(); gestureLen = 0
         val s = if (shift > 0 && label.length == 1 && label[0].isLetter()) label.uppercase() else label
         if (mods.any { it > 0 }) { sendChar(s); return }
@@ -227,7 +446,7 @@ class RetroIme : InputMethodService() {
                 return true
             }
             if (skin.autoFix && !w.equals(skipFix, true)) {
-                val fix = dict.correct(w)
+                val fix = dict.correct(w, prevWord)
                 if (fix != null) {
                     ic.deleteSurroundingText(w.length, 0)
                     ic.commitText(fix, 1)
@@ -245,6 +464,11 @@ class RetroIme : InputMethodService() {
         search?.let { it.append(' '); view?.invalidate(); return }
         val ic = currentInputConnection ?: return
         if (mods.any { it > 0 }) { sendKey(KeyEvent.KEYCODE_SPACE); return }
+        // While converting, space steps through the candidates.
+        if (kana.isNotEmpty()) {
+            if (candidates.isNotEmpty()) { chosen = (chosen + 1) % candidates.size; view?.showCandidate(chosen); showComposing() }
+            return
+        }
         val now = SystemClock.uptimeMillis()
         lastFix = null; gestureAlts = emptyList(); gestureLen = 0
         if (skin.doubleSpace && now - lastSpace < 500 && kind == Kind.TEXT && !noSuggest) {
@@ -265,6 +489,13 @@ class RetroIme : InputMethodService() {
         search?.let { if (it.isNotEmpty()) it.setLength(it.length - Character.charCount(it.codePointBefore(it.length))); view?.invalidate(); return }
         val ic = currentInputConnection ?: return
         if (mods.any { it > 0 }) { sendKey(KeyEvent.KEYCODE_DEL); return }
+        if (kana.isNotEmpty()) {
+            // First back out of a candidate, then take off the last kana.
+            if (chosen >= 0) { chosen = -1; showComposing(); return }
+            kana.setLength(kana.length - 1)
+            if (kana.isEmpty()) { ic.setComposingText("", 1); ic.finishComposingText(); clearKana(); view?.invalidate() } else convert()
+            return
+        }
         if (gestureLen > 0) {
             ic.deleteSurroundingText(gestureLen, 0)
             gestureLen = 0; gestureAlts = emptyList(); lastFix = null
@@ -293,6 +524,7 @@ class RetroIme : InputMethodService() {
         val ic = currentInputConnection ?: return
         lastFix = null; gestureAlts = emptyList(); gestureLen = 0
         if (mods.any { it > 0 }) { sendKey(KeyEvent.KEYCODE_ENTER); return }
+        if (kana.isNotEmpty()) { if (chosen >= 0) pickCandidate(chosen) else finishKana(); view?.invalidate(); return }
         endWord(false)
         if (enterAction != 0) ic.performEditorAction(enterAction) else sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
         refresh()
@@ -301,6 +533,7 @@ class RetroIme : InputMethodService() {
     /** A swiped word: types the best match and a space, and keeps the other matches for the strip. */
     fun gesture(cands: List<String>) {
         val ic = currentInputConnection ?: return
+        finishKana()
         val cap = { w: String -> if (shift == 2) w.uppercase() else if (shift == 1) w.replaceFirstChar { it.uppercase() } else w }
         val before = ic.getTextBeforeCursor(1, 0)?.toString() ?: ""
         val lead = if (before.isNotEmpty() && before[0].isLetterOrDigit()) " " else ""
@@ -342,9 +575,9 @@ class RetroIme : InputMethodService() {
         refresh()
     }
 
-    fun paste(text: String) { search?.let { it.append(text.take(80)); view?.invalidate(); return }; currentInputConnection?.commitText(text, 1); lastFix = null; gestureAlts = emptyList(); gestureLen = 0; refresh() }
+    fun paste(text: String) { search?.let { it.append(text.take(80)); view?.invalidate(); return }; finishKana(); currentInputConnection?.commitText(text, 1); lastFix = null; gestureAlts = emptyList(); gestureLen = 0; refresh() }
 
-    fun emoji(e: String) { search?.let { it.append(e); view?.invalidate(); return }; currentInputConnection?.commitText(e, 1); if (!incognito) Emoji.used(e); lastFix = null; gestureAlts = emptyList(); gestureLen = 0; refresh() }
+    fun emoji(e: String) { search?.let { it.append(e); view?.invalidate(); return }; finishKana(); currentInputConnection?.commitText(e, 1); if (!incognito) Emoji.used(e); lastFix = null; gestureAlts = emptyList(); gestureLen = 0; refresh() }
 
     fun toggleShift(double: Boolean) {
         shift = if (double) 2 else if (shift == 0) 1 else 0
@@ -359,7 +592,9 @@ class RetroIme : InputMethodService() {
 
     fun goPage(p: Page) {
         if (p.isMedia && skin.secure) return
-        if (p.isMedia || p == Page.SETTINGS || p == Page.TOOLS) search = null
+        finishKana()
+        voice.stop()
+        if (p.isBody) search = null
         showTools = false
         page = p
         view?.relayout()
@@ -377,6 +612,30 @@ class RetroIme : InputMethodService() {
         view?.relayout()
     }
 
+    fun clearQuery(p: Page) { queries.remove(p) }
+
+    fun kaomoji(face: String) {
+        finishKana()
+        currentInputConnection?.commitText(face, 1)
+        if (!incognito && !password && !skin.secure) Kaomoji.used(this, face)
+        lastFix = null; gestureAlts = emptyList(); gestureLen = 0
+    }
+
+    fun manageKaomoji() {
+        startActivity(Intent(this, KaomojiActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        hide()
+    }
+
+    fun editLayout() {
+        startActivity(Intent(this, LayoutEditorActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        hide()
+    }
+
+    fun setToolbar(ids: List<String>) {
+        Custom.prefs(this).edit().putString("toolbar", ids.joinToString(",")).apply()
+        reloadSkin()
+    }
+
     fun cancelSearch() {
         search = null
         goPage(searchPage)
@@ -386,7 +645,7 @@ class RetroIme : InputMethodService() {
         val q = search?.toString()?.trim() ?: return
         queries[searchPage] = q
         search = null
-        Media.forget()
+        if (searchPage.isMedia) Media.forget()
         goPage(searchPage)
     }
 
@@ -423,6 +682,7 @@ class RetroIme : InputMethodService() {
 
     fun edit(id: String) {
         val ic = currentInputConnection ?: return
+        finishKana()
         lastFix = null; gestureAlts = emptyList(); gestureLen = 0
         fun menu(action: Int) { ic.performContextMenuAction(action) }
         when (id) {
@@ -450,6 +710,7 @@ class RetroIme : InputMethodService() {
             q.setLength(cut + 1); view?.invalidate(); return
         }
         val ic = currentInputConnection ?: return
+        finishKana()
         val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: return
         var i = before.length
         while (i > 0 && before[i - 1].isWhitespace()) i--
@@ -464,6 +725,7 @@ class RetroIme : InputMethodService() {
     /** Changes the selected text, or the word before the cursor when nothing is selected. */
     fun transform(change: (String) -> String) {
         val ic = currentInputConnection ?: return
+        finishKana()
         val selected = ic.getSelectedText(0)?.toString().orEmpty()
         if (selected.isNotEmpty()) ic.commitText(change(selected), 1)
         else {
@@ -478,7 +740,7 @@ class RetroIme : InputMethodService() {
         lastFix = null; gestureAlts = emptyList(); gestureLen = 0
     }
 
-    fun insert(text: String) { currentInputConnection?.commitText(text, 1); lastFix = null; gestureAlts = emptyList(); gestureLen = 0 }
+    fun insert(text: String) { finishKana(); currentInputConnection?.commitText(text, 1); lastFix = null; gestureAlts = emptyList(); gestureLen = 0 }
 
     fun countWords() {
         val ic = currentInputConnection ?: return
@@ -549,6 +811,7 @@ class RetroIme : InputMethodService() {
     /** Puts the picture into the app if it takes pictures, and its link if not. */
     fun sendMedia(item: MediaItem) {
         if (skin.secure) return
+        finishKana()
         val info = currentInputEditorInfo ?: return
         if (page == Page.STICKER && item.full.startsWith("/") && !incognito) Stickers.used(this, item.full)
         val accepted = EditorInfoCompat.getContentMimeTypes(info)
@@ -594,6 +857,7 @@ class RetroIme : InputMethodService() {
 
     fun resetOptions() {
         KbSkin.clearLocal(this)
+        Custom.prefs(this).edit().remove("toolbar").apply()
         reloadSkin()
     }
 
@@ -613,6 +877,7 @@ class RetroIme : InputMethodService() {
     /** Moves the cursor one step, for swiping along the space bar. */
     fun moveCursor(dir: Int) {
         if (search != null) return
+        finishKana()
         sendDownUpKeyEvents(if (dir < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT)
         lastFix = null
         refresh()
@@ -654,5 +919,11 @@ class RetroIme : InputMethodService() {
         }
         if (down == null) { currentInputConnection?.commitText(s, 1); return }
         sendKey(down.keyCode, forceShift = (down.metaState and KeyEvent.META_SHIFT_ON) != 0 && shift == 0)
+    }
+
+    private companion object {
+        /** Loaded once and kept, as it takes a moment. */
+        var kanji: KanaKanji? = null
+        var loading = false
     }
 }

@@ -25,19 +25,21 @@ object Crypto {
         return SecretKeySpec(raw, "AES")
     }
 
-    fun seal(key: SecretKeySpec, id: String, nick: String, text: String): String {
+    /** [re] and [emoji] mark a reaction; [text] then says the same for versions that don't know reactions. */
+    fun seal(key: SecretKeySpec, id: String, nick: String, text: String, re: String = "", emoji: String = ""): String {
         val iv = ByteArray(12).also { rnd.nextBytes(it) }
         val c = Cipher.getInstance("AES/GCM/NoPadding"); c.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(128, iv))
-        val body = JSONObject().put("id", id).put("n", nick).put("t", System.currentTimeMillis()).put("m", text).toString()
-        return Base64.encodeToString(iv + c.doFinal(body.toByteArray()), Base64.NO_WRAP)
+        val body = JSONObject().put("id", id).put("n", nick).put("t", System.currentTimeMillis()).put("m", text)
+        if (re.isNotEmpty()) body.put("re", re).put("e", emoji)
+        return Base64.encodeToString(iv + c.doFinal(body.toString().toByteArray()), Base64.NO_WRAP)
     }
 
-    class Msg(val id: String, val nick: String, val time: Long, val text: String)
+    class Msg(val id: String, val nick: String, val time: Long, val text: String, val re: String, val emoji: String)
 
     fun open(key: SecretKeySpec, data: String): Msg? = try {
         val raw = Base64.decode(data.trim(), Base64.DEFAULT)
         val c = Cipher.getInstance("AES/GCM/NoPadding"); c.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, raw, 0, 12))
         val o = JSONObject(String(c.doFinal(raw, 12, raw.size - 12)))
-        Msg(o.getString("id"), o.optString("n", "?").take(24), o.optLong("t", System.currentTimeMillis()), o.getString("m").take(2000))
+        Msg(o.getString("id"), o.optString("n", "?").take(24), o.optLong("t", System.currentTimeMillis()), o.getString("m").take(2000), o.optString("re"), o.optString("e").take(12))
     } catch (e: Exception) { null }
 }

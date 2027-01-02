@@ -188,3 +188,128 @@ To build from a terminal instead, run `gradle wrapper` once to create `gradlew`,
 - **Custom layout** (up to 6 rows) and an **extra row** above the letters. Keys: `a|àá` long-press, `label=text` snippet, `*2` width, `{actions}`.
 - **Tools** page: case, wrap, reverse, sort, de-duplicate, trim, date/time, password, UUID, random number, word count.
 - Copy your theme and layouts as text, paste them on another phone (the picture is not included).
+
+## v4.2 notes (HyperBoard 2.1)
+
+- **Toolbar:** open Tools (first button on the toolbar), hold a tool and drag it onto the top strip. Drag it off the strip to put it back. It scrolls sideways when full.
+- **Layout editor:** tap a key to change it, drag to move it, drop on the red bar to delete, + to add. Templates and undo included.
+- **Kaomoji:** categories, recents, favorites (hold a face), your own (+), and search by word.
+
+## v4.3 notes (HyperBoard 2.2)
+
+- **Theme editor** rebuilt: a live keyboard on top (tap it to pick a part), themes as thumbnails, your own saved themes (hold to delete), a colour picker, style samples, shape sliders and Undo.
+- A **Themes** button (palette) is added to the toolbar once; drag it off if unwanted.
+- Theme changes apply to an open keyboard at once.
+
+## v4.4 notes (HyperBoard 2.3)
+
+- **Icons (RetroDesk):** Control Panel > Icons, or hold a desktop icon > Change icon. Any app, folder or system icon can take your picture or another built-in icon. Not part of settings backup.
+- **Icons (keyboard):** Themes screen > Icons. Characters, emoji or a picture for any key or tool icon.
+- **Layout editor:** drawn in your theme; drag new keys up from the tray, drag below the last row for a new row, select for width/copy/delete, undo and redo.
+- **Theme editor (RetroDesk):** tap the preview to pick a part, colour square and hue bar, swatch grid, accent presets, sections, undo and redo.
+
+## v4.5 notes (HyperBoard 2.4, RChat 2.1)
+
+Install all three APKs together; RChat 2.1 needs RetroDesk 4.5.
+
+- **Backup:** now includes your icons, Start picture, alarm sounds and HyperBoard settings (not clipboard, stickers or RChat passphrases). Manual backups also hold HyperBoard's learned words.
+- **Profiles:** Control Panel > System. Save the current setup by name and switch between setups. History, alarms and notes stay as they are.
+- **RChat:** room notifications and unread counts, picture messages from MMS, new message layout, search.
+
+## v4.6 notes (HyperBoard 2.5)
+- Autocorrect understands neighbouring-key slips, swapped letters and contractions.
+- Spanish and Japanese: turn them on in HyperBoard quick settings, switch with the language key.
+- Japanese: flick kana board (centre, left, up, right, down = a i u e o). Space steps through kanji, Enter accepts.
+- Voice tool: the phone's speech recognizer. Off in Secure Mode, password and incognito fields.
+- Snippets tool: saved text with {date} {time} {clip} {cursor}. Long-press a clipboard entry to edit it.
+
+## v4.7 notes (HyperBoard 2.6, RChat 2.2)
+- RChat: hold a message, thread or room tab for its dialog. Join, new message and settings are dialogs.
+- Reactions: hold a message. In rooms everyone on 2.2 sees them. In texts they are sent as a text (👍 to “…”) unless you switch that off; incoming iPhone and Google reactions attach to their message.
+- HyperBoard: suggestions run off the typing thread, overlapping taps type in press order, keys fade on release, lists fling.
+- RetroDesk: animated Start menu, menus, flyouts, windows and taskbar buttons. Control Panel > Animations: Normal, Quick, Off.
+
+## v5.0 notes: five new programs
+
+Each is its own APK. Install RetroDesk 5.0 first, then whichever programs you want; they appear with the other programs.
+
+- **Paint** (RetroDesk-Paint.apk): pencil, brush, eraser, fill, colour picker, lines, boxes, ovals, undo/redo. Saves to Pictures/Paint. A photo you open is never overwritten.
+- **Games** (RetroDesk-Games.apk): Minesweeper (long-press does the other action) and Klondike solitaire. In solitaire, tap a card then tap where it goes, or tap it twice to send it automatically.
+- **Gallery** (RetroDesk-Gallery.apk): pictures from DCIM, Pictures and Download, by folder. Share, edit in Paint, or move to the Recycle Bin.
+- **Contacts** (RetroDesk-Contacts.apk): find, call, text and email. Editing opens the phone's contacts app. Off in Secure Mode.
+- **Sound Recorder** (RetroDesk-Recorder.apk): record, play, rename, trim, share. Saves to Music/Recordings. Recording pauses if you leave RetroDesk, and closing its window stops and saves.
+
+Plugin SDK is now 2 (files, sharing, permissions, Secure Mode). Plugins built for 1 still run.
+
+## v4.9 notes (HyperBoard 2.8, RChat 2.4)
+
+Speed:
+
+- Each settings change is saved in one write instead of one per setting, so sliders no longer queue dozens of file writes.
+- The daily backup runs in the background instead of holding up the switch to another app.
+- Installing or updating an app redraws only that app's icon.
+- Swipe typing does less work per swipe, with the same results.
+- The keyboard only redraws a second time on opening a text field if the look has changed.
+
+Polish:
+
+- Closing a window draws a shrinking outline. It's off where window animation is off, which includes the Classic theme's default.
+- The minimise and restore outline now follows the animation speed setting.
+
+Fixes:
+
+- RChat: a slow read could show the previous text conversation after you switched.
+- RChat: a half-typed room message could carry over into another room.
+- RChat: leaving a room quickly could leave its connection open.
+- Unknown numbers were looked up in Contacts again on every SMS refresh.
+- Two app changes at once could leave an out-of-date app list.
+- Learned word pairs could be lost if Android closed the keyboard.
+- An interrupted daily backup could leave a half-written file.
+
+## v4.8 notes (HyperBoard 2.7, RChat 2.3)
+- RetroDesk: Control Panel > "Customize visually…". Tap a part of the little screen: wallpaper, icons, windows, menus, Start menu, taskbar, text. Shape and colour changes stay on top of any theme until you reset them. Each thing has its own arrival style.
+- HyperBoard: Customize > "Motion and feel…", with keys you can try it all on.
+- RChat: ⚙ > "Appearance…", with a sample conversation.
+
+## v5.1 notes: easier installs, better apps
+
+- **Package Manager > Updates** reads the latest GitHub release and shows what is new, out of date or current. With Shizuku it installs without prompts; without it, "Install next" walks through them. RetroDesk itself goes last.
+- **Files** also opens a .zip of APKs, such as the build download from GitHub Actions.
+- The install screen shows the installed version, warns about older files and lists what the app may use.
+- The build workflow now publishes each push to main as a release with `catalog.json`.
+- Paint: pinch to zoom, unsaved work survives a restart. Games: 2048, win counts. Gallery: swipe, sort, hold to mark and delete. Contacts: favourites filter, letter headings, copy. Sound Recorder: quality, speed, tap to seek. RChat: drafts per conversation.
+
+## Games 1.2
+
+New: Blocks, Sudoku (notes, hints, three levels), Reversi against the phone, Snake. Minesweeper, Solitaire and 2048 are redrawn.
+
+## v5.2 notes: fuller colour
+
+- Gel and Glass use stronger blues, greens and reds, with layered gradients on title bars, the taskbar, Start and the title buttons.
+- Luna and Aero wallpapers are deeper. Icons are richer and lit from the top.
+- Bevel keeps its original palette.
+- These built-in colours now differ from classic-look's themes.json.
+
+## v5.3 notes: keyboard looks, more colour
+
+HyperBoard 2.9, in its theme editor (changes show on the preview at once):
+- Key shape: theme, square, round, pill, circle, cut.
+- 3D depth, shine strength, outline style and colour.
+- Own colours for function keys and Enter (Enter uses the accent unless you change it).
+- Rainbow keys by row, across or diagonally; a two-colour fade behind the keys; picture darkening.
+- Ten lettering styles, letter size, letter shadow, corner hints, key faces on or off.
+- Ten new bright themes and "Surprise me". Saved themes and Copy as text include all of the above.
+
+RetroDesk 5.3:
+- Stronger accent colours, plus Blue, Sky, Lime, Gold and Pink; title bars follow their saturation.
+- Gradient wallpapers: Sunset, Aurora, Ocean, Candy, Ember.
+- The Themes preview draws the same title bar as real windows, and the Start side column has more colour.
+
+## v5.4 notes: pages, gestures, automation, search
+
+- Desktop pages (1 to 5): set the count in Control Panel > Gestures. Swipe or tap the dots to change page.
+  Drag an icon past the side of the screen, or use "Move to page", to move it. Widgets stay on the page they were added to.
+- Gestures on empty desktop: swipe up, down, left, right and double tap, each assignable, including opening an app.
+- Automation rules: at a time, charger in or out, battery low, wired headphones in or out, to change dark mode,
+  theme, wallpaper or quiet mode, start Stand By, or open an app (only while RetroDesk is on screen).
+- Search also finds desktop folders, phone settings pages and files (needs file access), and works out sums.

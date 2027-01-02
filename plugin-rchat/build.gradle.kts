@@ -12,8 +12,8 @@ android {
         applicationId = "dev.retrodesk.plugin.rchat"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "2.0"
+        versionCode = 7
+        versionName = "2.6"
     }
     signingConfigs {
         create("retrodesk") {
@@ -44,4 +44,5 @@ dependencies {
     compileOnly(composeBom)
     compileOnly("androidx.compose.ui:ui")
     compileOnly("androidx.compose.foundation:foundation")
+    compileOnly("androidx.compose.animation:animation-core")
 }

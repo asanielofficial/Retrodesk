@@ -16,16 +16,21 @@ import androidx.compose.ui.graphics.Color
  *   <service android:name=".Marker" android:exported="true">
  *     <intent-filter><action android:name="dev.retrodesk.PLUGIN"/></intent-filter>
  *     <meta-data android:name="dev.retrodesk.plugin.class" android:value="com.example.MyPlugin"/>
- *     <meta-data android:name="dev.retrodesk.plugin.sdk" android:value="1"/>
+ *     <meta-data android:name="dev.retrodesk.plugin.sdk" android:value="2"/>
  *     <meta-data android:name="dev.retrodesk.plugin.permissions" android:value="sms"/>   (optional)
  *   </service>
  */
-const val SDK_VERSION = 1
+/** 2 added files, sharing, permissions and Secure Mode to [PluginHost]. RetroDesk still runs plugins built for 1. */
+const val SDK_VERSION = 2
 
 interface RetroPlugin {
     val name: String
     /** Draws the plugin's window. Read [LocalHost] for the host services. */
     @Composable fun Content()
+    /** Called once when RetroDesk starts, for plugins that list the "notify" permission. Start threads here; keep [host]. */
+    fun background(host: PluginHost) {}
+    /** The plugin's window was closed (not just minimised). Stop anything that shouldn't carry on unseen. */
+    fun closed() {}
 }
 
 val LocalHost = staticCompositionLocalOf<PluginHost> { error("RetroDesk host is not available") }
@@ -38,7 +43,7 @@ class PluginColors(
 
 class SmsThread(val address: String, val name: String?, val last: String, val date: Long, val type: Int, val count: Int)
 /** [type] is 1 for received and 2 for sent. */
-class SmsMessage(val body: String, val date: Long, val type: Int)
+class SmsMessage(val body: String, val date: Long, val type: Int, val pictures: List<Long> = emptyList())
 
 interface SmsApi {
     /** True when RetroDesk may read text messages. */
@@ -49,6 +54,8 @@ interface SmsApi {
     fun send(address: String, text: String): String?
     /** Opens the phone's messaging app with the number and text ready (it sends RCS when it can). */
     fun compose(address: String, text: String)
+    /** A picture attached to a received or sent MMS, scaled down; null if it can't be read. Call off the main thread. */
+    fun picture(id: Long): android.graphics.Bitmap?
 }
 
 /** Controls drawn the way the current RetroDesk theme draws them. */
@@ -69,8 +76,33 @@ interface PluginHost {
     /** False in Secure Mode, which blocks direct network use. */
     val online: Boolean
     fun toast(text: String)
+    /** Posts an Android notification that opens this plugin when tapped. */
+    fun notify(id: Int, title: String, text: String)
+    /** True while RetroDesk itself is on screen. */
+    val foreground: Boolean
     fun getPref(key: String): String?
     fun setPref(key: String, value: String)
+
+    // ---- SDK 2 ----
+    /** True in Secure Mode: personal data is off and files stay in the sandbox. */
+    val secure: Boolean
+    /** A standard folder ("Pictures", "Music"…) of the phone, or of the sandbox in Secure Mode. */
+    fun folder(type: String): java.io.File
+    /** True when files in [folder] can be read and written. */
+    val canUseFiles: Boolean
+    fun askFiles()
+    /** Call after writing files, so File Explorer refreshes. */
+    fun filesChanged()
+    fun share(file: java.io.File, mime: String)
+    /** Moves a file to the Recycle Bin. */
+    fun trash(file: java.io.File): Boolean
+    /** Opens another plugin and hands it [file]. False if that plugin isn't installed. */
+    fun openWith(pkg: String, file: java.io.File): Boolean
+    /** A file another plugin asked this one to open. Reading it in a composable follows changes. */
+    val incoming: java.io.File?
+    fun takeIncoming()
+    fun has(permission: String): Boolean
+    fun ask(permission: String)
 }
 
 // ---- Convenience wrappers with default arguments ----

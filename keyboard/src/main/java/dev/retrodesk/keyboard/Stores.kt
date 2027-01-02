@@ -7,11 +7,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Word list, learned words, suggestions and auto-correct. */
-class Dict(ctx: Context) {
+class Dict(ctx: Context, val lang: String = "en") {
+    private val suffix = if (lang == "es") "_es" else ""
+    @Volatile private var speller: Speller? = null
     @Volatile private var ready = false
     private val words = ArrayList<String>()
     private val rank = HashMap<String, Int>()
-    private val sp = ctx.getSharedPreferences("learn", Context.MODE_PRIVATE)
+    private val sp = ctx.getSharedPreferences("learn$suffix", Context.MODE_PRIVATE)
     private val learned = HashMap<String, Int>()
 
     init {
@@ -21,11 +23,12 @@ class Dict(ctx: Context) {
         }
         Thread {
             val tmp = ArrayList<String>(26000)
-            runCatching { ctx.assets.open("words.txt").bufferedReader().useLines { s -> s.forEach { if (it.isNotEmpty()) tmp.add(it) } } }
+            runCatching { ctx.assets.open("words$suffix.txt").bufferedReader().useLines { s -> s.forEach { if (it.isNotEmpty()) tmp.add(it) } } }
             synchronized(this) {
                 words.addAll(tmp)
                 tmp.forEachIndexed { i, w -> if (!rank.containsKey(w)) rank[w] = i }
             }
+            speller = Speller(tmp, lang == "es")
             ready = true
         }.start()
     }
@@ -36,7 +39,7 @@ class Dict(ctx: Context) {
     private var mineSig: String? = null
 
     /** Lines of "word", or "shortcut = what it expands to". */
-    fun setCustom(text: String) {
+    @Synchronized fun setCustom(text: String) {
         if (text == mineSig) return
         mineSig = text
         val sc = HashMap<String, String>(); val ws = ArrayList<String>()
@@ -50,13 +53,13 @@ class Dict(ctx: Context) {
 
     fun expansion(w: String): String? = shortcuts[w.lowercase()]
 
-    fun known(w: String): Boolean {
+    @Synchronized fun known(w: String): Boolean {
         val l = w.lowercase()
         return rank.containsKey(l) || (learned[l] ?: 0) >= 2 || shortcuts.containsKey(l) || mine.any { it.equals(w, true) }
     }
 
     /** Counts a word the user typed. Two uses make it known. */
-    fun learn(w: String, now: Boolean = false) {
+    @Synchronized fun learn(w: String, now: Boolean = false) {
         val l = w.lowercase()
         if (l.length < 2 || rank.containsKey(l)) return
         learned[l] = if (now) 2 else (learned[l] ?: 0) + 1
@@ -64,18 +67,18 @@ class Dict(ctx: Context) {
         sp.edit().putString("w", learned.entries.joinToString("\n") { it.key + ":" + it.value }).apply()
     }
 
-    fun forgetAll() { learned.clear(); userPairs.clear(); sp.edit().clear().apply(); bsp.edit().clear().apply() }
+    @Synchronized fun forgetAll() { learned.clear(); userPairs.clear(); sp.edit().clear().apply(); bsp.edit().clear().apply() }
 
     // ---- Context: which word tends to follow which ----------------------------------------
     private val seedPairs = HashMap<String, HashMap<String, Int>>()
     private val userPairs = HashMap<String, HashMap<String, Int>>()
-    private val bsp = ctx.getSharedPreferences("pairs", Context.MODE_PRIVATE)
+    private val bsp = ctx.getSharedPreferences("pairs$suffix", Context.MODE_PRIVATE)
     private var pending = 0
     init { loadPairs(ctx) }
 
     private fun loadPairs(ctx: Context) {
         runCatching {
-            ctx.assets.open("bigrams.txt").bufferedReader().useLines { ls ->
+            ctx.assets.open("bigrams$suffix.txt").bufferedReader().useLines { ls ->
                 ls.forEach { l ->
                     val p = l.trim().split(' ')
                     if (p.size >= 3 && p[0] == "~") {
@@ -99,7 +102,7 @@ class Dict(ctx: Context) {
     }
 
     /** Remembers that [next] followed [prev]. */
-    fun notePair(prev: String, next: String) {
+    @Synchronized fun notePair(prev: String, next: String) {
         val p = prev.lowercase(); val n = next.lowercase()
         if (p.isEmpty() || n.isEmpty() || p == n && p.length < 2) return
         val m = userPairs.getOrPut(p) { HashMap() }
@@ -108,7 +111,8 @@ class Dict(ctx: Context) {
         if (++pending >= 12) flush()
     }
 
-    fun flush() {
+    @Synchronized fun flush() {
+        if (pending == 0) return
         pending = 0
         val sb = StringBuilder()
         userPairs.forEach { (p, m) -> m.forEach { (n, c) -> sb.append(p).append(' ').append(n).append(' ').append(c).append('\n') } }
@@ -116,14 +120,14 @@ class Dict(ctx: Context) {
     }
 
     /** Words that most often follow [prev]. */
-    fun next(prev: String): List<String> =
+    @Synchronized fun next(prev: String): List<String> =
         counts(prev.lowercase()).entries.sortedByDescending { it.value }.take(3).map { it.key }
 
     /**
      * The typed text first, then your shortcut's expansion, then up to two completions: your words,
      * learned words, words that follow [prev], then the list by rank.
      */
-    fun suggest(typed: String, prev: String = ""): List<String> {
+    @Synchronized fun suggest(typed: String, prev: String = ""): List<String> {
         val lower = typed.lowercase()
         val out = ArrayList<String>(3)
         out.add(typed)
@@ -133,6 +137,11 @@ class Dict(ctx: Context) {
             val c = matchCase(typed, w)
             if (!out.contains(c)) out.add(c)
         }
+        // What a mistyped word was probably meant to be comes first.
+        if (lower.length >= 3 && (!known(lower) || speller?.accented(lower) != null))
+            speller?.closest(lower, if (prev.isEmpty()) emptyMap() else counts(prev.lowercase()), mine.map { it.lowercase() })
+                .orEmpty().let { near -> listOfNotNull(speller?.accented(lower) ?: near.firstOrNull()?.first) }
+                .forEach { val c = matchCase(typed, it); if (out.size < 3 && c !in out) out.add(c) }
         mine.forEach { add(it.lowercase()) }
         for ((w, n) in learned) if (n >= 2) add(w)
         if (prev.isNotEmpty()) counts(prev.lowercase()).entries.sortedByDescending { it.value }.forEach { add(it.key) }
@@ -162,97 +171,91 @@ class Dict(ctx: Context) {
      * Words whose key-to-key path looks most like the swipe, best first. [path] is x,y pairs; [centers] gives each
      * letter key's centre; [kw] is a key's width. Words start and end near where the finger did, and common words win ties.
      */
-    fun swipe(path: List<Float>, centers: Map<Char, Pair<Float, Float>>, kw: Float, prev: String = ""): List<String> {
+    @Synchronized fun swipe(path: List<Float>, centers: Map<Char, Pair<Float, Float>>, kw: Float, prev: String = ""): List<String> {
         if (!ready || path.size < 6 || kw <= 0f) return emptyList()
         val n = 24
         val user = resample(path, n)
         val sx = path[0]; val sy = path[1]; val ex = path[path.size - 2]; val ey = path[path.size - 1]
         val r = kw * 1.6f
         fun near(ch: Char, x: Float, y: Float): Boolean {
-            val c = centers[ch] ?: return false
-            return Math.hypot((c.first - x).toDouble(), (c.second - y).toDouble()) <= r
+            val c = centers[ch] ?: centers[speller?.fold(ch) ?: ch] ?: return false
+            val dx = c.first - x; val dy = c.second - y
+            return dx * dx + dy * dy <= r * r
         }
         val ctxWords = if (prev.isEmpty()) emptyMap() else counts(prev.lowercase())
         val best = ArrayList<Pair<Float, String>>()
-        val pts = ArrayList<Float>(40)
+        val pts = ArrayList<Float>(64)
+        // The third-best score so far: a word that can't beat it needn't have its path measured.
+        val top = floatArrayOf(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE)
         fun consider(w: String, i: Int) {
             if (w.length < 2 || !near(w[0], sx, sy) || !near(w[w.length - 1], ex, ey)) return
+            val bonus = if ((ctxWords[w] ?: 0) > 0) 0.3f else 0f
+            val prior = 0.1f * Math.log(1.0 + i).toFloat() - bonus
+            if (prior >= top[2]) return
             pts.clear()
             var prevCh = ' '
             for (ch in w) {
                 if (ch == prevCh || ch == '\'') continue
                 prevCh = ch
-                val c = centers[ch] ?: continue
+                val c = centers[ch] ?: centers[speller?.fold(ch) ?: ch] ?: continue
                 pts.add(c.first); pts.add(c.second)
             }
             if (pts.size < 4) return
             val ideal = resample(pts, n)
             var d = 0f
-            for (k in 0 until n) d += Math.hypot((user[2 * k] - ideal[2 * k]).toDouble(), (user[2 * k + 1] - ideal[2 * k + 1]).toDouble()).toFloat()
-            var score = d / (n * kw) + 0.1f * Math.log(1.0 + i).toFloat()
-            if ((ctxWords[w] ?: 0) > 0) score -= 0.3f
-            best.add(score to w)
+            val stop = (top[2] - prior) * n * kw
+            for (k in 0 until n) {
+                val dx = user[2 * k] - ideal[2 * k]; val dy = user[2 * k + 1] - ideal[2 * k + 1]
+                d += kotlin.math.sqrt(dx * dx + dy * dy)
+                if (d >= stop) return
+            }
+            val score = d / (n * kw) + prior
+            // The same word can come from your own list and the dictionary; keep one, or it would fill two places.
+            val same = best.indexOfFirst { it.second == w }
+            if (same >= 0) { if (best[same].first <= score) return; best.removeAt(same) }
+            var at = 0
+            while (at < best.size && best[at].first <= score) at++
+            best.add(at, score to w)
+            if (best.size > 3) best.removeAt(3)
+            if (best.size == 3) top[2] = best[2].first
         }
         mine.forEach { consider(it.lowercase(), 0) }
         for ((w, c) in learned) if (c >= 2) consider(w, 50)
         val limit = minOf(words.size, 20000)
         for (i in 0 until limit) consider(words[i], i)
-        best.sortBy { it.first }
-        return best.map { it.second }.distinct().take(3)
+        return best.map { it.second }
     }
 
-    /** A near-certain fix for a word that is not in the list, or null. */
-    fun correct(word: String): String? {
-        if (!ready || word.length < 3 || word[0].isUpperCase()) return null
-        if (word.any { !it.isLetter() && it != '\'' }) return null
+    /** A near-certain fix for a word, or null. */
+    @Synchronized fun correct(word: String, prev: String = ""): String? {
+        val sp = speller ?: return null
+        if (word.length < 2 || word.any { !it.isLetter() && it != '\'' }) return null
+        // All capitals are left alone: usually an initialism.
+        if (word.length > 1 && word.drop(1).any { it.isUpperCase() }) return null
         val lower = word.lowercase()
-        if (known(lower)) return null
-        val first = lower[0]
-        val limit = minOf(words.size, 18000)
-        for (i in 0 until limit) {
-            val w = words[i]
-            if (w[0] != first || kotlin.math.abs(w.length - lower.length) > 1 || w.length < 3) continue
-            if (editsOne(lower, w)) return matchCase(word, w)
-        }
-        return null
+        if (shortcuts.containsKey(lower) || mine.any { it.equals(word, true) } || (learned[lower] ?: 0) >= 2) return null
+        val context = if (prev.isEmpty()) emptyMap() else counts(prev.lowercase())
+        val fix = sp.correction(lower, context, mine.map { it.lowercase() }) ?: return null
+        // A capital may mean a name, so only the smallest slips are changed there.
+        if (word[0].isUpperCase() && sp.accented(lower) == null && (lower.length < 4 || sp.distance(lower, fix, 2f) > 0.7f)) return null
+        return matchCase(word, fix)
     }
 
     companion object {
-        @Volatile private var inst: Dict? = null
-        fun get(ctx: Context): Dict = inst ?: synchronized(this) { inst ?: Dict(ctx.applicationContext).also { inst = it } }
+        private val made = HashMap<String, Dict>()
+        fun get(ctx: Context, lang: String = "en"): Dict = synchronized(made) { made.getOrPut(lang) { Dict(ctx.applicationContext, lang) } }
 
         fun matchCase(orig: String, cand: String): String = when {
             orig.length > 1 && orig.all { !it.isLetter() || it.isUpperCase() } -> cand.uppercase()
             orig.isNotEmpty() && orig[0].isUpperCase() -> cand.replaceFirstChar { it.uppercase() }
             else -> cand
         }
-
-        private fun ins(shorter: String, longer: String): Boolean {
-            var i = 0
-            while (i < shorter.length && shorter[i] == longer[i]) i++
-            return shorter.substring(i) == longer.substring(i + 1)
-        }
-
-        /** True when [a] and [b] differ by one substitution, insertion, deletion or swap of neighbours. */
-        fun editsOne(a: String, b: String): Boolean {
-            val la = a.length; val lb = b.length
-            if (la == lb) {
-                var i = 0
-                while (i < la && a[i] == b[i]) i++
-                if (i == la) return false
-                if (a.substring(i + 1) == b.substring(i + 1)) return true
-                return i + 1 < la && a[i] == b[i + 1] && a[i + 1] == b[i] && a.substring(i + 2) == b.substring(i + 2)
-            }
-            if (la + 1 == lb) return ins(a, b)
-            if (lb + 1 == la) return ins(b, a)
-            return false
-        }
     }
 }
 
 /** Clipboard history: newest first, pinned items stay. Kept in memory only while Secure Mode is on. */
 object Clips {
-    class Clip(val text: String, var pinned: Boolean, val time: Long)
+    class Clip(var text: String, var pinned: Boolean, val time: Long)
 
     private val items = ArrayList<Clip>()
     private var sp: android.content.SharedPreferences? = null
@@ -302,6 +305,8 @@ object Clips {
     }
 
     fun togglePin(c: Clip) { c.pinned = !c.pinned; save() }
+    fun replace(old: String, new: String) { items.firstOrNull { it.text == old }?.let { it.text = new; save() } }
+    fun remove(text: String) { items.removeAll { it.text == text }; save() }
     fun clearUnpinned() { items.removeAll { !it.pinned }; save() }
     fun wipeMemory() { items.clear() }
 

@@ -303,7 +303,7 @@ private fun FileIcon(e: Entry, size: Dp, alpha: Float = 1f) {
     }
     val t = thumb
     if (t != null) Image(t, null, Modifier.size(size), contentScale = ContentScale.Crop, alpha = alpha)
-    else Image(if (e.dir) Glyphs.folder else Glyphs.forFile(e.file.name), null, Modifier.size(size), alpha = alpha)
+    else GIcon(if (e.dir) Glyphs.folder else Glyphs.forFile(e.file.name), null, Modifier.size(size), alpha = alpha)
 }
 
 /** Tap, or hold then either let go (menu) or drag (move the files into another window or the Recycle Bin). */
@@ -527,7 +527,7 @@ fun Explorer(s: LauncherState, w: Win) {
                         content = {
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Image(if (e.dir) Glyphs.folder else Glyphs.forFile(e.file.name), null, Modifier.size(32.dp))
+                                    GIcon(if (e.dir) Glyphs.folder else Glyphs.forFile(e.file.name), null, Modifier.size(32.dp))
                                     T(e.file.name, bold = true, maxLines = 2)
                                 }
                                 PropLine("Type", if (e.dir) "File folder" else Files.mime(e.file))
@@ -694,7 +694,7 @@ fun Explorer(s: LauncherState, w: Win) {
             Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp).height(30.dp).field(k).padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Image(Glyphs.search, null, Modifier.size(18.dp))
+            GIcon(Glyphs.search, null, Modifier.size(18.dp))
             val req = remember { FocusRequester() }
             LaunchedEffect(Unit) { req.requestFocus() }
             BasicTextField(
@@ -733,7 +733,7 @@ fun Explorer(s: LauncherState, w: Win) {
                             Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Image(Glyphs.lock, null, Modifier.size(40.dp))
+                            GIcon(Glyphs.lock, null, Modifier.size(40.dp))
                             T("File Explorer needs permission to see your files.", align = androidx.compose.ui.text.style.TextAlign.Center)
                             SkinButton(k, "Allow access") { s.requestFilesAccess() }
                         }
@@ -858,7 +858,7 @@ private fun QuickPanel(s: LauncherState, current: String?, go: (String?) -> Unit
                     Modifier.fillMaxWidth().then(if (p || on) Modifier.selectionFill() else Modifier).height(34.dp).padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Image(if (path == null) Glyphs.myPhone else Glyphs.folder, null, Modifier.size(20.dp))
+                    GIcon(if (path == null) Glyphs.myPhone else Glyphs.folder, null, Modifier.size(20.dp))
                     T(label, Modifier.weight(1f), color = if (p || on) Pal.selectionText else Pal.text, size = 13.sp, maxLines = 1)
                 }
             }
@@ -873,7 +873,7 @@ private fun PlainRow(s: LauncherState, icon: ImageVector, name: String, detail: 
             Modifier.fillMaxWidth().then(if (p) Modifier.selectionFill() else Modifier).heightIn(min = 46.dp).padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Image(icon, null, Modifier.size(30.dp))
+            GIcon(icon, null, Modifier.size(30.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 T(name, color = if (p) Pal.selectionText else Pal.text, maxLines = 1)
                 if (used != null) UsageBar(used)
@@ -917,7 +917,7 @@ private fun ToolButton(s: LauncherState, icon: ImageVector, label: String, enabl
         Box(
             Modifier.size(34.dp, 32.dp).then(if (p) Modifier.skinButton(s.skin, true) else Modifier),
             contentAlignment = Alignment.Center,
-        ) { Image(icon, label, Modifier.size(22.dp), alpha = if (enabled) 1f else 0.35f) }
+        ) { GIcon(icon, label, Modifier.size(22.dp), alpha = if (enabled) 1f else 0.35f) }
     }
 }
 

@@ -6,7 +6,7 @@
             <intent-filter><action android:name="dev.retrodesk.PLUGIN" /></intent-filter>
             <meta-data android:name="dev.retrodesk.plugin.class" android:value="dev.retrodesk.plugin.rchat.RChatPlugin" />
             <meta-data android:name="dev.retrodesk.plugin.sdk" android:value="1" />
-            <meta-data android:name="dev.retrodesk.plugin.permissions" android:value="sms" />
+            <meta-data android:name="dev.retrodesk.plugin.permissions" android:value="sms,notify" />
         </service>
     </application>
 </manifest>

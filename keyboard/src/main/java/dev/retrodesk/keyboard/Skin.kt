@@ -34,6 +34,9 @@ class KbSkin(
     private val raw: Map<String, String> = emptyMap(),
 ) {
     fun opt(k: String, def: String): String = raw[k] ?: def
+    fun sameAs(o: KbSkin) = raw == o.raw
+    /** This look with some options changed, for sample tiles. */
+    fun with(extra: Map<String, String>) = parse(raw + extra)
     private fun flag(k: String, def: Boolean) = opt(k, if (def) "1" else "0") == "1"
     private fun num(k: String, def: Int, lo: Int, hi: Int) = (opt(k, "").toIntOrNull() ?: def).coerceIn(lo, hi)
 
@@ -43,6 +46,14 @@ class KbSkin(
     val font get() = opt("font", "sans")
     val bold get() = flag("bold", false)
     val popup get() = flag("popup", true)
+    // Motion and feel, set on the keyboard's own screen.
+    val fx get() = opt("feel.fx", "glow")
+    val fxMs get() = num("feel.fxms", 130, 0, 500)
+    val fxColour get() = opt("feel.fxcol", "")
+    val trail get() = num("feel.trail", 5, 0, 12)
+    val trailColour get() = opt("feel.trailcol", "")
+    val popupSize get() = num("feel.popupsize", 100, 70, 160)
+    val fling get() = flag("feel.fling", true)
     val hints get() = flag("hints", false)
     val longMs get() = num("longms", 380, 150, 800).toLong()
     /** 0 uses the system's key tap; otherwise a buzz of this many milliseconds. */
@@ -52,7 +63,7 @@ class KbSkin(
     val emojiKey get() = flag("emojikey", true)
     val clipKey get() = flag("clipkey", true)
     val toolsOn get() = flag("tools", true)
-    val toolbar get() = opt("toolbar", "settings,gif,sticker,image,emoji,clip,edit,kit").split(',').filter { it.isNotBlank() }
+    val toolbar get() = opt("toolbar", "themes,settings,gif,sticker,image,emoji,clip,edit,kit").split(',').filter { it.isNotBlank() }
     val gifSource get() = opt("gifsrc", "klipy")
     val imgSource get() = opt("imgsrc", "openverse")
     val klipyKey get() = opt("klipykey", "")
@@ -168,7 +179,19 @@ class KbSkin(
             ctx.getSharedPreferences("local", Context.MODE_PRIVATE).edit().putString(k, pair.toString()).apply()
         }
 
+        fun localValues(ctx: Context): Map<String, String> =
+            ctx.getSharedPreferences("local", Context.MODE_PRIVATE).all.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
+
+        fun restoreLocal(ctx: Context, values: Map<String, String>) {
+            val e = ctx.getSharedPreferences("local", Context.MODE_PRIVATE).edit().clear()
+            values.forEach { (k, v) -> e.putString(k, v) }
+            e.apply()
+        }
+
         fun clearLocal(ctx: Context) = ctx.getSharedPreferences("local", Context.MODE_PRIVATE).edit().clear().apply()
+
+        /** RetroDesk's look without the keyboard's own theme. */
+        fun launcher(ctx: Context): KbSkin = parse(launcherRows(ctx))
 
         fun cached(ctx: Context): KbSkin = parse(Custom.overlay(ctx, merged(ctx, launcherRows(ctx))))
 

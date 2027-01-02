@@ -226,20 +226,9 @@ private fun KbFlag(s: LauncherState, title: String, key: String) {
 
 @Composable
 private fun KbToolbar(s: LauncherState) {
-    var on by remember { mutableStateOf(s.prefs.kbx("toolbar").split(',').filter { it.isNotBlank() }) }
     Group(s.skin, "Toolbar") {
         KbFlag(s, "Show the toolbar above the keys", "tools")
-        listOf(
-            "Quick settings" to "settings", "GIFs" to "gif", "Stickers" to "sticker",
-            "Image search" to "image", "Emoji" to "emoji", "Clipboard" to "clip",
-            "Text editing" to "edit", "Incognito" to "incognito", "Tools" to "kit",
-        ).forEach { (name, id) ->
-            Choice(s.skin, name, id in on, radio = false) {
-                on = if (id in on) on - id else on + id
-                s.prefs.setKbx("toolbar", on.joinToString(","))
-            }
-        }
-        T("Buttons appear in the order you turn them on.", size = 12.sp, color = Pal.muted)
+        T("Arrange it on the keyboard: open Tools, then hold and drag.", size = 12.sp, color = Pal.muted)
     }
 }
 

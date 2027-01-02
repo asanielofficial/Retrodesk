@@ -143,7 +143,7 @@ private fun MyPhone(s: LauncherState, w: Win) {
             when (w.tab) {
                 0 -> {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Image(Glyphs.myPhone, null, Modifier.size(56.dp))
+                        GIcon(Glyphs.myPhone, null, Modifier.size(56.dp))
                         Column {
                             T(info.device, bold = true, maxLines = 2)
                             T(info.manufacturer, color = Pal.muted, size = 13.sp)
@@ -202,7 +202,7 @@ private fun Drive(s: LauncherState, icon: androidx.compose.ui.graphics.vector.Im
     val total = st.totalBytes; val used = total - st.availableBytes
     Pressable(Modifier.fillMaxWidth(), onClick = onClick) {
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Image(icon, null, Modifier.size(34.dp))
+            GIcon(icon, null, Modifier.size(34.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 T(name, bold = true, maxLines = 1)
                 UsageBar(s.skin, if (total > 0) used.toFloat() / total else 0f)
@@ -277,7 +277,7 @@ private fun RecycleBin(s: LauncherState) {
                             Modifier.fillMaxWidth().then(if (on || p) Modifier.selectionFill() else Modifier).padding(horizontal = 6.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Image(if (i.isDir) Glyphs.folder else Glyphs.forFile(i.name), null, Modifier.size(26.dp))
+                            GIcon(if (i.isDir) Glyphs.folder else Glyphs.forFile(i.name), null, Modifier.size(26.dp))
                             Column(Modifier.weight(1f)) {
                                 T(i.name, color = if (on || p) Pal.selectionText else Pal.text, maxLines = 1, size = 14.sp)
                                 T(File(i.origin).parent.orEmpty() + "  ·  " + Files.size(i.size) + "  ·  " + df.format(java.util.Date(i.deleted)),
@@ -496,11 +496,15 @@ private fun DisplayProps(s: LauncherState, w: Win) {
     val ctx = LocalContext.current
     val pend = remember(w.id) { PendingTheme() }
     Pad {
-        Tabs(k, listOf("Theme", "Desktop", "Behavior", "Apps", "Start menu", "Keyboard", "Secure", "System", "Editor"), w.tab) { w.tab = it }
+        if (w.tab != 10) SkinButton(k, "Customize visually…", Modifier.fillMaxWidth()) { w.tab = 10 }
+        Tabs(k, listOf("Theme", "Desktop", "Behavior", "Apps", "Start menu", "Keyboard", "Secure", "System", "Editor", "Icons", "Visual", "Gestures"), w.tab) { w.tab = it }
         Column(Modifier.fillMaxWidth().panel(k).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             when (w.tab) {
                 0 -> ThemesTab(s, pend)
                 8 -> ThemeEditorTab(s)
+                9 -> IconsTab(s)
+                10 -> Studio(s)
+                11 -> GesturesTab(s)
                 1 -> {
                     Group(k, "Wallpaper") {
                         Column(Modifier.fillMaxWidth().field(k).padding(2.dp)) {
@@ -558,6 +562,9 @@ private fun DisplayProps(s: LauncherState, w: Win) {
                     Group(k, "Taskbar") {
                         Choice(k, "Group windows of the same program", s.taskGroup, radio = false) { s.taskGroup = !s.taskGroup; s.saveSettings() }
                     }
+                    Group(k, "Animations") {
+                        SkinButton(k, "Edit animations visually…") { w.tab = 10 }
+                    }
                     Group(k, "Menu size") {
                         listOf("Extra small" to 0.7f, "Small" to 0.85f, "Normal" to 1f, "Large" to 1.25f, "Extra large" to 1.5f).forEach { (n, v) ->
                             Choice(k, n, s.menuScale == v, radio = true) { s.menuScale = v; s.saveSettings() }
@@ -579,7 +586,7 @@ private fun DisplayProps(s: LauncherState, w: Win) {
                         Choice(k, "Notification icons", s.trayIcons, radio = false) { s.trayIcons = !s.trayIcons; s.saveSettings() }
                     }
                     Group(k, "Icons") {
-                        Choice(k, "Pixel-crisp icons (32×32)", s.pixelIcons, radio = false) { s.pixelIcons = !s.pixelIcons; s.saveSettings() }
+                        SkinButton(k, "Change icons…") { IconStore.target = null; w.tab = 9 }
                     }
                 }
                 3 -> AppsTab(s)
@@ -738,6 +745,7 @@ private fun SystemTab(s: LauncherState, ctx: android.content.Context) {
         LinkRow(s, Glyphs.gear, "Battery", null) { s.openIntent(Intent(Intent.ACTION_POWER_USAGE_SUMMARY)) }
         LinkRow(s, Glyphs.gear, "Apps", null) { s.openIntent(Intent(Settings.ACTION_APPLICATION_SETTINGS)) }
     }
+    ProfilesGroup(s)
     Group(k, "Layout and backup") {
         LinkRow(s, Glyphs.folder, "Arrange desktop icons", null) { s.arrange() }
         LinkRow(s, Glyphs.drive, "Back up settings…", "Desktop, folders, Start menu and options to a file") { s.backupSettings() }
@@ -749,7 +757,7 @@ private fun SystemTab(s: LauncherState, ctx: android.content.Context) {
             if (s.autoBackup) { if (!s.filesAccess) s.requestFilesAccess(); s.autoBackupNow(force = true) }
         }
         if (s.autoBackup) {
-            val last = s.prefs.lastAutoBackup
+            val last = s.backupsDone.let { s.prefs.lastAutoBackup }
             T(
                 when {
                     !s.filesAccess -> "Needs file access to write the backup."
@@ -772,7 +780,7 @@ private fun LinkRow(s: LauncherState, icon: androidx.compose.ui.graphics.vector.
             Modifier.fillMaxWidth().then(if (p) Modifier.selectionFill() else Modifier).defaultMinSize(minHeight = 40.dp).padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Image(icon, null, Modifier.size(22.dp))
+            GIcon(icon, null, Modifier.size(22.dp))
             Column(Modifier.weight(1f)) {
                 T(label, color = if (p) Pal.selectionText else Pal.text, maxLines = 1)
                 detail?.let { T(it, color = if (p) Pal.selectionMuted else Pal.muted, size = 11.sp, maxLines = 2) }
@@ -828,7 +836,7 @@ private fun Notifications(s: LauncherState, w: Win) {
                     Pressable(Modifier.weight(1f), onClick = { if (open) collapsed.add(pkg) else collapsed.remove(pkg) }) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             T(if (open) "▾" else "▸", size = 13.sp)
-                            if (app != null) Image(app.icon, null, Modifier.size(20.dp)) else Image(Glyphs.bell, null, Modifier.size(20.dp))
+                            if (app != null) Image(app.icon, null, Modifier.size(20.dp)) else GIcon(Glyphs.bell, null, Modifier.size(20.dp))
                             T("${app?.label ?: pkg}  (${group.size})", bold = true, maxLines = 1)
                         }
                     }
@@ -916,7 +924,7 @@ private fun NotifDetail(s: LauncherState, w: Win) {
     val app = s.repo.byPackage(n.pkg)
     Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (app != null) Image(app.icon, null, Modifier.size(36.dp)) else Image(Glyphs.bell, null, Modifier.size(36.dp))
+            if (app != null) Image(app.icon, null, Modifier.size(36.dp)) else GIcon(Glyphs.bell, null, Modifier.size(36.dp))
             Column(Modifier.weight(1f)) {
                 T(app?.label ?: n.pkg, bold = true, maxLines = 1)
                 T(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(n.time)) +
@@ -957,11 +965,11 @@ private fun Search(s: LauncherState, w: Win) {
     var q by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    val matches = s.allEntries().filter { s.label(it).contains(q.trim(), ignoreCase = true) }
+    val matches = (s.allEntries() + s.folders.map { it.key }).filter { s.label(it).contains(q.trim(), ignoreCase = true) }
     fun go(key: String) { s.close(w); s.launch(key) }
     Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.fillMaxWidth().height(40.dp).field(k).padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
-            if (q.isEmpty()) T("Search apps", color = Pal.muted)
+            if (q.isEmpty()) T("Apps, files, settings or a sum", color = Pal.muted)
             BasicTextField(
                 value = q, onValueChange = { q = it }, singleLine = true,
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
@@ -975,14 +983,16 @@ private fun Search(s: LauncherState, w: Win) {
         }
         Column(Modifier.fillMaxWidth().weight(1f).field(k).padding(2.dp).verticalScroll(rememberScrollState())) {
             if (matches.isEmpty() && q.isBlank()) T("No matches", Modifier.padding(10.dp), color = Pal.muted)
+            SearchExtrasTop(q)
             matches.forEach { key -> SearchRow(s, key, onOpen = { go(key) }) }
+            SearchExtras(s, q, onFile = { f -> s.close(w); s.openPath(f) }, onSetting = { action -> s.close(w); s.openIntent(Intent(action)) })
             if (q.isNotBlank()) {
                 Pressable(Modifier.fillMaxWidth(), onClick = { s.close(w); s.webSearch(q.trim()) }) { p ->
                     Row(
                         Modifier.fillMaxWidth().then(if (p) Modifier.selectionFill() else Modifier).height(42.dp).padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Image(Glyphs.search, null, Modifier.size(26.dp))
+                        GIcon(Glyphs.search, null, Modifier.size(26.dp))
                         T("Search the web for \u201C${q.trim()}\u201D", color = if (p) Pal.selectionText else Pal.text, maxLines = 1)
                     }
                 }

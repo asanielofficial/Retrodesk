@@ -5,7 +5,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
+import kotlin.math.abs
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -60,20 +61,23 @@ fun DesktopBackground(s: LauncherState) {
                 s.dropTargets["desk"] = DropTarget(it.boundsInRoot(), -2) { fs -> s.dropFilesOnDesktop(fs, s.lastDropPos) }
             }
             .pointerInput(Unit) {
-                // Swipe down on empty desktop for the notification shade, up for Start.
-                var dy = 0f
-                detectVerticalDragGestures(
-                    onDragStart = { dy = 0f },
+                // Swipes on empty desktop; what each does is set in Control Panel's Gestures tab.
+                var dx = 0f; var dy = 0f
+                detectDragGestures(
+                    onDragStart = { dx = 0f; dy = 0f },
                     onDragEnd = {
                         val t = 64.dp.toPx()
-                        if (dy > t) s.expandShade()
-                        else if (dy < -t) { s.allPrograms = s.startDirectAll; s.rdPrograms = false; s.startOpen = true }
+                        if (abs(dx) > abs(dy)) { if (dx < -t) s.gesture("left") else if (dx > t) s.gesture("right") }
+                        else { if (dy < -t) s.gesture("up") else if (dy > t) s.gesture("down") }
                     },
-                    onVerticalDrag = { ch, d -> dy += d; ch.consume() },
+                    onDrag = { ch, d -> dx += d.x; dy += d.y; ch.consume() },
                 )
             }
-            .pointerInput(Unit) {
+            .pointerInput(s.gestureAction("double")) {
+                // Watching for a second tap slows the first, so only when something uses it.
+                val double: ((Offset) -> Unit)? = if (s.gestureAction("double") == "none") null else { _ -> s.gesture("double") }
                 detectTapGestures(
+                    onDoubleTap = double,
                     onTap = { s.selected = null },
                     onLongPress = { off ->
                         val p = coords?.localToRoot(off) ?: off
@@ -83,7 +87,11 @@ fun DesktopBackground(s: LauncherState) {
                             MenuItem("New Folder") { s.newFolder() },
                             MenuItem("Add a shortcut…") { s.allPrograms = true; s.startOpen = true },
                             MenuItem("Add a widget…") { s.open(Builtin.GADGETS) },
+                            MenuItem("Search…") { s.open(Builtin.SEARCH) },
+                            MenuItem("Pages and gestures…") { s.open(Builtin.DISPLAY, tab = 11) },
                             MenuItem("Wallpaper…") { s.open(Builtin.DISPLAY, tab = 1) },
+                            MenuItem("Edit theme…") { s.open(Builtin.DISPLAY, tab = 8) },
+                            MenuItem("Icons…") { IconStore.target = null; s.open(Builtin.DISPLAY, tab = 9) },
                             MenuItem("-"),
                             // Menu choices apply at once (THEMING.md section 5).
                             MenuItem("Theme", sub = Themes.all(Theme.dark).map { t ->
@@ -107,7 +115,7 @@ fun DesktopIcons(s: LauncherState) {
     val density = LocalDensity.current
     val cellW = s.deskW / s.cols
     Box(Modifier.fillMaxSize()) {
-        s.desk.forEach { item ->
+        s.desk.filter { it.p == s.page }.forEach { item ->
             key(item.key) {
                 DeskIcon(s, item, cellW, s.cellH, density.density)
             }
@@ -195,7 +203,7 @@ private fun DeskIcon(s: LauncherState, item: DeskItem, cellW: Float, cellH: Floa
                         if (moving) {
                             val cc = ((item.c * cellW * dens + drag.x) / (cellW * dens)).roundToInt()
                             val rr = ((item.r * cellH * dens + drag.y) / (cellH * dens)).roundToInt()
-                            val over = s.desk.firstOrNull { it.key != item.key && it.c == cc && it.r == rr }?.key
+                            val over = s.desk.firstOrNull { it.key != item.key && it.p == item.p && it.c == cc && it.r == rr }?.key
                             if (over != hoverKey) {
                                 hoverKey = over; hoverSince = System.currentTimeMillis(); armed = false; s.armedKey = null
                                 if (over != null && s.groupHoldMs <= 0) { armed = true; s.armedKey = over }
@@ -205,7 +213,15 @@ private fun DeskIcon(s: LauncherState, item: DeskItem, cellW: Float, cellH: Floa
                     if (moving) {
                         val px = item.c * cellW * dens + drag.x
                         val py = item.r * cellH * dens + drag.y
-                        s.drop(item.key, (px / (cellW * dens)).roundToInt(), (py / (cellH * dens)).roundToInt(), group = armed && hoverKey != null)
+                        // Pushed past the side of the screen, the icon goes to the next page that way.
+                        val edge = cellW * dens * 0.3f
+                        val turn = when {
+                            px < -edge && s.page > 0 -> -1
+                            px > (s.cols - 1) * cellW * dens + edge && s.page < s.deskPages - 1 -> 1
+                            else -> 0
+                        }
+                        if (turn != 0) { val to = s.page + turn; s.moveToPage(item.key, to); s.goPage(to) }
+                        else s.drop(item.key, (px / (cellW * dens)).roundToInt(), (py / (cellH * dens)).roundToInt(), group = armed && hoverKey != null)
                     } else {
                         val p = coords?.localToRoot(down.position) ?: down.position
                         s.menu = MenuSpec(p.x, p.y, iconMenu(s, item.key))
@@ -247,8 +263,19 @@ private fun DeskIcon(s: LauncherState, item: DeskItem, cellW: Float, cellH: Floa
     }
 }
 
+private fun changeIcon(s: LauncherState, key: String) = MenuItem("Change icon…") {
+    // A built-in program's icon is a glyph, so changing it changes it everywhere.
+    IconStore.target = Builtin.of(key)?.let { "g:" + Glyphs.forBuiltin(it).name } ?: "k:$key"
+    s.open(Builtin.DISPLAY, tab = 9)
+}
+
 fun iconMenu(s: LauncherState, key: String): List<MenuItem> = buildList {
     add(MenuItem("Open", bold = true) { s.launch(key) })
+    add(changeIcon(s, key))
+    val at = s.desk.firstOrNull { it.key == key }
+    if (at != null && s.deskPages > 1) add(MenuItem("Move to page", sub = (0 until s.deskPages).map { i ->
+        MenuItem("Page ${i + 1}", checked = i == at.p, radio = true) { s.moveToPage(key, i) }
+    }))
     if (s.canOpenNew(key)) add(MenuItem("Open in new window") { s.launchNew(key) })
     if (s.folder(key) != null) {
         add(MenuItem("Rename…") { s.open(Builtin.RENAME, arg = key) })

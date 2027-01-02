@@ -3,10 +3,13 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- GIF, sticker and image search. Blocked by the keyboard itself in Secure Mode. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Voice typing, through the phone's speech recognizer. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- RetroDesk's theme provider (the keyboard follows RetroDesk's look). -->
     <queries>
         <provider android:authorities="dev.retrodesk.launcher.theme" />
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
     </queries>
 
     <application
@@ -19,6 +22,34 @@
             android:name=".CustomizeActivity"
             android:label="HyperBoard"
             android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault.DayNight" />
+        <activity
+            android:name=".LayoutEditorActivity"
+            android:label="Key layout"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.DayNight" />
+        <activity
+            android:name=".MotionActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.DayNight" />
+        <activity
+            android:name=".KeyIconsActivity"
+            android:label="Icons"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.DayNight" />
+        <activity
+            android:name=".VoiceActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity
+            android:name=".SnippetsActivity"
+            android:label="Snippets"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.DayNight" />
+        <activity
+            android:name=".KaomojiActivity"
+            android:label="My kaomoji"
+            android:exported="false"
             android:theme="@android:style/Theme.DeviceDefault.DayNight" />
         <activity
             android:name=".StickerActivity"
@@ -41,6 +72,11 @@
             </intent-filter>
             <meta-data android:name="android.view.im" android:resource="@xml/method" />
         </service>
+        <!-- RetroDesk's backup and profiles. The provider itself only answers apps signed with the same key. -->
+        <provider
+            android:name=".BackupProvider"
+            android:authorities="dev.retrodesk.keyboard.backup"
+            android:exported="true" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="dev.retrodesk.keyboard.media"

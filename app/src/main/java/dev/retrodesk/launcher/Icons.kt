@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.Dp
@@ -30,13 +31,29 @@ import androidx.compose.ui.unit.dp
 /** Original 32x32 glyphs for the launcher's own windows. */
 private class P(val d: String, val fill: Long? = null, val stroke: Long? = null, val sw: Float = 1f, val round: Boolean = false)
 
+/** The same hue and brightness, further from grey. */
+private fun vivid(c: Color): Color {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(c.toArgb(), hsv)
+    // Near-greys stay grey, so metal and paper don't pick up a tint.
+    if (hsv[1] > 0.12f) hsv[1] = minOf(1f, hsv[1] * 1.3f + 0.05f)
+    return Color(android.graphics.Color.HSVToColor(hsv)).copy(alpha = c.alpha)
+}
+
+/** Lit from the top, in the 32 unit space the glyphs are drawn in. White and see-through parts stay flat. */
+private fun shade(argb: Long): androidx.compose.ui.graphics.Brush {
+    val c = vivid(Color(argb))
+    if (argb == 0xFFFFFFFF || c.alpha < 1f) return SolidColor(c)
+    return androidx.compose.ui.graphics.Brush.verticalGradient(0f to brighter(c, 0.55f), 0.45f to c, 1f to darker(c, 0.28f), startY = 2f, endY = 30f)
+}
+
 private fun vec(name: String, vararg ps: P): ImageVector =
     ImageVector.Builder(name, 32.dp, 32.dp, 32f, 32f).apply {
         ps.forEach { p ->
             addPath(
                 pathData = PathParser().parsePathString(p.d).toNodes(),
-                fill = p.fill?.let { SolidColor(Color(it)) },
-                stroke = p.stroke?.let { SolidColor(Color(it)) },
+                fill = p.fill?.let { shade(it) },
+                stroke = p.stroke?.let { SolidColor(vivid(Color(it))) },
                 strokeLineWidth = p.sw,
                 strokeLineCap = if (p.round) StrokeCap.Round else StrokeCap.Butt,
             )
@@ -252,6 +269,25 @@ object Glyphs {
         P("M5.5 24.5l7-9 5 6 3-3.5 6 6.5z", 0xFF3E9B4F),
         P("M5.5 24.5l7-9 2.5 3-5 6z", 0xFF2E7D3D))
 
+    /** Every glyph with the name the Icons tab shows for it. */
+    val ALL: List<Pair<String, ImageVector>> by lazy {
+        listOf(
+            "My Phone" to myPhone, "Folder" to folder, "Explorer" to explorer, "Bin" to bin, "Bin, full" to binFull,
+            "Settings" to gear, "Start button" to star(Pal.startMark), "Search" to search, "Web" to web, "Notepad" to notes,
+            "Calculator" to calc, "Calendar" to calendar, "Clock" to clock, "Camera" to camera, "Images" to images,
+            "Media Player" to media, "Command" to cmd, "Run" to run, "Task Manager" to taskmgr, "Widgets" to gadget,
+            "Notifications" to bell, "Switcher" to switcher, "Show Desktop" to showDesktop, "Power" to power,
+            "Stand By" to lock, "Padlock" to padlock, "Shield" to shield, "User" to user, "Drive" to drive, "SD card" to sd,
+            "Back" to navBack, "Forward" to navForward, "Refresh" to navRefresh, "Stop" to navStop, "Home" to navHome,
+            "Favorite" to navStar, "Up" to upFolder, "Explorer back" to back,
+            "File" to file, "Text file" to fileText, "Image file" to fileImage, "Audio file" to fileAudio,
+            "Video file" to fileVideo, "APK file" to fileApk, "Zip file" to fileZip, "PDF file" to filePdf,
+            "Info" to msgInfo, "Warning" to msgWarn, "Error" to msgError, "Question" to msgQuestion,
+        )
+    }
+
+    fun byName(name: String): ImageVector? = ALL.firstOrNull { it.second.name == name }?.second
+
     fun forBuiltin(b: Builtin): ImageVector = when (b) {
         Builtin.MEDIA -> media
         Builtin.IMAGES -> images
@@ -305,20 +341,37 @@ fun EntryIcon(s: LauncherState, key: String, size: Dp, modifier: Modifier = Modi
     val isFolder = key.startsWith("f:")
     val file = if (key.startsWith(FILE_KEY)) java.io.File(key.removePrefix(FILE_KEY)) else null
     val app = if (b == null && !isFolder && file == null) s.repo.find(key) else null
+    val plugin = if (key.startsWith(PLUG_KEY)) Plugins.find(key.removePrefix(PLUG_KEY))?.icon else null
+    val picture = app?.icon ?: plugin
     val filter = tint?.let { ColorFilter.tint(it, BlendMode.SrcAtop) }
-    val vector = when {
+    // A change to this one entry wins over a change to the glyph it would normally show.
+    val own = IconStore.picture("k:$key")
+    if (own != null) {
+        if (s.pixelIcons) PixelImage(remember(own) { pixelate(own.asAndroidBitmap()) }, size, modifier, filter)
+        else Image(own, contentDescription = null, modifier = modifier.size(size), colorFilter = filter)
+        return
+    }
+    val base = when {
         file != null -> if (file.isDirectory) Glyphs.folder else Glyphs.forFile(file.name)
         b == Builtin.BIN && (s.bin.isNotEmpty() || s.binHasFiles) -> Glyphs.binFull
         b != null -> Glyphs.forBuiltin(b)
         isFolder -> Glyphs.folder
-        key.startsWith(PROG_KEY) || key.startsWith(PLUG_KEY) -> Glyphs.web
+        key.startsWith(PROG_KEY) || (key.startsWith(PLUG_KEY) && plugin == null) -> Glyphs.web
         else -> null
     }
+    val swapped = IconStore.swap("k:$key")
+    val replaced = if (base != null && swapped == null) IconStore.picture("g:" + base.name) else null
+    if (replaced != null) {
+        if (s.pixelIcons) PixelImage(remember(replaced) { pixelate(replaced.asAndroidBitmap()) }, size, modifier, filter)
+        else Image(replaced, contentDescription = null, modifier = modifier.size(size), colorFilter = filter)
+        return
+    }
+    val vector = swapped ?: base?.let { IconStore.swap("g:" + it.name) ?: it }
     when {
         vector != null && s.pixelIcons -> PixelImage(rasterize(vector), size, modifier, filter)
         vector != null -> Image(vector, contentDescription = null, modifier = modifier.size(size), colorFilter = filter)
-        app != null && s.pixelIcons -> PixelImage(remember(app.icon) { pixelate(app.icon.asAndroidBitmap()) }, size, modifier, filter)
-        app != null -> Image(app.icon, contentDescription = null, modifier = modifier.size(size), colorFilter = filter)
+        picture != null && s.pixelIcons -> PixelImage(remember(picture) { pixelate(picture.asAndroidBitmap()) }, size, modifier, filter)
+        picture != null -> Image(picture, contentDescription = null, modifier = modifier.size(size), colorFilter = filter)
         else -> Box(modifier.size(size))
     }
 }

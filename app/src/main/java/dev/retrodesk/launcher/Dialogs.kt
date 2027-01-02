@@ -60,7 +60,7 @@ fun MsgBox(s: LauncherState, w: Win) {
     Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Image(Glyphs.forMsg(d.icon), null, Modifier.size(34.dp))
+                GIcon(Glyphs.forMsg(d.icon), null, Modifier.size(34.dp))
                 if (d.text.isNotEmpty()) T(d.text, Modifier.weight(1f).padding(top = 6.dp))
             }
             d.content?.invoke()
@@ -279,7 +279,7 @@ private fun TaskRow(
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         when {
             app != null -> Image(app.icon, null, Modifier.size(24.dp))
-            glyph != null -> Image(glyph, null, Modifier.size(24.dp))
+            glyph != null -> GIcon(glyph, null, Modifier.size(24.dp))
         }
         Pressable(Modifier.weight(1f), onClick = onSwitch, onLongClick = onProps) {
             Column {

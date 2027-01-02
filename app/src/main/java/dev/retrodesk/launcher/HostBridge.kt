@@ -116,9 +116,87 @@ object HostBridge {
         return if (a.any { it.isLetter() } || d.length < 5) a.lowercase() else d.takeLast(10)
     }
 
-    private class SmsRow(val address: String, val body: String, val date: Long, val type: Int)
+    private class SmsRow(val address: String, val body: String, val date: Long, val type: Int, val pictures: List<Long> = emptyList(), val group: Boolean = false)
 
-    private fun rows(limit: Int): List<SmsRow> {
+    /** Texts and picture messages together, newest first. */
+    private fun rows(limit: Int): List<SmsRow> = (smsRows(limit) + mmsRows(500)).sortedByDescending { it.date }.take(limit)
+
+    /** Downloaded messages don't change, so each one's parts are read once. */
+    private val mmsCache = HashMap<Long, SmsRow>()
+
+    @Synchronized
+    private fun mmsRows(limit: Int): List<SmsRow> {
+        val ctx = app ?: return emptyList()
+        if (!has(Manifest.permission.READ_SMS)) return emptyList()
+        val out = ArrayList<SmsRow>()
+        // Some phones refuse parts of the MMS tables; texts still show if so.
+        runCatching {
+            ctx.contentResolver.query(Uri.parse("content://mms"), arrayOf("_id", "date", "msg_box", "m_type"), null, null, "date DESC")?.use { c ->
+                var n = 0
+                while (n < limit && c.moveToNext()) {
+                    n++
+                    val id = c.getLong(0); val date = c.getLong(1) * 1000; val box = c.getInt(2); val kind = c.getInt(3)
+                    if (box != 1 && box != 2 && box != 4) continue
+                    val row = mmsCache[id] ?: readMms(ctx, id, date, if (box == 1) 1 else 2, kind == 130) ?: continue
+                    if (kind != 130) mmsCache[id] = row
+                    out.add(row)
+                }
+            }
+        }
+        return out
+    }
+
+    private fun readMms(ctx: Context, id: Long, date: Long, type: Int, waiting: Boolean): SmsRow? {
+        val cr = ctx.contentResolver
+        var from: String? = null
+        val to = ArrayList<String>()
+        cr.query(Uri.parse("content://mms/$id/addr"), arrayOf("address", "type"), null, null, null)?.use { c ->
+            while (c.moveToNext()) {
+                val a = c.getString(0) ?: continue
+                if (a == "insert-address-token") continue
+                if (c.getInt(1) == 137) from = a else if (c.getInt(1) == 151) to.add(a)
+            }
+        }
+        val address = (if (type == 1) from else to.firstOrNull()) ?: return null
+        val text = StringBuilder()
+        val pictures = ArrayList<Long>()
+        cr.query(Uri.parse("content://mms/part"), arrayOf("_id", "ct", "text"), "mid=?", arrayOf(id.toString()), null)?.use { c ->
+            while (c.moveToNext()) {
+                val part = c.getLong(0); val ct = c.getString(1) ?: continue
+                when {
+                    ct == "text/plain" -> {
+                        val t = c.getString(2) ?: runCatching { cr.openInputStream(Uri.parse("content://mms/part/$part"))?.use { String(it.readBytes()) } }.getOrNull()
+                        if (!t.isNullOrEmpty()) { if (text.isNotEmpty()) text.append('\n'); text.append(t) }
+                    }
+                    ct.startsWith("image/") -> pictures.add(part)
+                    ct.startsWith("video/") -> text.append(" [Video]")
+                    ct.startsWith("audio/") -> text.append(" [Audio]")
+                }
+            }
+        }
+        if (waiting && text.isEmpty()) text.append("[Picture message not downloaded. Open it in your messaging app.]")
+        return SmsRow(address, text.toString().trim(), date, type, pictures, to.size > 1)
+    }
+
+    private val pictures = android.util.LruCache<Long, android.graphics.Bitmap>(12)
+
+    private fun picture(part: Long): android.graphics.Bitmap? {
+        pictures.get(part)?.let { return it }
+        val ctx = app ?: return null
+        if (!has(Manifest.permission.READ_SMS)) return null
+        val uri = Uri.parse("content://mms/part/$part")
+        return runCatching {
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            ctx.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 900) sample *= 2
+            ctx.contentResolver.openInputStream(uri)?.use {
+                android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+            }
+        }.getOrNull()?.also { pictures.put(part, it) }
+    }
+
+    private fun smsRows(limit: Int): List<SmsRow> {
         val ctx = app ?: return emptyList()
         if (!has(Manifest.permission.READ_SMS)) return emptyList()
         val q = Bundle().apply {
@@ -137,16 +215,18 @@ object HostBridge {
         return out
     }
 
-    private val names = HashMap<String, String?>()
+    /** Contact names by number; "" means none, so unknown numbers aren't looked up again every refresh. */
+    private val names = java.util.concurrent.ConcurrentHashMap<String, String>()
     private fun nameOf(address: String): String? {
         val ctx = app ?: return null
         if (!has(Manifest.permission.READ_CONTACTS)) return null
-        return names.getOrPut(address) {
-            runCatching {
+        names[address]?.let { return it.ifEmpty { null } }
+        val found = runCatching {
                 ctx.contentResolver.query(Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(address)),
                     arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
             }.getOrNull()
-        }
+        names[address] = found.orEmpty()
+        return found
     }
 
     private fun threads(): String {
@@ -156,7 +236,7 @@ object HostBridge {
             val k = key(r.address)
             counts[k] = (counts[k] ?: 0) + 1
             if (k !in seen) seen[k] = JSONObject().put("address", r.address).put("name", nameOf(r.address) ?: JSONObject.NULL)
-                .put("last", r.body.take(140)).put("date", r.date).put("type", r.type)
+                .put("last", r.body.ifEmpty { if (r.pictures.isNotEmpty()) "Picture" else "" }.take(140)).put("date", r.date).put("type", r.type)
         }
         val arr = JSONArray()
         seen.forEach { (k, o) -> arr.put(o.put("count", counts[k] ?: 0)) }
@@ -167,7 +247,8 @@ object HostBridge {
         val k = key(address)
         val arr = JSONArray()
         rows(3000).filter { key(it.address) == k }.take(300).reversed().forEach {
-            arr.put(JSONObject().put("body", it.body).put("date", it.date).put("type", it.type))
+            arr.put(JSONObject().put("body", if (it.group) "[Group] " + it.body else it.body).put("date", it.date).put("type", it.type)
+                .put("pictures", JSONArray(it.pictures)))
         }
         return arr.toString()
     }
@@ -215,10 +296,14 @@ object HostBridge {
         }
         override fun messages(address: String): List<SmsMessage> {
             val arr = JSONArray(this@HostBridge.messages(address))
-            return (0 until arr.length()).map { arr.getJSONObject(it) }.map { SmsMessage(it.getString("body"), it.getLong("date"), it.getInt("type")) }
+            return (0 until arr.length()).map { arr.getJSONObject(it) }.map { o ->
+                val p = o.getJSONArray("pictures")
+                SmsMessage(o.getString("body"), o.getLong("date"), o.getInt("type"), (0 until p.length()).map { p.getLong(it) })
+            }
         }
         override fun send(address: String, text: String): String? =
             JSONObject(this@HostBridge.send(JSONObject().put("address", address).put("text", text))).optString("error").ifEmpty { null }
+        override fun picture(id: Long) = this@HostBridge.picture(id)
         override fun compose(address: String, text: String) { this@HostBridge.compose(JSONObject().put("address", address).put("text", text)) }
     }
 }
